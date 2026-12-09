@@ -1,0 +1,82 @@
+"""Core gate: MuleValidator -> GI_1..GI_3 (+ PathGuard) -> Handler -> Verify -> Commit/Rollback on 10.2.2.0/24."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Sequence
+
+from mule import MuleValidator
+from subnetbus import Action, PathError, PathGuard, Registry, check_all
+
+SUBNET = "10.2.2.0/24"
+NODES = ("%ProjectRoot", "%RigRenderer", "%VisualGate", "%PackExporter", "%PatternIndex", "%EnvProbe")
+EXCLUDE = ("untyped_variables", "relative_paths_up_tree", "cross_subnet_queries", "freeform_code_blocks",
+           "synthetic_transactions")
+_OP = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+class Rejected(RuntimeError):
+    """Mule, a gate, verify or the handler refused. Nothing was committed."""
+
+    def __init__(self, stage: str, detail: str):
+        super().__init__(f"{stage}: {detail}")
+        self.stage, self.detail = stage, detail
+
+
+@dataclass
+class Frame:
+    raw: str
+    block: Dict[str, Any]
+
+
+class Bus:
+    def __init__(self) -> None:
+        self.registry = Registry()
+        self.registry.add_subnet(SUBNET, label="bedrock-forge-2")
+        for n in NODES:
+            self.registry.allocate(n, SUBNET)
+        self.validator = MuleValidator()
+        self._n = 0x2000
+
+    def frame(self, op: str, target: str) -> Frame:
+        node = self.registry.get(target)
+        if not _OP.fullmatch(op) or node is None:
+            raise Rejected("FRAME", f"bad op or unknown node: {op!r} {target!r}")
+        self._n += 1
+        block = {"frame_id": f"0x{self._n & 0xFFFF:04x}", "time_slot": "SLOT_3_EXECUTE", "subnet": SUBNET, "op": op,
+                 "target": target, "ref": node.ip, "exclude": list(EXCLUDE)}
+        raw = json.dumps(block, separators=(",", ":"), ensure_ascii=True)
+        ok, parsed, errs = self.validator.validate_raw(raw)
+        if not ok:
+            raise Rejected("MULE", "; ".join(errs))
+        return Frame(raw, parsed)
+
+    def run(self, frame: Frame, *, handler: Callable[[], Any], verify: Callable[[Any], None] = lambda r: None,
+            commit: Callable[[Any], Any] = lambda r: r, rollback: Callable[[], None] = lambda: None,
+            paths: Sequence[str] = (), fs_op: Optional[str] = None, fs_root: Optional[Path] = None) -> Any:
+        ok, _, errs = self.validator.validate_raw(frame.raw)
+        if not ok:
+            raise Rejected("MULE", "; ".join(errs))
+        guard = None
+        if paths:
+            if fs_root is None:
+                raise Rejected("GI_3", "paths need an fs_root")
+            try:
+                guard = PathGuard(fs_root)
+            except PathError as e:
+                raise Rejected("GI_3", f"{e.code} {e.detail}") from e
+        verdict = check_all(self.registry, frame.block, Action(paths=tuple(paths), fs_op=fs_op), fs_guard=guard)
+        if not verdict.ok:
+            bad = verdict.failed
+            raise Rejected(bad.gate, f"{bad.code} {bad.detail}")
+        try:
+            result = handler()
+            verify(result)
+            if not verdict.still_valid(self.registry):
+                raise Rejected("TOCTOU", "registry changed during handler")
+            return commit(result)
+        except BaseException:
+            rollback()
+            raise

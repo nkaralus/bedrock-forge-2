@@ -1,0 +1,31 @@
+import copy
+import json
+
+import pytest
+
+BLOCK = {"format_version": "1.12.0", "minecraft:geometry": [{
+    "description": {"identifier": "geometry.test_block", "texture_width": 128, "texture_height": 128},
+    "bones": [{"name": "body", "pivot": [0, 0, 0], "cubes":
+               [{"origin": [-8, 0, -8], "size": [16, 8, 16], "uv": [0, 0]}] +
+               [{"origin": [-8 + 3 * i, 8, -8], "size": [3, 4, 3], "uv": [64, 8 * i]} for i in range(5)]}]}]}
+
+
+@pytest.fixture
+def block():
+    return copy.deepcopy(BLOCK)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE2_PROJECTS", str(tmp_path / "projects"))
+    monkeypatch.setenv("FORGE2_RAG2_URL", "http://127.0.0.1:1")
+    return tmp_path
+
+
+@pytest.fixture
+def project(env, block):
+    from bedrock_forge_2 import server
+    server.project_init("demo_ship")
+    root = env / "projects" / "demo_ship"
+    (root / "src" / "models" / "ship.geo.json").write_text(json.dumps(block))
+    return root

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "bedrock-forge-2": {
+      "type": "stdio",
+      "command": "C:\\Users\\Nkara\\bedrock-forge-2\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-m",
+        "bedrock_forge_2.server"
+      ],
+      "env": {
+        "BEDROCK_FORGE_AI_FAMILY": "claude_code"
+      }
+    }
+  }
+}

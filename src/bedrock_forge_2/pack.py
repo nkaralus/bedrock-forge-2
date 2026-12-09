@@ -1,0 +1,87 @@
+"""Project skeleton, model export and .mcaddon packaging. Every write goes through the fence."""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Any, Dict
+
+from . import fences
+from .gates import Ledger, fingerprint
+
+NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,31}")
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+NS = uuid.UUID("6f1c2f0e-5b1e-4f57-9d6a-0b6f0d2c7a11")
+
+
+def project_dir(projects_root: Path, name: str) -> Path:
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("project name must be snake_case, 2-32 chars")
+    return Path(projects_root) / name
+
+
+def write_text(root: Path, rel: str, text: str) -> Path:
+    fences.check_write(rel, text)
+    p = Path(root) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8", newline="\n")
+    return p
+
+
+def manifests(name: str, display: str, version: str = "0.1.0") -> Dict[str, Dict[str, Any]]:
+    v = [int(x) for x in version.split(".")]
+    rp_h, bp_h = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-header", "bp-header"))
+    rp_m, bp_m = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-module", "bp-module"))
+    return {
+        "RP/manifest.json": {"format_version": 2, "header": {"name": f"{display} RP", "description": display,
+                             "uuid": rp_h, "version": v, "min_engine_version": [1, 21, 0]},
+                             "modules": [{"type": "resources", "uuid": rp_m, "version": v}]},
+        "BP/manifest.json": {"format_version": 2, "header": {"name": f"{display} BP", "description": display,
+                             "uuid": bp_h, "version": v, "min_engine_version": [1, 21, 0]},
+                             "modules": [{"type": "data", "uuid": bp_m, "version": v}],
+                             "dependencies": [{"uuid": rp_h, "version": v}]},
+    }
+
+
+def init_project(projects_root: Path, name: str, display: str = "") -> Path:
+    root = project_dir(projects_root, name)
+    if root.exists():
+        raise FileExistsError(f"project {name!r} already exists")
+    for rel, data in manifests(name, display or name).items():
+        write_text(root, rel, json.dumps(data, indent=2))
+    (root / "src" / "models").mkdir(parents=True)
+    return root
+
+
+def export_model(root: Path, model: Dict[str, Any], name: str) -> str:
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("model name must be snake_case")
+    rel = f"RP/models/entity/{name}.geo.json"
+    write_text(root, rel, json.dumps(model, indent=2))
+    return rel
+
+
+def package(root: Path, version: str) -> Path:
+    """Zip BP/ and RP/ into <name>.mcaddon after the ledger and fence audits pass (caller enforces the ledger)."""
+    if not VERSION_RE.fullmatch(version):
+        raise ValueError("version must look like 1.2.3")
+    problems = fences.audit_tree(root)
+    if problems:
+        raise fences.FenceViolation("; ".join(problems))
+    out = Path(root) / "dist" / f"{Path(root).name}-{version}.mcaddon"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for top in ("BP", "RP"):
+            for p in sorted((Path(root) / top).rglob("*")):
+                if p.is_file():
+                    z.write(p, p.relative_to(root).as_posix())
+    return out
+
+
+def exported_models(root: Path) -> Dict[str, str]:
+    """name -> fingerprint of every exported model currently on disk."""
+    d = Path(root) / "RP" / "models" / "entity"
+    return {p.name: fingerprint(json.loads(p.read_text(encoding="utf-8"))) for p in sorted(d.glob("*.geo.json"))} \
+        if d.is_dir() else {}

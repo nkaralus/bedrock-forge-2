@@ -1,0 +1,223 @@
+"""bedrock-forge-2 MCP surface: eight focused tools. Every mutating tool runs through the Mule/subnetbus gate."""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Annotated, Any, Dict, Literal
+
+from mcp.server.mcpserver import MCPServer
+from pydantic import Field
+
+from . import eyes, fences, geometry, os_profile, pack, render
+from .bus import Bus
+from .gates import Ledger, fingerprint
+
+mcp = MCPServer("bedrock-forge-2")
+_bus = Bus()
+
+Project = Annotated[str, Field(description="Project name (snake_case, 2-32 chars) under the projects root.")]
+ModelFile = Annotated[str, Field(description="Model path relative to the project, ASCII, no '..', e.g. "
+                                 "'src/models/ship.geo.json'.")]
+Kind = Annotated[Literal["block", "entity"], Field(description="'block' enforces the 30 px single-block bound and "
+                                                   "6+ cube detail standard; 'entity' allows up to 512 px.")]
+
+
+def get_reviewer() -> eyes.Reviewer:
+    return eyes.http_reviewer(os_profile.detect().eyes_url)
+
+
+def _root(project: str) -> Path:
+    root = pack.project_dir(os_profile.detect().projects_root, project)
+    if not root.is_dir():
+        raise FileNotFoundError(f"project {project!r} does not exist; run project_init")
+    return root
+
+
+def _load(root: Path, rel: str) -> Dict[str, Any]:
+    fences.safe_rel(rel)
+    return json.loads((root / rel).read_text(encoding="utf-8"))
+
+
+def _probe(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=2):
+            return True
+    except (OSError, urllib.error.URLError):
+        return False
+
+
+@mcp.tool()
+def forge_status() -> str:
+    """Report resolved paths, bus nodes, existing projects and whether the vision and RAG 2 servers answer.
+
+    WHEN TO USE: first call of a session, or when a path or service problem is suspected.
+    DO NOT USE: to change anything; it is read-only. Use project_init to create a project.
+    """
+    p = os_profile.detect()
+    root = p.projects_root
+    projects = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
+    frame = _bus.frame("env_probe", "%EnvProbe")
+    return json.dumps(_bus.run(frame, handler=lambda: {
+        "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
+        "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest")}))
+
+
+@mcp.tool()
+def forge_find_pattern(
+    query: Annotated[str, Field(description="Free-text search, e.g. 'deployable kit' or 'gate state machine'.")],
+    domain: Annotated[Literal["distilled_patterns", "mcp_tool_contracts", "telemetry_bus", "pc_paths", "repo_catalog"],
+                      Field(description="RAG 2 domain. review_staging is deliberately not offered.")] = "distilled_patterns",
+    limit: Annotated[int, Field(ge=1, le=20, description="Max results.")] = 5,
+) -> str:
+    """Search RAG 2 for APPROVED clean-room patterns, bus rules, tool contracts, paths or the repo catalog.
+
+    WHEN TO USE: before designing a capability, to learn invariants and failure traps from earlier work.
+    DO NOT USE: to read legacy source (it never enters this repo) or to see unreviewed candidates. Results from
+    distilled_patterns are filtered to status=approved.
+    """
+    url = os_profile.detect().rag2_url
+    frame = _bus.frame("find_pattern", "%PatternIndex")
+
+    def handler() -> Any:
+        body = json.dumps({"query": query, "domain": domain, "limit": limit}).encode()
+        req = urllib.request.Request(f"{url}/api/rag2/search", body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            rows = json.loads(r.read()).get("results", [])
+        if domain == "distilled_patterns":
+            rows = [x for x in rows if (x.get("payload") or {}).get("status") == "approved"]
+        return [{"id": x["id"], "title": x["title"], "when_to_use": x.get("when_to_use"),
+                 "do_not_use": x.get("do_not_use"), "payload": x.get("payload")} for x in rows]
+    return json.dumps(_bus.run(frame, handler=handler))
+
+
+@mcp.tool()
+def project_init(
+    name: Annotated[str, Field(description="New project name, snake_case, 2-32 chars. Must not exist yet.")],
+    display_name: Annotated[str, Field(description="Human-readable pack name; defaults to the project name.")] = "",
+) -> str:
+    """Create a project with BP/RP manifests (stable APIs only, deterministic UUIDs) and a src/models folder.
+
+    WHEN TO USE: once, at the start of a new add-on.
+    DO NOT USE: to modify an existing project (it refuses) or to import legacy files.
+    """
+    prof = os_profile.detect()
+    prof.projects_root.mkdir(parents=True, exist_ok=True)
+    frame = _bus.frame("project_init", "%ProjectRoot")
+    root = _bus.run(frame, paths=(f"{name}/RP/manifest.json", f"{name}/BP/manifest.json"), fs_op="create",
+                    fs_root=prof.projects_root, handler=lambda: pack.init_project(prof.projects_root, name, display_name))
+    return json.dumps({"project": name, "created": ["BP/manifest.json", "RP/manifest.json", "src/models/"],
+                       "root": str(root)})
+
+
+@mcp.tool()
+def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
+    """Validate a Bedrock .geo.json: bounds, UV bounds and overlap, floating parts, detail standard.
+
+    WHEN TO USE: after every edit to a model and before render_rig_views.
+    DO NOT USE: as a visual check (it is geometry only) or to fix the model (it only reports).
+    """
+    root = _root(project)
+    frame = _bus.frame("model_validate", "%RigRenderer")
+    rep = _bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root,
+                   handler=lambda: geometry.validate(_load(root, model_file), kind))
+    return json.dumps({**rep.to_dict(), "fingerprint": fingerprint(_load(root, model_file))})
+
+
+@mcp.tool()
+def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
+    """Render the Set-of-Mark 2x2 sheet (FRONT, RIGHT, BACK, TOP) and record the render gate for this exact model.
+
+    WHEN TO USE: after model_validate passes; export_model refuses without it.
+    DO NOT USE: on an invalid model (the gate is not recorded) or to judge quality (use visual_gate_check).
+    Editing the model afterwards invalidates the gate: render again.
+    """
+    root = _root(project)
+    model = _load(root, model_file)
+    fp = fingerprint(model)
+    frame = _bus.frame("render_views", "%RigRenderer")
+
+    def handler() -> Dict[str, Any]:
+        rep = geometry.validate(model, kind)
+        if not rep.ok:
+            raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
+        return render.render_sheet(model, root / ".forge2" / "renders" / f"{fp}.png")
+
+    def commit(res: Dict[str, Any]) -> Dict[str, Any]:
+        Ledger(root).record("render_rig_views", fp, "structural", f"{res['cubes']} cubes")
+        return {**res, "fingerprint": fp, "sheet": f".forge2/renders/{fp}.png"}
+    return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=handler,
+                               commit=commit))
+
+
+@mcp.tool()
+def visual_gate_check(
+    project: Project, model_file: ModelFile,
+    question: Annotated[str, Field(description="Extra review focus, e.g. 'hull taper and mast height'. May be empty.")] = "",
+) -> str:
+    """Send the rendered sheet to the vision reviewer and record a PASS at level 'visual' (needed to package).
+
+    WHEN TO USE: after render_rig_views on the current model version.
+    DO NOT USE: without a render (it refuses), or when the vision server is down (it fails closed, no pass is
+    recorded and no structural substitute exists).
+    """
+    root = _root(project)
+    fp = fingerprint(_load(root, model_file))
+    Ledger(root).require("render_rig_views", fp)
+    sheet = root / ".forge2" / "renders" / f"{fp}.png"
+    frame = _bus.frame("visual_gate", "%VisualGate")
+
+    def verify(v: eyes.Verdict) -> None:
+        if not v.passed:
+            raise ValueError(f"visual gate FAILED: {v.reason}")
+    v = _bus.run(frame, handler=lambda: get_reviewer()(sheet, question), verify=verify,
+                 commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
+    return json.dumps({"passed": True, "reason": v.reason, "fingerprint": fp})
+
+
+@mcp.tool()
+def export_model(project: Project, model_file: ModelFile,
+                 export_name: Annotated[str, Field(description="snake_case file stem for RP/models/entity/.")]) -> str:
+    """Write the model into the resource pack at RP/models/entity/<export_name>.geo.json.
+
+    WHEN TO USE: after render_rig_views on the current model version.
+    DO NOT USE: before rendering (refused), or for any file declaring identifier 'minecraft:player' (fenced).
+    """
+    root = _root(project)
+    model = _load(root, model_file)
+    fp = fingerprint(model)
+    Ledger(root).require("render_rig_views", fp)
+    frame = _bus.frame("export_model", "%PackExporter")
+    rel = _bus.run(frame, paths=(f"RP/models/entity/{export_name}.geo.json",), fs_op="write", fs_root=root,
+                   handler=lambda: pack.export_model(root, model, export_name))
+    return json.dumps({"exported": rel, "fingerprint": fp})
+
+
+@mcp.tool()
+def package_pack(project: Project,
+                 version: Annotated[str, Field(description="Release version 'major.minor.patch', e.g. '0.1.0'.")]) -> str:
+    """Zip BP and RP into dist/<project>-<version>.mcaddon.
+
+    WHEN TO USE: last step, when every exported model has passed visual_gate_check.
+    DO NOT USE: with no exported model, with any model changed since its visual pass, or with a fenced identifier
+    in any pack file; each case is refused.
+    """
+    root = _root(project)
+    models = pack.exported_models(root)
+    if not models:
+        raise ValueError("nothing exported yet; run export_model")
+    led = Ledger(root)
+    for name, fp in models.items():
+        led.require("visual_gate_check", fp, "visual")
+    frame = _bus.frame("package_pack", "%PackExporter")
+    out = _bus.run(frame, handler=lambda: pack.package(root, version))
+    return json.dumps({"package": out.relative_to(root).as_posix(), "models": sorted(models)})
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
