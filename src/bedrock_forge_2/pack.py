@@ -30,6 +30,15 @@ def write_text(root: Path, rel: str, text: str) -> Path:
     return p
 
 
+def write_bytes(root: Path, rel: str, data: bytes) -> Path:
+    """Binary twin of write_text for PNGs: same ASCII/no-traversal fence, same project-relative path."""
+    fences.safe_rel(rel)
+    p = Path(root) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    return p
+
+
 def manifests(name: str, display: str, version: str = "0.1.0") -> Dict[str, Dict[str, Any]]:
     v = [int(x) for x in version.split(".")]
     rp_h, bp_h = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-header", "bp-header"))

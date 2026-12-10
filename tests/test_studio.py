@@ -33,7 +33,8 @@ def test_templates_are_contact_connected_by_construction():
     (lambda d: d.update(motion_points=[{"name": "a", "bone": "ghost", "position": [0, 0, 0]}]), "unknown bone"),
     (lambda d: d.update(motion_points=[{"name": "a", "bone": "head", "position": [0, 0, 0], "min_deg": 10, "max_deg": -10}]),
      "min_deg"),
-    (lambda d: d.update(animations=[{"name": "walk", "points": ["nope"]}]), "missing motion points"),
+    (lambda d: d.update(animations=[{"name": "walk", "tracks": [{"point": "nope", "keys": [{"t": 0, "deg": 0}]}]}]),
+     "missing motion points"),
     (lambda d: d.update(mesh_mode="organic"), "organic_mesh"),
 ])
 def test_canonical_rig_failure_traps(mutate, msg):

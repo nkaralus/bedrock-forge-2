@@ -245,23 +245,28 @@ def package_pack(project: Project,
 
 @mcp.tool()
 def studio_build(
-    op: Annotated[Literal["create_rig", "place_motion_points", "patch_rig", "build_organic_mesh", "triangulate_rig",
-                          "relax_and_snap_rig", "audit_spatial", "compile_geo"],
+    op: Annotated[Literal["create_rig", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+                          "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
+                          "compile_animation", "compile_geo", "paint_pbr", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. "
-                        "place_motion_points: joints/anchors bound to bones. patch_rig: atomic JSON/part edits. "
-                        "build_organic_mesh: smooth watertight mesh field. triangulate_rig: 3D points from view "
-                        "keypoints. relax_and_snap_rig: remove overlaps, close gaps, ground. audit_spatial: contact "
-                        "graph + kinematic + residual (read-only). compile_geo: rig -> .geo.json.")],
+                        "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
+                        "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "
+                        "watertight mesh field. triangulate_rig: 3D points from view keypoints. relax_and_snap_rig: "
+                        "remove overlaps, close gaps, ground. audit_spatial: contact + kinematic + residual (read-only). "
+                        "slice_audit: kit slice/clearance audit (read-only). build_kit: audited deployable kit -> rig. "
+                        "compile_animation: .animation.json from motion points. compile_geo: rig -> .geo.json. "
+                        "paint_pbr: shaded albedo + mers + texture_set. run_branch: ordered ops, all-or-nothing.")],
     spec: Annotated[Dict[str, Any], Field(description="Op arguments. create_rig: {name, template: biped|quadruped|hull, "
-                    "params} or {name, parts:[{id,parent,min,size,pivot?,subdivide?,inflate?}]}. All other ops take "
-                    "{rig: <name>} plus op options (see docs/studio_build.md); compile_geo takes {rig, out?, kind?, "
-                    "identifier?}. Raw cube lists are refused.")],
+                    "params} or {name, parts:[{id,parent,min,size,pivot?,subdivide?,taper?,inflate?,array?}]}. Most ops "
+                    "take {rig: <name>} plus options; slice_audit/build_kit take {modules, blocks?, clearances?}; "
+                    "run_branch takes {steps:[{op, spec}]}. Full reference: docs/studio_build.md. Raw cube lists are "
+                    "refused.")],
     project: Project,
 ) -> str:
     """Build rigs, meshes and Bedrock geometry from parametric specs (the in-house studio; no raw cube guessing).
 
-    WHEN TO USE: to create or edit a rig (src/rigs/<name>.rig.json), audit its spatial invariants, or compile it to
-    src/models/<name>.geo.json; then run model_validate -> render_rig_views -> visual_gate_check -> export_model.
+    WHEN TO USE: to create or edit a rig (src/rigs/<name>.rig.json), audit its spatial invariants, animate it, compile it to
+    src/models/<name>.geo.json and paint its PBR textures (RP/textures/entity); then run model_validate -> render_rig_views -> visual_gate_check -> export_model.
     DO NOT USE: to edit an existing .geo.json directly, to export or package (use export_model/package_pack), or to
     paint textures. Every write is fenced to the project; a failing audit or residual check writes nothing.
     """
@@ -273,10 +278,10 @@ def studio_build(
     def commit(plan: studio.Plan) -> Dict[str, Any]:
         for rel in plan.writes:
             f = root / rel
-            previous[rel] = f.read_text(encoding="utf-8") if f.is_file() else None
+            previous[rel] = f.read_bytes() if f.is_file() else None
         try:
-            for rel, text in plan.writes.items():
-                pack.write_text(root, rel, text)
+            for rel, data in plan.writes.items():
+                (pack.write_bytes if isinstance(data, bytes) else pack.write_text)(root, rel, data)
         except BaseException:
             _restore()
             raise

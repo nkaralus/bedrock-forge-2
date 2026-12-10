@@ -8,19 +8,44 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import geometry, organic, rig as rigmod, solver, spatial
+from typing import Union
+
+from . import animation, geometry, kit, organic, paint, rig as rigmod, solver, spatial
 from .gates import fingerprint
 
-OPS = ("create_rig", "place_motion_points", "patch_rig", "build_organic_mesh", "triangulate_rig",
-       "relax_and_snap_rig", "audit_spatial", "compile_geo")
-MUTATING = frozenset(OPS) - {"audit_spatial"}
+OPS = ("create_rig", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
+       "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
+       "paint_pbr", "run_branch")
+READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit"})
+MAX_STEPS = 16
 IDENT_RE = re.compile(r"geometry\.[a-z0-9_.]{1,64}")
 
 
 @dataclass
 class Plan:
     result: Dict[str, Any]
-    writes: Dict[str, str] = field(default_factory=dict)
+    writes: Dict[str, Union[str, bytes]] = field(default_factory=dict)
+
+
+class Workspace:
+    """Project view with an in-memory overlay: handlers read through it, so a multi-step branch sees its own
+    pending writes while nothing touches the disk until the whole branch commits."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.overlay: Dict[str, Union[str, bytes]] = {}
+
+    def exists(self, rel: str) -> bool:
+        return rel in self.overlay or (self.root / rel).is_file()
+
+    def read_text(self, rel: str) -> str:
+        if rel in self.overlay:
+            v = self.overlay[rel]
+            return v if isinstance(v, str) else v.decode("utf-8")
+        return (self.root / rel).read_text(encoding="utf-8")
+
+    def apply(self, writes: Dict[str, Union[str, bytes]]) -> None:
+        self.overlay.update(writes)
 
 
 def rig_path(name: str) -> str:
@@ -47,34 +72,58 @@ def _spec(spec: Any) -> Dict[str, Any]:
     return spec
 
 
+def anim_path(name: str) -> str:
+    return f"RP/animations/{_name(name, 'rig')}.animation.json"
+
+
+def texture_paths(stem: str) -> List[str]:
+    stem = _name(stem, "name")
+    return [f"RP/textures/entity/{stem}.png", f"RP/textures/entity/{stem}_mers.png",
+            f"RP/textures/entity/{stem}.texture_set.json"]
+
+
 def targets(op: str, spec: Dict[str, Any]) -> List[str]:
-    """Project-relative files an op writes (these are PathGuard-checked before the handler runs)."""
+    """Project-relative files an op may write (PathGuard-checked before the handler runs)."""
     if op not in OPS:
         raise ValueError(f"unknown op {op!r}; use one of {list(OPS)}")
     spec = _spec(spec)
-    if op == "audit_spatial":
+    if op in READ_ONLY:
         return []
+    if op == "run_branch":
+        steps = spec.get("steps")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS:
+            raise ValueError(f"run_branch needs 1..{MAX_STEPS} steps")
+        out: List[str] = []
+        for st in steps:
+            if not isinstance(st, dict) or st.get("op") == "run_branch":
+                raise ValueError("run_branch steps must be {op, spec} objects and cannot nest run_branch")
+            out += targets(st.get("op"), st.get("spec") or {})
+        return sorted(set(out))
     if op == "compile_geo":
         return [model_path(spec.get("out") or spec.get("rig"))]
-    name = spec.get("name") if op == "create_rig" else spec.get("rig")
+    if op == "paint_pbr":
+        return texture_paths(spec.get("name") or spec.get("rig"))
+    name = spec.get("name") if op in ("create_rig", "build_kit") else spec.get("rig")
     paths = [rig_path(name)]
     if op == "build_organic_mesh":
         paths.append(mesh_path(name))
+    if op == "compile_animation":
+        paths.append(anim_path(name))
     return paths
 
 
-def read_rig(root: Path, name: str) -> rigmod.CanonicalRig:
-    p = Path(root) / rig_path(name)
-    if not p.is_file():
+def read_rig(ws: "Workspace", name: str) -> rigmod.CanonicalRig:
+    rel = rig_path(name)
+    if not ws.exists(rel):
         raise FileNotFoundError(f"rig {name!r} does not exist; run studio_build op=create_rig first")
-    return rigmod.load_rig(json.loads(p.read_text(encoding="utf-8")))
+    return rigmod.load_rig(json.loads(ws.read_text(rel)))
 
 
 # ------------------------------------------------------------------ ops
 
-def _create_rig(root: Path, spec: Dict[str, Any]) -> Plan:
+def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     rig = rigmod.create_rig(spec)
-    if (Path(root) / rig_path(rig.name)).exists() and not spec.get("overwrite"):
+    if ws.exists(rig_path(rig.name)) and not spec.get("overwrite"):
         raise ValueError(f"rig {rig.name!r} already exists; patch it or pass overwrite=true")
     contact = spatial.contact_graph_of_rig(rig)
     return Plan({"rig": rig.name, "file": rig_path(rig.name), "parts": len(rig.parts),
@@ -82,15 +131,15 @@ def _create_rig(root: Path, spec: Dict[str, Any]) -> Plan:
                 {rig_path(rig.name): rigmod.dumps(rig)})
 
 
-def _place_points(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _place_points(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     out, rep = rigmod.place_motion_points(rig, spec.get("points"), bool(spec.get("auto", True)),
                                           float(spec.get("refine_radius", 2.0)))
     return Plan({"rig": out.name, **rep, "revision": out.revision}, {rig_path(out.name): rigmod.dumps(out)})
 
 
-def _patch_rig(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _patch_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     ops = spec.get("ops")
     out = rigmod.apply_patch(rig, ops, spec.get("expected_revision"))
     touched = rigmod.touched_by_ops(rig, ops)
@@ -102,8 +151,8 @@ def _patch_rig(root: Path, spec: Dict[str, Any]) -> Plan:
                 {rig_path(out.name): rigmod.dumps(out)})
 
 
-def _organic(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _organic(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     mesh = organic.build_organic_mesh(rig, float(spec.get("cell", 0)), float(spec.get("sigma", 0)),
                                       float(spec.get("level", 0.5)), spec.get("detail_level", 1))
     doc = rigmod.dump_rig(rig)
@@ -115,8 +164,8 @@ def _organic(root: Path, spec: Dict[str, Any]) -> Plan:
                     {"vertices": mesh["vertices"], "faces": mesh["faces"]}, separators=(",", ":")) + "\n"})
 
 
-def _triangulate(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec["rig"]) if spec.get("rig") else None
+def _triangulate(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec["rig"]) if spec.get("rig") else None
     bounds = spec.get("bounds") or (list(rigmod.rig_bounds(rig)) if rig else None)
     if bounds is None:
         raise ValueError("spec needs 'bounds' (min, max) or an existing 'rig'")
@@ -138,28 +187,28 @@ def _triangulate(root: Path, spec: Dict[str, Any]) -> Plan:
     return Plan({**result, **rep, "revision": out.revision}, {rig_path(out.name): rigmod.dumps(out)})
 
 
-def _relax(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _relax(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     out, rep = solver.relax_and_snap_rig(
         rig, float(spec.get("clip_tol", 0.05)), float(spec.get("gap_tol", 0.5)), float(spec.get("ground_max", 1.0)),
         spec.get("iterations", 20), str(spec.get("method", "mtv")))
     return Plan({"rig": out.name, "revision": out.revision, **rep}, {rig_path(out.name): rigmod.dumps(out)})
 
 
-def _audit(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _audit(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     res: Dict[str, Any] = {"rig": rig.name}
     res["contact"] = spatial.contact_graph_of_rig(
         rig, gap_threshold=float(spec.get("gap_threshold", 0.01)), overlap_tolerance=float(spec.get("overlap_tolerance", 0.01)),
         roots=spec.get("roots"), allow_overlap=spec.get("allow_overlap"))
     ok = res["contact"]["ok"]
     if spec.get("kinematic", True):
-        model = build_model(rig, spec, root)
+        model = build_model(rig, spec)
         res["kinematic"] = spatial.rig_kinematic_audit(model, spec.get("limits"), spec.get("poses"),
                                                        float(spec.get("joint_tolerance", 0.5)))
         ok = ok and res["kinematic"]["ok"]
     if spec.get("baseline"):
-        base = read_rig(root, spec["baseline"])
+        base = read_rig(ws, spec["baseline"])
         res["residual"] = spatial.residual_invariance_guard(
             spatial.snapshot_rig(base), spatial.snapshot_rig(rig), modified=spec.get("modified") or [],
             tolerance=float(spec.get("tolerance", 1e-6)))
@@ -207,7 +256,7 @@ def _round(v: float) -> float:
     return round(v, 4) + 0.0
 
 
-def build_model(rig: rigmod.CanonicalRig, spec: Dict[str, Any], root: Optional[Path] = None) -> Dict[str, Any]:
+def build_model(rig: rigmod.CanonicalRig, spec: Dict[str, Any]) -> Dict[str, Any]:
     ident = spec.get("identifier") or f"geometry.{rig.name}"
     if not isinstance(ident, str) or not IDENT_RE.fullmatch(ident):
         raise ValueError("identifier must look like geometry.<ascii_name>")
@@ -225,6 +274,15 @@ def build_model(rig: rigmod.CanonicalRig, spec: Dict[str, Any], root: Optional[P
             bone["rotation"] = [_round(x) for x in p.rotation]
         if rig.mesh_mode == "organic":
             specs = organic_cubes.get(p.id, [])
+        elif p.taper:
+            ny = max(p.subdivide[1], 2)  # stepped frustum: each layer shrinks toward [top_x, top_z] of the base
+            cx, cz = p.min[0] + p.size[0] / 2, p.min[2] + p.size[2] / 2
+            specs = []
+            for j in range(ny):
+                f = (j + 0.5) / ny
+                wx, wz = p.size[0] * (1 - (1 - p.taper[0]) * f), p.size[2] * (1 - (1 - p.taper[1]) * f)
+                specs.append({"origin": [cx - wx / 2, p.min[1] + j * p.size[1] / ny, cz - wz / 2],
+                              "size": [wx, p.size[1] / ny, wz]})
         else:
             nx, ny, nz = p.subdivide
             sx, sy, sz = (p.size[0] / nx, p.size[1] / ny, p.size[2] / nz)
@@ -246,12 +304,12 @@ def build_model(rig: rigmod.CanonicalRig, spec: Dict[str, Any], root: Optional[P
         "description": {"identifier": ident, "texture_width": tw, "texture_height": th}, "bones": bones}]}
 
 
-def _compile(root: Path, spec: Dict[str, Any]) -> Plan:
-    rig = read_rig(root, spec.get("rig"))
+def _compile(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
     kind = spec.get("kind", "entity")
     if kind not in geometry.KIND_LIMITS:
         raise ValueError(f"kind must be one of {sorted(geometry.KIND_LIMITS)}")
-    model = build_model(rig, spec, root)
+    model = build_model(rig, spec)
     rep = geometry.validate(model, kind)
     if not rep.ok:
         raise ValueError("compiled model failed validation: " + "; ".join(rep.errors[:5]))
@@ -267,10 +325,101 @@ def _compile(root: Path, spec: Dict[str, Any]) -> Plan:
                 {out: json.dumps(model, indent=2) + "\n"})
 
 
-HANDLERS: Dict[str, Callable[[Path, Dict[str, Any]], Plan]] = {
-    "create_rig": _create_rig, "place_motion_points": _place_points, "patch_rig": _patch_rig,
+def _inspect(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
+    lo, hi = rigmod.rig_bounds(rig)
+    return Plan({"rig": rig.name, "revision": rig.revision, "mesh_mode": rig.mesh_mode, "bounds": [lo, hi],
+                 "parts": [{"id": p.id, "parent": p.parent, "min": p.min, "size": p.size, "pivot": rigmod.pivot_of(p)}
+                           for p in rig.parts],
+                 "motion_points": [{"name": m.name, "bone": m.bone, "kind": m.kind} for m in rig.motion_points],
+                 "animations": [{"name": a.name, "length": a.length, "tracks": len(a.tracks)} for a in rig.animations]})
+
+
+def _slice(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    if "rows" in spec:
+        res = kit.audit_world_cells(spec["rows"], tuple(spec.get("required_prefixes", kit.DEFAULT_REQUIRED)),
+                                    spec.get("clearances"), bool(spec.get("auto", True)), bool(spec.get("warn_split", True)))
+    else:
+        res = kit.slice_and_clearance_audit(
+            spec.get("modules") or [], spec.get("blocks"), spec.get("clearances"), spec.get("world_cells"),
+            tuple(spec.get("required_prefixes", kit.DEFAULT_REQUIRED)), bool(spec.get("auto", True)),
+            bool(spec.get("warn_split", True)))
+    axis = spec.get("render_axis")
+    if axis:
+        occ, _ = kit.build_grid(spec.get("modules") or [], spec.get("blocks"))
+        res["slice"] = kit.render_slice(occ, axis, int(spec.get("layer", 0)))
+    return Plan(res)
+
+
+def _build_kit(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    name = _name(spec.get("name"), "name")
+    baseline = read_rig(ws, spec["baseline"]) if spec.get("baseline") else None
+    rig, rep = kit.build_deployable_kit(
+        name, spec.get("modules") or [], spec.get("blocks"), spec.get("clearances"), spec.get("allow_overlap"), baseline,
+        spec.get("modified"), tuple(spec.get("required_prefixes", kit.DEFAULT_REQUIRED)), float(spec.get("scale", 16.0)),
+        spec.get("world_cells"))
+    if ws.exists(rig_path(name)) and not spec.get("overwrite") and baseline is None:
+        raise ValueError(f"rig {name!r} already exists; pass overwrite=true or a baseline")
+    return Plan({"rig": name, "file": rig_path(name), "modules": len(rig.parts), "cells": rep["audit"]["cells"],
+                 "clearances": len(rep["audit"]["clearances"]), "warnings": rep["audit"]["continuity"]["warnings"],
+                 "residual": None if rep["residual"] is None else rep["residual"]["residual"]},
+                {rig_path(name): rigmod.dumps(rig)})
+
+
+def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig = read_rig(ws, spec.get("rig"))
+    rigmod.require_points(rig)
+    doc = rigmod.dump_rig(rig)
+    if spec.get("animations") is not None:
+        doc["animations"] = spec["animations"]
+    elif not rig.animations:
+        doc["animations"] = [rigmod.dump_rig_part(a) for a in animation.default_animations(rig)]
+    doc["revision"] = rig.revision + 1
+    out = rigmod.load_rig(doc)
+    bedrock, warnings = animation.rig_to_bedrock_animations(out, spec.get("identifier"), spec.get("only"),
+                                                           bool(spec.get("eased", False)))
+    rel = anim_path(out.name)
+    return Plan({"rig": out.name, "file": rel, "animations": [a.name for a in out.animations], "warnings": warnings,
+                 "revision": out.revision},
+                {rig_path(out.name): rigmod.dumps(out), rel: json.dumps(bedrock, indent=2) + "\n"})
+
+
+def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig_name = _name(spec.get("rig"), "rig")
+    rel = model_path(spec.get("model") or rig_name)
+    if not ws.exists(rel):
+        raise FileNotFoundError(f"{rel} does not exist; run compile_geo before paint_pbr")
+    model = json.loads(ws.read_text(rel))
+    albedo, mers, rep = paint.paint_geo(model, spec.get("materials"), spec.get("colors"), int(spec.get("seed", 1)),
+                                        bool(spec.get("details", True)))
+    stem = _name(spec.get("name") or rig_name, "name")
+    p_color, p_mers, p_set = texture_paths(stem)
+    return Plan({"rig": rig_name, "model": rel, "textures": [p_color, p_mers, p_set], **rep},
+                {p_color: paint.png_bytes(albedo), p_mers: paint.png_bytes(mers),
+                 p_set: json.dumps(paint.texture_set(stem), indent=2) + "\n"})
+
+
+def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Run studio ops in order against one workspace. Later steps read earlier steps' pending files; nothing is
+    written unless every step succeeds (the caller commits the merged overlay in one go)."""
+    steps = spec.get("steps")
+    targets("run_branch", spec)  # validates shape and step ops
+    results: List[Dict[str, Any]] = []
+    for n, st in enumerate(steps):
+        try:
+            plan = HANDLERS[st["op"]](ws, _spec(st.get("spec") or {}))
+        except Exception as e:
+            raise type(e)(f"branch step {n} ({st.get('op')}): {e}") from e
+        ws.apply(plan.writes)
+        results.append({"op": st["op"], **{k: v for k, v in plan.result.items() if k in ("rig", "file", "ok", "revision", "cubes", "textures")}})
+    return Plan({"steps": results, "steps_run": len(results)}, {})
+
+
+HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
+    "create_rig": _create_rig, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
-    "audit_spatial": _audit, "compile_geo": _compile,
+    "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
+    "compile_geo": _compile, "paint_pbr": _paint, "run_branch": _run_branch,
 }
 
 
@@ -278,4 +427,8 @@ def run(op: str, spec: Any, root: Path) -> Plan:
     spec = _spec(spec)
     if op not in HANDLERS:
         raise ValueError(f"unknown op {op!r}; use one of {list(OPS)}")
-    return HANDLERS[op](Path(root), spec)
+    ws = Workspace(root)
+    plan = HANDLERS[op](ws, spec)
+    if op == "run_branch":
+        plan.writes = dict(ws.overlay)
+    return plan

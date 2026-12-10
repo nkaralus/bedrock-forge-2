@@ -4,22 +4,28 @@ The 10th and last MCP tool. All capability growth in the in-house studio ships a
 Every call runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -> Commit/Rollback` on `%StudioBuilder`
 (10.2.2.0/24). Handlers are pure and return a plan; files are written only in commit and restored on failure.
 
-Files (all inside the project): `src/rigs/<name>.rig.json`, `src/rigs/<name>.mesh.json`, `src/models/<name>.geo.json`.
+Files (all inside the project): `src/rigs/<name>.rig.json`, `src/rigs/<name>.mesh.json`, `src/models/<name>.geo.json`, `RP/animations/<name>.animation.json`, `RP/textures/entity/<name>{.png,_mers.png,.texture_set.json}`.
 Coordinates are Bedrock model-space pixels: +X east, +Y up, +Z south; a model's FRONT faces -Z.
 
 | op | spec | result |
 |---|---|---|
 | `create_rig` | `{name, template: biped\|quadruped\|hull, params?}` or `{name, parts:[{id,parent,min,size,pivot?,rotation?,subdivide?,inflate?,mirror_of?}], overwrite?}` | writes the rig; reports contact connectivity. Raw `cubes` are refused. |
 | `place_motion_points` | `{rig, points?:[{name,bone,position,axis?,min_deg?,max_deg?,kind?}], auto=true, refine_radius=2}` | a hinge joint per parented part plus explicit points; each is refined onto its bone and clamped into the rig bounds |
-| `patch_rig` | `{rig, ops, expected_revision?, tolerance?}` ops: JSON `add/replace/remove/test` on the rig document, plus `translate{ids,delta}`, `mirror{ids,axis,about,suffix}`, `update_part{id,set}` | atomic: any failure writes nothing. A residual-invariance check proves nothing outside the edited parts changed. `expected_revision` rejects stale edits. |
+| `patch_rig` | `{rig, ops, expected_revision?, tolerance?}` ops: JSON `add/replace/remove/test` on the rig document, plus `add_part{part}`, `remove_part{id,cascade?}`, `rename_part{id,to}`, `translate{ids,delta}`, `mirror{ids,axis,about,suffix}`, `update_part{id,set}` | atomic: any failure writes nothing. A residual-invariance check proves nothing outside the edited parts changed. `expected_revision` rejects stale edits. |
 | `build_organic_mesh` | `{rig, cell?, sigma?, level=0.5, detail_level=0..3}` | Gaussian field -> surface nets -> Taubin smoothing; must be watertight (Euler checked). Sets `mesh_mode=organic`. |
 | `triangulate_rig` | `{keypoints:{name:{front\|right\|top:[u,v,visibility]}}, bounds?, priors?, rig?, apply?, bones?, kinds?}` | visibility-weighted 3D points; unobserved axes use priors, otherwise the point is unresolved. `apply` stores them as motion points. |
 | `relax_and_snap_rig` | `{rig, method: mtv\|xpbd, clip_tol, gap_tol, ground_max, iterations<=200}` | removes interpenetration between unrelated parts, closes small parent gaps, snaps to y=0; reports convergence |
 | `audit_spatial` | `{rig, gap_threshold?, overlap_tolerance?, allow_overlap?, roots?, kinematic=true, poses?, limits?, joint_tolerance?, baseline?, modified?}` | read-only: contact graph + kinematic audit of the compiled geometry + optional residual check against a baseline rig |
+| `inspect_rig` | `{rig}` | read-only compact outline: bounds, parts, motion points, animations |
+| `slice_audit` | `{modules:[{id,rel,size}], blocks?, clearances?, world_cells?, required_prefixes?, render_axis?, layer?}` or `{rows:[[x,y,z,owner,placed]]}` | read-only: layer continuity (missing/empty/split), headroom / chain-drop / propeller-swing clearances, world-refused cells |
+| `build_kit` | `{name, modules, blocks?, clearances?, scale=16, baseline?, modified?, allow_overlap?}` | audited deployable kit -> rig: slice audit, flush modules (0 px gap), no interpenetration, contact graph from engine core/helm, residual invariance vs `baseline` |
+| `compile_animation` | `{rig, animations?, identifier?, only?, eased?}` | default walk/idle (or swing) from motion points, or explicit tracks; keys clamped to each point's limits; writes the rig and `.animation.json` |
 | `compile_geo` | `{rig, out?, kind: entity\|block, identifier?, max_cubes?}` | deterministic `.geo.json` with non-overlapping packed box-UVs; refuses to write if `geometry.validate` or the kinematic audit fails |
 
-After `compile_geo`: `model_validate -> render_rig_views -> visual_gate_check -> export_model -> package_pack`.
+| `paint_pbr` | `{rig, model?, name?, seed?, materials?:{bone-glob:material}, colors?:{bone-glob:[r,g,b]}, details?}` | procedural shaded albedo + `_mers.png` + texture_set per cube face (Pillow only, deterministic). Flat fills, bad materials, faces outside the sheet fail closed. Run after `compile_geo`, before `render_rig_views`. |
+| `run_branch` | `{steps:[{op, spec}]}` (<=16, no nesting) | ordered ops against one in-memory workspace; later steps see earlier pending files; all-or-nothing commit |
+
+After `compile_geo` (and `paint_pbr`): `model_validate -> render_rig_views -> visual_gate_check -> export_model -> package_pack`.
 Ledger order is unchanged; editing the model after a gate invalidates it.
 
-Out of scope for this tool version (tracked in ROADMAP.md): entities/components/triggers, animation compilation
-(1.6), texture/PBR (1.7), Gemma-assisted keypoint extraction, slice/clearance audit, deployable-kit macros.
+Out of scope (tracked in ROADMAP.md): entities/components/triggers, Gemma-assisted keypoint extraction.

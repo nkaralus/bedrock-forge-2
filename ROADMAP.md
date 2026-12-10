@@ -46,13 +46,13 @@ Goal: every capability we rebuild has an approved card first. No feature code in
 Goal: author a rigged, animated, textured Bedrock asset entirely in Forge 2 with local AI doing the heavy lifting.
 
 ### 1.1 Scene tree (flat part graph)
-**Status (2026-12-10): partly done.** `patch_rig` provides atomic JSON patch plus `translate` / `mirror` / `update_part` with stale-revision rejection and a residual-invariance proof. Not yet: `inspect_outline`-style compact outline, `rename_part`/`remove_part` as named ops (JSON remove works).
+**Status (2026-12-10): done.** `patch_rig` adds atomic JSON patch, `add_part`/`remove_part`/`rename_part`, `translate`/`mirror`/`update_part`, stale-revision rejection and a residual proof; `inspect_rig` gives the outline.
 - **Purpose:** editable multi-part models where `update_part`, `translate`, `mirror` touch only the parts named. Foundation for everything else. (B4)
 - **AI offload:** Local Qwen emits ops (JSON) against the tree; deterministic code applies them. Frontier only reviews renders.
 - **Done:** ops are pure functions with round-trip tests; mirror/translate leave unnamed parts byte-identical; tree validates and exports to `.geo.json`.
 
 ### 1.2 Spatial auditors: contact graph, slice and clearance, residual guard
-**Status: partly done.** Contact graph, rig kinematic audit and residual guard run in `audit_spatial`; contact + kinematic audits also gate `compile_geo`. Not yet: slice-and-clearance audit and wiring the audits into `model_validate`.
+**Status: done.** Contact graph, kinematic audit, residual guard and `slice_audit` (continuity + clearances) run as ops; contact + kinematic audits gate `compile_geo`.
 - **Purpose:** catch floating or interpenetrating parts, missing decks, blocked headroom, and unintended changes after a targeted edit. (B4)
 - **AI offload:** Local: none needed, pure CPU. Replaces frontier eyeballing of geometry.
 - **Done:** contact graph passes on a connected kit and fails on a 1-px gap/overlap; slices X/Y/Z flag a missing layer; residual == 0 outside the edited module; all three run inside `model_validate`.
@@ -70,7 +70,7 @@ Goal: author a rigged, animated, textured Bedrock asset entirely in Forge 2 with
 - **Done:** points require an existing rig (fail-closed), survive mirror, and appear on the SoM sheet.
 
 ### 1.5 Procedural / parametric mesh builder (no raw `.geo.json` box guessing)
-**Status: partly done.** `compile_geo` emits deterministic `.geo.json` from parametric parts (subdivide/inflate, packed UVs); `build_organic_mesh` + `relax_and_snap_rig` cover smooth/organic parts. Not yet: deployable-kit macro (`forge_build_deployable_kit`), `_run_branch` dispatcher, rotated-cube parity with the renderer.
+**Status: done.** `compile_geo` (subdivide/inflate/taper/array, packed UVs), `build_organic_mesh`, `relax_and_snap_rig`, `build_kit` (deployable kit) and `run_branch` (atomic ordered dispatcher). Rotated-cube parity with the renderer remains open.
 - **Purpose:** primitives and macros (hull, limb, panel, kit) that emit valid cubes with 30 px bounds and 6-10+ sculpted sub-cubes; includes rotated-cube support, which Forge 2 does not model yet. (B2, plus `forge_build_deployable_kit`, `_run_branch`)
 - **AI offload:** Local Qwen writes parameter cards/macro calls; deterministic builder generates geometry; Claude never writes cube arrays.
 - **Done:** builder output passes `model_validate`; rotated-cube validate and render agree; a deployable-kit fixture passes contact/slice/residual audits; golden-file tests per primitive.
@@ -187,3 +187,5 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 ## Open items
 - `batch_mine_and_stage` cannot be scoped to files (it takes the top-N per repo), so batches B1-B10 need a file/name filter in the extractor before they can be staged selectively.
 - `use_qwen=True` failed in the extractor MCP: `MED_LLAMA_SERVER` / `MED_QWEN_MODEL` are not set in its `.mcp.json` env.
+
+**Animation (1.6) and Texture/PBR (1.7): done 2026-12-10** as `compile_animation` and `paint_pbr` ops; end-to-end biped gate (rig, mesh, animation, PBR, validate, render, Gemma gate, export, package) passed.

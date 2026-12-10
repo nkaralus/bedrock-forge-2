@@ -45,6 +45,7 @@ class Part(BaseModel):
     rotation: Vec3 = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     subdivide: List[int] = Field(default_factory=lambda: [1, 1, 1])
     inflate: float = 0.0
+    taper: Optional[List[float]] = None  # [top_x, top_z] fraction of the base kept at the top (stepped frustum)
     mirror_of: Optional[str] = None
 
     @field_validator("id")
@@ -70,6 +71,15 @@ class Part(BaseModel):
         if len(v) != 3 or any(not isinstance(x, int) or isinstance(x, bool) or not 1 <= x <= 8 for x in v):
             raise ValueError("subdivide must be 3 ints in 1..8")
         return v
+
+    @field_validator("taper")
+    @classmethod
+    def _taper(cls, v: Any) -> Optional[List[float]]:
+        if v is None:
+            return None
+        if not (isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) and 0 < x <= 1 for x in v)):
+            raise ValueError("taper must be [top_x, top_z], each within (0, 1]")
+        return [float(x) for x in v]
 
     @field_validator("inflate")
     @classmethod
@@ -118,10 +128,55 @@ class MotionPoint(BaseModel):
         return self
 
 
+class Key(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    t: float
+    deg: float
+
+    @model_validator(mode="after")
+    def _finite(self) -> "Key":
+        if not (math.isfinite(self.t) and math.isfinite(self.deg) and self.t >= 0):
+            raise ValueError("keyframe t must be >= 0 and finite, deg finite")
+        return self
+
+
+class Track(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    point: str
+    keys: List[Key]
+
+    @model_validator(mode="after")
+    def _sorted(self) -> "Track":
+        if not self.keys:
+            raise ValueError(f"track for {self.point!r} needs at least one key")
+        self.keys = sorted(self.keys, key=lambda k: k.t)
+        return self
+
+
 class Animation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
-    points: List[str]
+    loop: bool = True
+    length: float = 1.0
+    tracks: List[Track]
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, v: str) -> str:
+        if not NAME_RE.fullmatch(v):
+            raise ValueError(f"animation name {v!r} must be snake_case ASCII, 1-32 chars")
+        return v
+
+    @model_validator(mode="after")
+    def _length(self) -> "Animation":
+        if not (math.isfinite(self.length) and 0 < self.length <= 60):
+            raise ValueError(f"animation {self.name!r}: length must be within (0, 60] seconds")
+        if not self.tracks:
+            raise ValueError(f"animation {self.name!r} needs at least one track")
+        for tr in self.tracks:
+            if tr.keys[-1].t > self.length + 1e-9:
+                raise ValueError(f"animation {self.name!r}: key at t={tr.keys[-1].t} is beyond length {self.length}")
+        return self
 
 
 class CanonicalRig(BaseModel):
@@ -164,7 +219,7 @@ class CanonicalRig(BaseModel):
             if m.bone not in idset:
                 raise ValueError(f"motion point {m.name!r} references unknown bone {m.bone!r}")
         for a in self.animations:
-            miss = [n for n in a.points if n not in set(names)]
+            miss = [t.point for t in a.tracks if t.point not in set(names)]
             if miss:
                 raise ValueError(f"animation {a.name!r} references missing motion points {miss}")
         if self.mesh_mode == "organic" and not self.organic_mesh:
@@ -183,6 +238,10 @@ def load_rig(doc: Dict[str, Any]) -> CanonicalRig:
 
 def dump_rig(rig: CanonicalRig) -> Dict[str, Any]:
     return rig.model_dump(mode="json", exclude_none=True)
+
+
+def dump_rig_part(model: BaseModel) -> Dict[str, Any]:
+    return model.model_dump(mode="json", exclude_none=True)
 
 
 def dumps(rig: CanonicalRig) -> str:
@@ -292,6 +351,32 @@ def template_parts(template: str, params: Optional[Dict[str, Any]] = None) -> Li
     raise RigError(f"unknown template {template!r}; use biped, quadruped, hull or explicit parts")
 
 
+def expand_arrays(parts: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Parametric repeat: a part with `array: {axis, count, gap?}` becomes count flush (or gap-spaced) copies
+    id_1..id_n along the axis, chained parent-to-previous so the contact graph stays connected."""
+    out: List[Dict[str, Any]] = []
+    for p in parts:
+        arr = p.get("array") if isinstance(p, dict) else None
+        if arr is None:
+            out.append(p)
+            continue
+        axis, count, gap = arr.get("axis"), arr.get("count"), float(arr.get("gap", 0.0))
+        if axis not in ("x", "y", "z") or not (isinstance(count, int) and 1 <= count <= 64):
+            raise RigError("array needs axis x|y|z and count 1..64")
+        a = "xyz".index(axis)
+        for i in range(count):
+            q = {k: copy.deepcopy(v) for k, v in p.items() if k != "array"}
+            q["id"] = f"{p['id']}_{i + 1}"
+            q["min"] = list(p["min"])
+            q["min"][a] = p["min"][a] + i * (p["size"][a] + gap)
+            if "pivot" in q:
+                q["pivot"][a] += i * (p["size"][a] + gap)
+            if i:
+                q["parent"] = f"{p['id']}_{i}"
+            out.append(q)
+    return out
+
+
 def create_rig(spec: Dict[str, Any]) -> CanonicalRig:
     """spec: name, and either template (+params) or an explicit parametric parts list. Never raw cubes."""
     name = spec.get("name")
@@ -300,7 +385,7 @@ def create_rig(spec: Dict[str, Any]) -> CanonicalRig:
     if "parts" in spec:
         if "cubes" in spec or any("cubes" in p for p in spec["parts"] if isinstance(p, dict)):
             raise RigError("raw cubes are not accepted; describe parts as {id, parent, min, size, ...}")
-        parts = spec["parts"]
+        parts = expand_arrays(spec["parts"])
     elif "template" in spec:
         parts = template_parts(str(spec["template"]), spec.get("params"))
     else:
@@ -406,11 +491,52 @@ def _high_op(rig: CanonicalRig, op: Dict[str, Any]) -> CanonicalRig:
     kind = op["op"]
     ids = op.get("ids", [op["id"]] if "id" in op else [])
     known = {p.id for p in rig.parts}
-    missing = [i for i in ids if i not in known]
+    missing = [i for i in ids if i not in known] if kind != "add_part" else []
     if missing:
         raise PatchError(f"unknown part ids {missing}")
     if kind == "translate":
         return shifted(rig, ids, op.get("delta", []))
+    if kind == "remove_part":
+        gone = set(subtree(rig, ids[0])) if op.get("cascade") else {ids[0]}
+        doc = dump_rig(rig)
+        orphans = [p["id"] for p in doc["parts"] if p.get("parent") in gone and p["id"] not in gone]
+        if orphans:
+            raise PatchError(f"cannot remove {ids[0]!r}: it still has children {orphans} (use cascade=true)")
+        doc["parts"] = [p for p in doc["parts"] if p["id"] not in gone]
+        doc["motion_points"] = [m for m in doc["motion_points"] if m["bone"] not in gone]
+        live = {m["name"] for m in doc["motion_points"]}
+        for a in doc["animations"]:
+            a["tracks"] = [t for t in a["tracks"] if t["point"] in live]
+        doc["animations"] = [a for a in doc["animations"] if a["tracks"]]
+        for p in doc["parts"]:
+            if p.get("mirror_of") in gone:
+                p.pop("mirror_of")
+        return load_rig(doc)
+    if kind == "rename_part":
+        new = op.get("to")
+        if not isinstance(new, str) or not NAME_RE.fullmatch(new):
+            raise PatchError("rename_part needs 'to' as a snake_case id")
+        if new in known:
+            raise PatchError(f"rename_part would duplicate id {new!r}")
+        doc = dump_rig(rig)
+        for p in doc["parts"]:
+            if p["id"] == ids[0]:
+                p["id"] = new
+            if p.get("parent") == ids[0]:
+                p["parent"] = new
+            if p.get("mirror_of") == ids[0]:
+                p["mirror_of"] = new
+        for m in doc["motion_points"]:
+            if m["bone"] == ids[0]:
+                m["bone"] = new
+        return load_rig(doc)
+    if kind == "add_part":
+        part = op.get("part")
+        if not isinstance(part, dict) or "cubes" in part:
+            raise PatchError("add_part needs a parametric 'part' object (raw cubes are refused)")
+        doc = dump_rig(rig)
+        doc["parts"] += expand_arrays([part])
+        return load_rig(doc)
     if kind == "update_part":
         patch = op.get("set")
         if not isinstance(patch, dict) or not patch:
@@ -497,5 +623,15 @@ def touched_by_ops(rig: CanonicalRig, ops: Sequence[Dict[str, Any]]) -> List[str
             keys += [f"part:{i}" for i in ids]
             if op.get("op") == "mirror":
                 keys += [f"part:{i}{op.get('suffix', '_m')}" for i in ids]
+            if op.get("op") in ("rename_part", "remove_part"):
+                keys.append("meta")  # animations / motion-point bindings may change with the part
+                keys += [f"mp:{m.name}" for m in rig.motion_points if m.bone in (subtree(rig, ids[0]) if op.get("cascade") else ids)]
+            if op.get("op") == "rename_part":
+                keys.append(f"part:{op.get('to')}")
+                keys += [f"part:{p.id}" for p in rig.parts if p.parent in ids or p.mirror_of in ids]
+            if op.get("op") == "remove_part":
+                keys += [f"part:{i}" for i in (subtree(rig, ids[0]) if op.get("cascade") else ids)]
+            if op.get("op") == "add_part" and isinstance(op.get("part"), dict):
+                keys += [f"part:{q['id']}" for q in expand_arrays([op["part"]]) if "id" in q]
             keys += [f"mp:{m.name}" for m in rig.motion_points if m.bone in ids]
     return sorted(set(keys))
