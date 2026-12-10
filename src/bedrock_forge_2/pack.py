@@ -63,10 +63,32 @@ def export_model(root: Path, model: Dict[str, Any], name: str) -> str:
     return rel
 
 
+def _bump_manifest_patch(root: Path) -> None:
+    bps = [Path(root) / "BP" / "manifest.json", Path(root) / "RP" / "manifest.json"]
+    if not all(p.is_file() for p in bps):
+        return
+    docs = [json.loads(p.read_text(encoding="utf-8")) for p in bps]
+    v = list(docs[0]["header"]["version"])
+    v[2] += 1
+    for d in docs:
+        d["header"]["version"] = v
+        for m in d.get("modules", []):
+            if isinstance(m.get("version"), list):
+                m["version"] = v
+        for dep in d.get("dependencies", []):
+            if isinstance(dep.get("version"), list):
+                dep["version"] = v
+    for p, d in zip(bps, docs):
+        p.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def package(root: Path, version: str) -> Path:
     """Zip BP/ and RP/ into <name>.mcaddon after the ledger and fence audits pass (caller enforces the ledger)."""
     if not VERSION_RE.fullmatch(version):
         raise ValueError("version must look like 1.2.3")
+    dist_dir = Path(root) / "dist"
+    if dist_dir.is_dir() and any(dist_dir.glob("*.mcaddon")):
+        _bump_manifest_patch(root)
     problems = fences.audit_tree(root)
     if problems:
         raise fences.FenceViolation("; ".join(problems))

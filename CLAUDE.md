@@ -5,3 +5,6 @@
 - Keep the MCP surface at 10 tools or fewer, each with WHEN TO USE / DO NOT USE and described parameters (tested).
 - Order is enforced: `render_rig_views` -> `export_model`; `visual_gate_check` -> `package_pack`. Never bypass the ledger.
 - Stable Bedrock APIs only. Run `pytest` before committing.
+
+## Mandatory Patch-Version Bump Rule
+- Never build or package a `.mcaddon` without bumping the `manifest.json` patch version (`[major, minor, patch + 1]` across `header.version`, `modules[].version`, and `dependencies[].version` in both `BP/manifest.json` and `RP/manifest.json`); Minecraft Bedrock refuses duplicate-version `.mcaddon` imports.
