@@ -1,8 +1,9 @@
-root ::= r4
+root ::= r5
 r1 ::= "\"" [a-z] [a-z0-9_]{1,31} "\"" ws
 r2 ::= "\"name\"" ws ":" ws r1
 r3 ::= "\"display_name\"" ws ":" ws string
-r4 ::= "{" ws r2 ("," ws r3)? "}" ws
+r4 ::= "\"telemetry\"" ws ":" ws boolean
+r5 ::= "{" ws r2 ("," ws r3)? ("," ws r4)? "}" ws
 ws ::= [ \n]{0,4}
 string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
 number ::= ("-"? ([0-9] | [1-9] [0-9]{0,15})) ("." [0-9]{1,16})? ([eE] [-+]? [0-9]{1,3})? ws

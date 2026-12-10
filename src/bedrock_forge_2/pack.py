@@ -54,11 +54,32 @@ def manifests(name: str, display: str, version: str = "0.1.0") -> Dict[str, Dict
     }
 
 
-def init_project(projects_root: Path, name: str, display: str = "") -> Path:
+TELEMETRY_SCRIPT = "BP/scripts/forge_telemetry.js"
+TELEMETRY_SERVER_MODULE = "1.13.0"   # stable @minecraft/server matching min_engine_version 1.21.0
+
+
+def telemetry_template() -> str:
+    return (Path(__file__).parent / "templates" / "forge_telemetry.js").read_text(encoding="utf-8")
+
+
+def add_telemetry_module(name: str, bp_manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """BP manifest + a stable script module whose entry is the FORGE_TEL emitter."""
+    v = list(bp_manifest["header"]["version"])
+    bp_manifest["modules"].append({"type": "script", "language": "javascript", "uuid": str(uuid.uuid5(NS, f"{name}:bp-script")),
+                                   "entry": "scripts/forge_telemetry.js", "version": v})
+    bp_manifest.setdefault("dependencies", []).append({"module_name": "@minecraft/server", "version": TELEMETRY_SERVER_MODULE})
+    return bp_manifest
+
+
+def init_project(projects_root: Path, name: str, display: str = "", telemetry: bool = False) -> Path:
     root = project_dir(projects_root, name)
     if root.exists():
         raise FileExistsError(f"project {name!r} already exists")
-    for rel, data in manifests(name, display or name).items():
+    docs = manifests(name, display or name)
+    if telemetry:
+        add_telemetry_module(name, docs["BP/manifest.json"])
+        write_text(root, TELEMETRY_SCRIPT, telemetry_template())
+    for rel, data in docs.items():
         write_text(root, rel, json.dumps(data, indent=2))
     (root / "src" / "models").mkdir(parents=True)
     return root

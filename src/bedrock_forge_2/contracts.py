@@ -199,9 +199,10 @@ def _op(name: str, when: str, spec: Dict[str, Any], outputs: Dict[str, Any], inv
 
 TOOLS: Dict[str, Contract] = {c.name: c for c in [
     _tool("project_init", "Once, at the start of a new add-on: create BP/RP manifests and src/models.",
-          obj({"name": PROJECT, "display_name": string(64, "")}, ["name"]),
+          obj({"name": PROJECT, "display_name": string(64, ""), "telemetry": boolean(False)}, ["name"]),
           _out({"project": string(), "created": arr(string()), "root": string()}, ["project", "created", "root"]),
-          ["Refuses an existing project.", "Manifests use stable APIs only and deterministic UUIDs."],
+          ["Refuses an existing project.", "Manifests use stable APIs only and deterministic UUIDs.",
+           "telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry) and a stable @minecraft/server script module."],
           ["Name not snake_case 2-32 chars (GI_2).", "Project already exists."],
           {"name": EX, "display_name": "Demo Mob"}),
     _tool("model_validate", "After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks.",

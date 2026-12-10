@@ -17,6 +17,10 @@
         "type": "string",
         "maxLength": 64,
         "default": ""
+      },
+      "telemetry": {
+        "type": "boolean",
+        "default": false
       }
     },
     "additionalProperties": false,
@@ -51,7 +55,8 @@
   },
   "invariants": [
     "Refuses an existing project.",
-    "Manifests use stable APIs only and deterministic UUIDs."
+    "Manifests use stable APIs only and deterministic UUIDs.",
+    "telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry) and a stable @minecraft/server script module."
   ],
   "failure_traps": [
     "Name not snake_case 2-32 chars (GI_2).",

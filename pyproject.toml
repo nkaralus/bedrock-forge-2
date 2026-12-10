@@ -19,5 +19,8 @@ bedrock-forge-2 = "bedrock_forge_2.server:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+bedrock_forge_2 = ["templates/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

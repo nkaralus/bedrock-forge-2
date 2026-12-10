@@ -32,6 +32,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 |---|---|---|---|---|
 | `name` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `display_name` | string |  | "" | len <= 64 |
+| `telemetry` | boolean |  | false |  |
 
 **Returns**
 
@@ -45,6 +46,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 - Refuses an existing project.
 - Manifests use stable APIs only and deterministic UUIDs.
+- telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry) and a stable @minecraft/server script module.
 
 **Failure traps**
 
