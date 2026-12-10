@@ -242,6 +242,74 @@ def package_pack(project: Project,
     return json.dumps({"package": out.relative_to(root).as_posix(), "models": sorted(models)})
 
 
+def _rag2_search(rag2_url: str, query: str, domain: str, limit: int = 3) -> list[dict[str, Any]]:
+    try:
+        body = json.dumps({"query": query, "domain": domain, "limit": limit}).encode()
+        req = urllib.request.Request(f"{rag2_url}/api/rag2/search", body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            rows = json.loads(r.read()).get("results", [])
+        if domain == "distilled_patterns":
+            rows = [x for x in rows if (x.get("payload") or {}).get("status") == "approved"]
+        return [{"id": x.get("id"), "title": x.get("title"), "when_to_use": x.get("when_to_use"),
+                 "do_not_use": x.get("do_not_use")} for x in rows]
+    except (OSError, urllib.error.URLError, json.JSONDecodeError):
+        return []
+
+
+@mcp.tool()
+def forge_guide(
+    task: Annotated[str, Field(description="Concrete task or goal you are about to execute.")],
+    repo_path: Annotated[str, Field(description="Optional project name or repo path to inspect (read-only).")] = "",
+    error_context: Annotated[str, Field(description="Optional gate, test, or build error output to diagnose.")] = "",
+    model_role: Annotated[str, Field(description="Local worker role ('coder', 'reasoning', 'router') or .gguf model name.")] = "coder",
+) -> str:
+    """Wake a local reasoning/coding model to synthesize a concise execution plan from RAG 2 and workspace state, then shut it down to 0 MB VRAM.
+
+    WHEN TO USE: at the start of non-trivial tasks or after a gate/test failure.
+    DO NOT USE: to edit files or run commands (it is read-only guidance).
+    """
+    prof = os_profile.detect()
+    frame = _bus.frame("forge_guide", "%PatternIndex")
+
+    def handler() -> Dict[str, Any]:
+        patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
+        contracts = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
+        ledger_info: Any = None
+        if repo_path:
+            cand = Path(repo_path)
+            if not cand.is_absolute():
+                cand = prof.projects_root / repo_path
+            led_file = cand / ".forge2" / "ledger.json"
+            if led_file.is_file():
+                ledger_info = json.loads(led_file.read_text(encoding="utf-8"))
+
+        prompt = (
+            f"Task: {task}\n"
+            f"Repo/Project: {repo_path or 'unspecified'}\n"
+            f"Error Context: {error_context[:600] if error_context else 'none'}\n"
+            f"RAG2 Patterns: {json.dumps(patterns)[:1200]}\n"
+            f"RAG2 Contracts: {json.dumps(contracts)[:800]}\n"
+            f"Ledger: {json.dumps(ledger_info)[:400]}\n\n"
+            "Give a tight, concrete execution plan: (1) exact Forge 2 tool call order, "
+            "(2) canonical file rules, and (3) failure traps to avoid."
+        )
+
+        def _ask(base_url: str) -> str:
+            body = json.dumps({
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0,
+                "max_tokens": 512,
+            }).encode()
+            req = urllib.request.Request(f"{base_url}/v1/chat/completions", body, {"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return json.loads(r.read())["choices"][0]["message"]["content"].strip()
+
+        guidance = worker_manager.run_with_worker(model_role, _ask)
+        return {"model_role": model_role, "patterns": patterns, "contracts": contracts, "guidance": guidance}
+
+    return json.dumps(_bus.run(frame, handler=handler))
+
+
 def main() -> None:
     mcp.run()
 

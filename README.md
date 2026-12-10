@@ -30,3 +30,6 @@ Environment (all optional): `FORGE2_HOME`, `FORGE2_PROJECTS`, `FORGE2_COM_MOJANG
 ## Not built yet
 Blueprint/scene-tree editing, held-pose and FPS rendering, texture/PBR tooling, deploy-and-watch playtests. Each returns
 only as a clean tool after its pattern is approved in RAG 2. Cube rotations are not modeled by validate/render yet.
+
+## `forge_guide` (Local AI Supervisor)
+Call `forge_guide(task, repo_path="", error_context="", model_role="coder")` at the start of non-trivial tasks or after a gate/test failure to get a RAG 2-grounded execution plan from the local `Qwen` / `DeepSeek` worker with automatic `0 MB` VRAM teardown.
