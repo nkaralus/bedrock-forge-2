@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image
 
-MAX_SIDE = 512
+MAX_SIDE = 2048
 # material: (base rgb, pattern amplitude, metalness, roughness, emissive, subsurface)
 MATERIALS: Dict[str, Tuple[Tuple[int, int, int], float, int, int, int, int]] = {
     "iron": ((148, 153, 163), 0.16, 205, 105, 0, 0),

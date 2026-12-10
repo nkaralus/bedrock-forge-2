@@ -168,10 +168,11 @@ def read_rig(ws: "Workspace", name: str) -> rigmod.CanonicalRig:
 CONCEPT_ASK: Optional[Callable[[Path, str], Tuple[Optional[Dict[str, Any]], str]]] = None
 
 
-def _png_bytes(img: Any) -> bytes:
+def _png_bytes(img: Any, rgba: bool = False) -> bytes:
     import io
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, format="PNG")
+    mode = "RGBA" if (rgba or getattr(img, "mode", None) == "RGBA") else "RGB"
+    img.convert(mode).save(buf, format="PNG")
     return buf.getvalue()
 
 
@@ -240,8 +241,64 @@ def _analyze_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 {paths["direction"]: json.dumps(doc, indent=2) + "\n"})
 
 
+def _dragon_parts(scale_blocks: float = 30.0) -> list:
+    """30-bone articulated dragon rig scaled to `scale_blocks` * 16 geo units (480 units at 30 blocks)."""
+    s = (scale_blocks * 16.0) / 480.0
+    def p(pid: str, parent: Optional[str], mn: list, sz: list, piv: list) -> dict:
+        return {"id": pid, "parent": parent,
+                "min": [round(v * s, 2) for v in mn],
+                "size": [round(v * s, 2) for v in sz],
+                "pivot": [round(v * s, 2) for v in piv]}
+    return [
+        p("pelvis", None, [-24, 48, 40], [48, 32, 48], [0, 64, 64]),
+        p("abdomen", "pelvis", [-26, 48, -10], [52, 34, 52], [0, 64, 40]),
+        p("chest", "abdomen", [-32, 46, -70], [64, 42, 62], [0, 66, -10]),
+        p("neck_1", "chest", [-16, 62, -110], [32, 28, 42], [0, 74, -70]),
+        p("neck_2", "neck_1", [-14, 78, -148], [28, 26, 40], [0, 88, -110]),
+        p("neck_3", "neck_2", [-12, 92, -182], [24, 24, 36], [0, 102, -148]),
+        p("head", "neck_3", [-18, 96, -226], [36, 28, 46], [0, 108, -182]),
+        p("jaw", "head", [-14, 84, -224], [28, 12, 42], [0, 96, -188]),
+        # Wings (240 geo-units each side -> 480 total wingspan)
+        p("wing_l_shoulder", "chest", [30, 78, -58], [22, 16, 22], [30, 84, -48]),
+        p("wing_l_elbow", "wing_l_shoulder", [50, 82, -56], [70, 12, 16], [52, 86, -48]),
+        p("wing_l_wrist", "wing_l_elbow", [118, 84, -54], [72, 10, 14], [120, 88, -48]),
+        p("wing_l_membrane_inner", "wing_l_elbow", [48, 80, -40], [72, 4, 86], [52, 82, -40]),
+        p("wing_l_membrane_outer", "wing_l_wrist", [120, 82, -40], [116, 4, 78], [120, 84, -40]),
+        p("wing_r_shoulder", "chest", [-52, 78, -58], [22, 16, 22], [-30, 84, -48]),
+        p("wing_r_elbow", "wing_r_shoulder", [-120, 82, -56], [70, 12, 16], [-52, 86, -48]),
+        p("wing_r_wrist", "wing_r_elbow", [-190, 84, -54], [72, 10, 14], [-120, 88, -48]),
+        p("wing_r_membrane_inner", "wing_r_elbow", [-120, 80, -40], [72, 4, 86], [-52, 82, -40]),
+        p("wing_r_membrane_outer", "wing_r_wrist", [-236, 82, -40], [116, 4, 78], [-120, 84, -40]),
+        # Front legs
+        p("front_leg_l", "chest", [22, 26, -54], [18, 28, 20], [30, 52, -44]),
+        p("front_shin_l", "front_leg_l", [23, 6, -52], [16, 22, 16], [30, 26, -44]),
+        p("front_claw_l", "front_shin_l", [20, 0, -64], [22, 8, 24], [30, 6, -48]),
+        p("front_leg_r", "chest", [-40, 26, -54], [18, 28, 20], [-30, 52, -44]),
+        p("front_shin_r", "front_leg_r", [-39, 6, -52], [16, 22, 16], [-30, 26, -44]),
+        p("front_claw_r", "front_shin_r", [-42, 0, -64], [22, 8, 24], [-30, 6, -48]),
+        # Back legs
+        p("back_thigh_l", "pelvis", [18, 26, 48], [20, 30, 24], [28, 54, 60]),
+        p("back_shin_l", "back_thigh_l", [20, 6, 52], [16, 22, 18], [28, 26, 60]),
+        p("back_claw_l", "back_shin_l", [17, 0, 40], [22, 8, 24], [28, 6, 56]),
+        p("back_thigh_r", "pelvis", [-38, 26, 48], [20, 30, 24], [-28, 54, 60]),
+        p("back_shin_r", "back_thigh_r", [-36, 6, 52], [16, 22, 18], [-28, 26, 60]),
+        p("back_claw_r", "back_shin_r", [-39, 0, 40], [22, 8, 24], [-28, 6, 56]),
+        # Tail (6 segments)
+        p("tail_1", "pelvis", [-18, 52, 86], [36, 26, 36], [0, 64, 86]),
+        p("tail_2", "tail_1", [-15, 54, 120], [30, 22, 36], [0, 64, 120]),
+        p("tail_3", "tail_2", [-12, 56, 154], [24, 18, 36], [0, 64, 154]),
+        p("tail_4", "tail_3", [-9, 58, 188], [18, 14, 34], [0, 64, 188]),
+        p("tail_5", "tail_4", [-6, 60, 220], [12, 10, 32], [0, 64, 220]),
+        p("tail_tip", "tail_5", [-8, 58, 250], [16, 14, 24], [0, 64, 250]),
+    ]
+
+
 def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     spec = dict(spec)
+    if spec.get("archetype") == "dragon" or spec.get("template") == "dragon":
+        spec["parts"] = _dragon_parts(float(spec.get("scale_blocks", 30.0)))
+        spec.pop("template", None)
+        spec.pop("archetype", None)
     ref = spec.pop("from_keypoints", None)
     if ref is not None:   # proportions measured from a reference image by extract_keypoints; explicit params win
         rel = keypoints_path(ref)
@@ -476,7 +533,7 @@ def _pack_uv(sizes: List[Tuple[int, int]]) -> Tuple[List[Tuple[int, int]], int, 
         return [], 16, 16
     order = sorted(range(len(sizes)), key=lambda i: (-sizes[i][1], -sizes[i][0], i))
     best: Optional[Tuple[int, int, int, Dict[int, Tuple[int, int]]]] = None
-    for w in (16, 32, 64, 128, 256, 512):
+    for w in (16, 32, 64, 128, 256, 512, 1024, 2048):
         if any(s[0] > w for s in sizes):
             continue
         x = y = shelf = 0
@@ -489,10 +546,10 @@ def _pack_uv(sizes: List[Tuple[int, int]]) -> Tuple[List[Tuple[int, int]], int, 
             x += sw
             shelf = max(shelf, sh)
         h = _pow2(y + shelf)
-        if h <= 512 and (best is None or w * h < best[0]):
+        if h <= 2048 and (best is None or w * h < best[0]):
             best = (w * h, w, h, pos)
     if best is None:
-        raise ValueError("cube UV boxes do not fit a 512x512 texture; reduce subdivide or part sizes")
+        raise ValueError("cube UV boxes do not fit a 2048x2048 texture; reduce subdivide or part sizes")
     return [best[3][i] for i in range(len(sizes))], best[1], best[2]
 
 

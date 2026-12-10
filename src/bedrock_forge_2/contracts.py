@@ -302,11 +302,11 @@ _NAME_MAP = mapping(NAME)
 
 OPS: Dict[str, Contract] = {c.name: c for c in [
     _op("create_rig", "Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts.",
-        {**obj({"name": NAME, "template": enum("humanoid", "biped", "quadruped", "hull"), "params": _TEMPLATE_PARAMS,
+        {**obj({"name": NAME, "template": enum("humanoid", "biped", "quadruped", "hull", "dragon"), "archetype": enum("dragon", "biped", "quadruped", "hull"), "scale_blocks": num(0.5, 48.0, 1.0), "params": _TEMPLATE_PARAMS,
                 "parts": arr(PART, 1, 64), "overwrite": boolean(False),
                 "from_keypoints": {**NAME, "description": "name of an extract_keypoints result; drives the biped proportions"},
                 "from_concept": {**NAME, "description": "name of an analyze_concept result; builds the humanoid template from the concept breakdown (explicit params win)"}}, ["name"]),
-         "anyOf": [{"required": ["template"]}, {"required": ["parts"]}, {"required": ["from_keypoints"]}, {"required": ["from_concept"]}]},
+         "anyOf": [{"required": ["template"]}, {"required": ["archetype"]}, {"required": ["parts"]}, {"required": ["from_keypoints"]}, {"required": ["from_concept"]}]},
         _out({"rig": string(), "file": string(), "parts": integer(1), "bounds": {"type": "array"}, "contact_ok": boolean(),
               "floating": arr(string())}, ["rig", "file", "parts", "bounds", "contact_ok", "floating"]),
         ["Part ids unique, parents valid, no cycles, at least one part.", "Raw `cubes` keys are refused.", "Writes src/rigs/<name>.rig.json only."],

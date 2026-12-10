@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 Box = Tuple[float, float, float, float, float, float]  # x0 y0 z0 x1 y1 z1
 Vec3 = Tuple[float, float, float]
 Corners = List[Vec3]
-KIND_LIMITS = {"block": 30.0, "entity": 512.0}
+KIND_LIMITS = {"block": 30.0, "entity": 768.0}
 MIN_DETAIL_CUBES = {"block": 6, "entity": 1}
 
 

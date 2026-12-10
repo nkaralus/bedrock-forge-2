@@ -517,14 +517,16 @@ _No parameters._
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
 | `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
-| `template` | `humanoid` \| `biped` \| `quadruped` \| `hull` |  |  |  |
+| `template` | `humanoid` \| `biped` \| `quadruped` \| `hull` \| `dragon` |  |  |  |
+| `archetype` | `dragon` \| `biped` \| `quadruped` \| `hull` |  |  |  |
+| `scale_blocks` | number |  | 1.0 | >= 0.5, <= 48.0 |
 | `params` | object |  |  | Template parameters; unknown keys refused |
 | `parts` | array[object] (1..64) |  |  |  |
 | `overwrite` | boolean |  | false |  |
 | `from_keypoints` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an extract_keypoints result; drives the biped proportions |
 | `from_concept` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an analyze_concept result; builds the humanoid template from the concept breakdown (explicit params win) |
 
-At least one of: `template`, `parts`, `from_keypoints`, `from_concept`.
+At least one of: `template`, `archetype`, `parts`, `from_keypoints`, `from_concept`.
 
 **Returns**
 

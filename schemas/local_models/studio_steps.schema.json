@@ -147,8 +147,24 @@
                   "humanoid",
                   "biped",
                   "quadruped",
+                  "hull",
+                  "dragon"
+                ]
+              },
+              "archetype": {
+                "type": "string",
+                "enum": [
+                  "dragon",
+                  "biped",
+                  "quadruped",
                   "hull"
                 ]
+              },
+              "scale_blocks": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 48.0,
+                "default": 1.0
               },
               "params": {
                 "type": "object",
@@ -412,6 +428,11 @@
               {
                 "required": [
                   "template"
+                ]
+              },
+              {
+                "required": [
+                  "archetype"
                 ]
               },
               {
