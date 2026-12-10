@@ -10,7 +10,7 @@ from typing import Annotated, Any, Dict, Literal
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from . import eyes, fences, geometry, os_profile, pack, render, worker_manager
+from . import eyes, fences, geometry, os_profile, pack, render, textures, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 
@@ -41,6 +41,12 @@ def _root(project: str) -> Path:
 def _load(root: Path, rel: str) -> Dict[str, Any]:
     fences.safe_rel(rel)
     return json.loads((root / rel).read_text(encoding="utf-8"))
+
+
+def _project_fp(root: Path, model: Dict[str, Any]) -> str:
+    fp = fingerprint(model)
+    tfp = textures.texture_fingerprint(root)
+    return f"{fp}-{tfp}" if tfp else fp
 
 
 def _probe(url: str) -> bool:
@@ -126,9 +132,14 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
     """
     root = _root(project)
     frame = _bus.frame("model_validate", "%RigRenderer")
-    rep = _bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root,
-                   handler=lambda: geometry.validate(_load(root, model_file), kind))
-    return json.dumps({**rep.to_dict(), "fingerprint": fingerprint(_load(root, model_file))})
+
+    def _validate() -> Dict[str, Any]:
+        model = _load(root, model_file)
+        rep = geometry.validate(model, kind)
+        rep.errors.extend(textures.validate_pack_textures(root))
+        return {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
+
+    return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=_validate))
 
 
 @mcp.tool()
@@ -141,7 +152,7 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
     """
     root = _root(project)
     model = _load(root, model_file)
-    fp = fingerprint(model)
+    fp = _project_fp(root, model)
     frame = _bus.frame("render_views", "%RigRenderer")
 
     def handler() -> Dict[str, Any]:
@@ -169,7 +180,7 @@ def visual_gate_check(
     recorded and no structural substitute exists).
     """
     root = _root(project)
-    fp = fingerprint(_load(root, model_file))
+    fp = _project_fp(root, _load(root, model_file))
     Ledger(root).require("render_rig_views", fp)
     sheet = root / ".forge2" / "renders" / f"{fp}.png"
     frame = _bus.frame("visual_gate", "%VisualGate")
@@ -197,7 +208,7 @@ def export_model(project: Project, model_file: ModelFile,
     """
     root = _root(project)
     model = _load(root, model_file)
-    fp = fingerprint(model)
+    fp = _project_fp(root, model)
     Ledger(root).require("render_rig_views", fp)
     frame = _bus.frame("export_model", "%PackExporter")
     rel = _bus.run(frame, paths=(f"RP/models/entity/{export_name}.geo.json",), fs_op="write", fs_root=root,
@@ -215,12 +226,17 @@ def package_pack(project: Project,
     in any pack file; each case is refused.
     """
     root = _root(project)
+    tex_errors = textures.validate_pack_textures(root)
+    if tex_errors:
+        raise ValueError("texture/PBR validation failed: " + "; ".join(tex_errors[:5]))
     models = pack.exported_models(root)
     if not models:
         raise ValueError("nothing exported yet; run export_model")
     led = Ledger(root)
+    tfp = textures.texture_fingerprint(root)
     for name, fp in models.items():
-        led.require("visual_gate_check", fp, "visual")
+        full_fp = f"{fp}-{tfp}" if tfp else fp
+        led.require("visual_gate_check", full_fp, "visual")
     frame = _bus.frame("package_pack", "%PackExporter")
     out = _bus.run(frame, handler=lambda: pack.package(root, version))
     return json.dumps({"package": out.relative_to(root).as_posix(), "models": sorted(models)})

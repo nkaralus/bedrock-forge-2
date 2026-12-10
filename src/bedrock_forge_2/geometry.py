@@ -1,11 +1,13 @@
-"""Pure-CPU Bedrock geometry validation (format 1.12.0 cuboids). Rotations are not modeled."""
+"""Pure-CPU Bedrock geometry validation (format 1.12.0+ cuboids with bone/cube rotations)."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 Box = Tuple[float, float, float, float, float, float]  # x0 y0 z0 x1 y1 z1
+Vec3 = Tuple[float, float, float]
+Corners = List[Vec3]
 KIND_LIMITS = {"block": 30.0, "entity": 512.0}
 MIN_DETAIL_CUBES = {"block": 6, "entity": 1}
 
@@ -46,6 +48,66 @@ def box(c: Dict[str, Any]) -> Box:
     return (o[0], o[1], o[2], o[0] + s[0], o[1] + s[1], o[2] + s[2])
 
 
+def _rotate_point(pt: Vec3, pivot: Vec3, rot_deg: Vec3) -> Vec3:
+    x, y, z = pt[0] - pivot[0], pt[1] - pivot[1], pt[2] - pivot[2]
+    rx, ry, rz = (math.radians(a) for a in rot_deg)
+    if rx:
+        c, s = math.cos(rx), math.sin(rx)
+        y, z = y * c - z * s, y * s + z * c
+    if ry:
+        c, s = math.cos(ry), math.sin(ry)
+        x, z = x * c + z * s, -x * s + z * c
+    if rz:
+        c, s = math.cos(rz), math.sin(rz)
+        x, y = x * c - y * s, x * s + y * c
+    return (x + pivot[0], y + pivot[1], z + pivot[2])
+
+
+def _vec3(v: Any, default: Vec3 = (0.0, 0.0, 0.0)) -> Vec3:
+    if _num3(v):
+        return (float(v[0]), float(v[1]), float(v[2]))
+    return default
+
+
+def cube_world_corners(geo: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any], Corners]]:
+    bones = {b["name"]: b for b in geo.get("bones", []) if "name" in b}
+    out: List[Tuple[str, Dict[str, Any], Corners]] = []
+    for b in geo.get("bones", []):
+        bname = b.get("name", "?")
+        chain: List[Dict[str, Any]] = []
+        cur: Optional[Dict[str, Any]] = b
+        seen = set()
+        while cur is not None and id(cur) not in seen:
+            seen.add(id(cur))
+            chain.append(cur)
+            pname = cur.get("parent")
+            cur = bones.get(pname) if isinstance(pname, str) else None
+        for c in b.get("cubes", []):
+            if not (_num3(c.get("origin")) and _num3(c.get("size"))):
+                out.append((bname, c, []))
+                continue
+            bx = box(c)
+            pts: Corners = [(x, y, z) for x in (bx[0], bx[3]) for y in (bx[1], bx[4]) for z in (bx[2], bx[5])]
+            if _num3(c.get("rotation")):
+                cpiv = _vec3(c.get("pivot"))
+                crot = _vec3(c.get("rotation"))
+                pts = [_rotate_point(p, cpiv, crot) for p in pts]
+            for anc in chain:
+                if _num3(anc.get("rotation")):
+                    apiv = _vec3(anc.get("pivot"))
+                    arot = _vec3(anc.get("rotation"))
+                    pts = [_rotate_point(p, apiv, arot) for p in pts]
+            out.append((bname, c, pts))
+    return out
+
+
+def aabb_of_corners(pts: Corners) -> Box:
+    return (
+        min(p[0] for p in pts), min(p[1] for p in pts), min(p[2] for p in pts),
+        max(p[0] for p in pts), max(p[1] for p in pts), max(p[2] for p in pts),
+    )
+
+
 def _overlap_vol(a: Box, b: Box) -> float:
     d = [min(a[i + 3], b[i + 3]) - max(a[i], b[i]) for i in range(3)]
     return d[0] * d[1] * d[2] if all(x > 0 for x in d) else 0.0
@@ -79,15 +141,15 @@ def validate(model: Dict[str, Any], kind: str = "block") -> Report:
         tw = th = 0
     boxes: List[Box] = []
     rects: List[Tuple[int, int, int, int]] = []
-    for bone, c in cubes_of(geo):
+    for bone, c, pts in cube_world_corners(geo):
         tag = f"{bone}"
-        if not (_num3(c.get("origin")) and _num3(c.get("size"))):
+        if not pts:
             r.errors.append(f"{tag}: cube origin/size must be 3 finite numbers")
             continue
         if min(c["size"]) < 0 or max(c["size"]) == 0:
             r.errors.append(f"{tag}: cube size must be non-negative with a positive extent")
             continue
-        boxes.append(box(c))
+        boxes.append(aabb_of_corners(pts))
         uv = c.get("uv")
         if (isinstance(uv, list) and len(uv) == 2 and all(isinstance(x, int) for x in uv)) and tw:
             rect = _uv_rect(c)
