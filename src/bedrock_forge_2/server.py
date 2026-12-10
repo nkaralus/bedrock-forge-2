@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import contracts, distill_usage, eyes, grammar, guide, harness, quality, fences, geometry, os_profile, pack, render, studio, textures, usage_log, worker_manager
+from . import contracts, distill_usage, eyes, grammar, guide, harness, quality, fences, geometry, os_profile, pack, preflight, render, studio, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -259,6 +259,12 @@ def package_pack(project: Project,
     models = pack.exported_models(root)
     if not models:
         raise ValueError("nothing exported yet; run export_model")
+    fence_problems = fences.audit_tree(root)   # fenced identifiers outrank every other preflight failure
+    if fence_problems:
+        raise fences.FenceViolation("; ".join(fence_problems))
+    pre_errors = preflight.run_preflight(root)
+    if pre_errors:
+        raise ValueError("pack preflight failed: " + "; ".join(pre_errors[:8]))
     led = Ledger(root)
     tfp = textures.texture_fingerprint(root)
     for name, fp in models.items():
@@ -402,6 +408,13 @@ def forge_guide(
                 loops = harness.stage_lessons(cands, prof.rag2_url)
                 usage = distill_usage.stage_lessons_to_rag2(prof.rag2_url)
                 out["staged_lessons"] = {"staged": usage["staged"] + loops["staged"], "errors": usage["errors"] + loops["errors"]}
+            # wrap-up: recurring harness rejections become clean review_staging lessons (never raises into the task)
+            try:
+                traps = harness.distill_traps(rag2_url=prof.rag2_url)
+                out["distilled_traps"] = {"candidates": [c["id"] for c in traps["candidates"]],
+                                          "staged": traps["staged"], "errors": traps["errors"]}
+            except Exception as e:  # noqa: BLE001
+                out["distilled_traps"] = {"candidates": [], "staged": [], "errors": [str(e)]}
         finally:
             worker_manager.release_all()
             out["vram_mb"] = {"before": vram_before, "after": worker_manager.vram_used_mb()}

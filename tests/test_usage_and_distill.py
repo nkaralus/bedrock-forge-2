@@ -65,3 +65,4 @@ def test_forge_guide_reads_usage_and_stages_to_review_staging(tmp_path: Path, mo
     assert out["staged_lessons"]["staged"] == ["model_validate:GI_3"]
     assert len(posted) == 1
     assert posted[0]["domain"] == "review_staging"
+    assert set(out["distilled_traps"]) == {"candidates", "staged", "errors"}   # wrap-up hook always runs

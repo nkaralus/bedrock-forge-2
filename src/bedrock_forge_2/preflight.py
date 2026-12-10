@@ -1,0 +1,169 @@
+"""Pack-wide preflight checks run by package_pack before any .mcaddon is built (pure, read-only).
+
+Checks: (a) readable display names in RP/texts/en_US.lang, (b) referenced textures exist on disk,
+(c) custom items declare a valid menu_category, (d) script module versions are stable and consistent
+with the manifest min_engine_version.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+MENU_CATEGORIES = {"construction", "equipment", "items", "nature", "none"}
+MIN_SCRIPT_ENGINE = (1, 21, 0)
+# Optional lower bounds: {(module, "x.y.z"): (engine major, minor, patch)}. Seed with values verified against
+# the Mojang script-API release notes; unknown pairs are not an error.
+API_MIN_ENGINE: Dict[Tuple[str, str], Tuple[int, int, int]] = {}
+STABLE_VER = re.compile(r"^\d+\.\d+\.\d+$")
+SCRIPT_MODULES = ("@minecraft/server", "@minecraft/server-ui")
+TEX_EXTS = (".png", ".tga")
+
+
+def _load(p: Path) -> Optional[Dict[str, Any]]:
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def parse_lang(path: Path) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("##")[0].rstrip() if "##" in line else line.rstrip()
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _descs(root: Path, folder: str, key: str) -> Iterable[Tuple[str, Dict[str, Any]]]:
+    for p in sorted((root / "BP" / folder).rglob("*.json")) if (root / "BP" / folder).is_dir() else []:
+        d = _load(p)
+        desc = ((d or {}).get(key) or {}).get("description") if d else None
+        if isinstance(desc, dict) and isinstance(desc.get("identifier"), str):
+            yield p.relative_to(root).as_posix(), desc
+
+
+def check_lang(root: Path) -> List[str]:
+    lang = parse_lang(root / "RP" / "texts" / "en_US.lang")
+    errs: List[str] = []
+
+    def need(kind: str, ident: str, keys: List[str]) -> None:
+        for k in keys:
+            if k in lang:
+                v = lang[k]
+                if not v or v == k or re.fullmatch(r"(item|tile|entity)\.[\w:.]+", v):
+                    errs.append(f"lang: {k} has no readable display name (value {v!r})")
+                return
+        errs.append(f"lang: {kind} {ident} has no display name in RP/texts/en_US.lang (expected {keys[0]})")
+
+    for _, d in _descs(root, "items", "minecraft:item"):
+        i = d["identifier"]
+        need("item", i, [f"item.{i}", f"item.{i}.name"])
+    for _, d in _descs(root, "blocks", "minecraft:block"):
+        i = d["identifier"]
+        need("block", i, [f"tile.{i}.name", f"tile.{i}"])
+    for _, d in _descs(root, "entities", "minecraft:entity"):
+        i = d["identifier"]
+        need("entity", i, [f"entity.{i}.name"])
+        if d.get("is_spawnable"):
+            need("spawn egg", i, [f"item.spawn_egg.entity.{i}.name"])
+    return errs
+
+
+def _tex_exists(root: Path, ref: str) -> bool:
+    base = root / "RP" / ref
+    return base.is_file() or any(Path(str(base) + e).is_file() for e in TEX_EXTS)
+
+
+def _flatten(tex: Any) -> List[str]:
+    if isinstance(tex, str):
+        return [tex]
+    if isinstance(tex, list):
+        return [r for t in tex for r in _flatten(t)]
+    if isinstance(tex, dict):
+        return _flatten(tex.get("path", []))
+    return []
+
+
+def check_textures(root: Path) -> List[str]:
+    errs: List[str] = []
+    for sheet in ("item_texture.json", "terrain_texture.json"):
+        d = _load(root / "RP" / "textures" / sheet)
+        for name, entry in ((d or {}).get("texture_data") or {}).items():
+            for ref in _flatten((entry or {}).get("textures") if isinstance(entry, dict) else entry):
+                if not _tex_exists(root, ref):
+                    errs.append(f"texture: {sheet} '{name}' -> {ref} not found on disk")
+    ent_dir = root / "RP" / "entity"
+    for p in sorted(ent_dir.rglob("*.json")) if ent_dir.is_dir() else []:
+        d = _load(p)
+        desc = ((d or {}).get("minecraft:client_entity") or {}).get("description") or {}
+        for key, ref in (desc.get("textures") or {}).items():
+            if isinstance(ref, str) and not _tex_exists(root, ref):
+                errs.append(f"texture: {p.relative_to(root).as_posix()} '{key}' -> {ref} not found on disk")
+    # items/blocks must resolve their icon / terrain names to a sheet entry
+    items = (_load(root / "RP" / "textures" / "item_texture.json") or {}).get("texture_data") or {}
+    for rel, d in _descs(root, "items", "minecraft:item"):
+        comp = ((_load(root / rel) or {}).get("minecraft:item") or {}).get("components") or {}
+        icon = comp.get("minecraft:icon")
+        name = icon if isinstance(icon, str) else ((icon or {}).get("textures") or {}).get("default") if isinstance(icon, dict) else None
+        if name is None:
+            errs.append(f"texture: {rel} declares no minecraft:icon")
+        elif name not in items:
+            errs.append(f"texture: {rel} icon '{name}' missing from item_texture.json")
+    return errs
+
+
+def check_menu_category(root: Path) -> List[str]:
+    errs: List[str] = []
+    for kind, folder, key, required in (("item", "items", "minecraft:item", True), ("block", "blocks", "minecraft:block", False)):
+        for rel, d in _descs(root, folder, key):
+            mc = d.get("menu_category")
+            if mc is None:
+                if required:
+                    errs.append(f"menu_category: {rel} missing description.menu_category")
+                continue
+            cat = mc.get("category") if isinstance(mc, dict) else None
+            if cat not in MENU_CATEGORIES:
+                errs.append(f"menu_category: {rel} category {cat!r} not in {sorted(MENU_CATEGORIES)}")
+            grp = mc.get("group") if isinstance(mc, dict) else None
+            if grp is not None and not (isinstance(grp, str) and grp.startswith("itemGroup.name.")):
+                errs.append(f"menu_category: {rel} group {grp!r} must start with 'itemGroup.name.'")
+    return errs
+
+
+def check_script_versions(root: Path) -> List[str]:
+    m = _load(root / "BP" / "manifest.json")
+    if not m:
+        return []
+    deps = [d for d in m.get("dependencies", []) if isinstance(d, dict) and str(d.get("module_name", "")).startswith("@minecraft/")]
+    if not deps:
+        return []
+    errs: List[str] = []
+    eng = (m.get("header") or {}).get("min_engine_version")
+    ok_eng = isinstance(eng, list) and len(eng) == 3 and all(isinstance(x, int) for x in eng)
+    if not ok_eng:
+        errs.append("scripts: BP header.min_engine_version must be [major, minor, patch] when script modules are used")
+    elif tuple(eng) < MIN_SCRIPT_ENGINE:
+        errs.append(f"scripts: min_engine_version {eng} is below {list(MIN_SCRIPT_ENGINE)} required for script modules")
+    for d in deps:
+        name, ver = d["module_name"], str(d.get("version", ""))
+        if name not in SCRIPT_MODULES:
+            continue
+        if not STABLE_VER.fullmatch(ver):
+            errs.append(f"scripts: {name} version {ver!r} is not a stable x.y.z release (no -beta)")
+            continue
+        need = API_MIN_ENGINE.get((name, ver))
+        if need and ok_eng and tuple(eng) < need:
+            errs.append(f"scripts: {name} {ver} needs min_engine_version >= {list(need)}, manifest has {eng}")
+    return errs
+
+
+def run_preflight(root: Path) -> List[str]:
+    root = Path(root)
+    return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root)
