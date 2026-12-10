@@ -10,7 +10,7 @@
 - Order is enforced: `render_rig_views` -> `export_model`; `visual_gate_check` -> `package_pack`. Gates are keyed to a model fingerprint.
 - Stable Bedrock APIs only; no `-beta` script APIs; recipes <= 3x3 with `unlock`; 1.21.30+ `*_mers.png`; binary-alpha icons.
 - One heavy model at a time on the 12 GB GPU; every local worker returns to **0 MB** VRAM.
-- **Tool budget (<= 10 MCP tools).** Today: 9 (`forge_status`, `forge_find_pattern`, `project_init`, `model_validate`, `render_rig_views`, `visual_gate_check`, `export_model`, `package_pack`, `forge_guide`). New capability therefore ships as **ops of a few studio tools** (e.g. one `studio_build` tool taking an `op` field dispatched through the ops table), not as new tools. Decision needed in Phase 1: which 1 slot is spent (recommended `studio_build`), and whether `model_validate` + `render_rig_views` absorb audits.
+- **Tool budget (<= 10 MCP tools).** Now 10/10 (`forge_status`, `forge_find_pattern`, `project_init`, `model_validate`, `render_rig_views`, `visual_gate_check`, `export_model`, `package_pack`, `forge_guide`, `studio_build`). The surface is full: all new studio capability ships as **`studio_build` ops** (`docs/studio_build.md`), never as new tools.
 - Each tool keeps WHEN TO USE / DO NOT USE docs and described parameters (tested).
 
 Feature fields: **Purpose** (why it exists), **AI offload** (Local vs Frontier), **Done** (testable criteria). Source batches refer to `EXTRACTION_PLAN.md` section 2.
@@ -46,26 +46,31 @@ Goal: every capability we rebuild has an approved card first. No feature code in
 Goal: author a rigged, animated, textured Bedrock asset entirely in Forge 2 with local AI doing the heavy lifting.
 
 ### 1.1 Scene tree (flat part graph)
+**Status (2026-12-10): partly done.** `patch_rig` provides atomic JSON patch plus `translate` / `mirror` / `update_part` with stale-revision rejection and a residual-invariance proof. Not yet: `inspect_outline`-style compact outline, `rename_part`/`remove_part` as named ops (JSON remove works).
 - **Purpose:** editable multi-part models where `update_part`, `translate`, `mirror` touch only the parts named. Foundation for everything else. (B4)
 - **AI offload:** Local Qwen emits ops (JSON) against the tree; deterministic code applies them. Frontier only reviews renders.
 - **Done:** ops are pure functions with round-trip tests; mirror/translate leave unnamed parts byte-identical; tree validates and exports to `.geo.json`.
 
 ### 1.2 Spatial auditors: contact graph, slice and clearance, residual guard
+**Status: partly done.** Contact graph, rig kinematic audit and residual guard run in `audit_spatial`; contact + kinematic audits also gate `compile_geo`. Not yet: slice-and-clearance audit and wiring the audits into `model_validate`.
 - **Purpose:** catch floating or interpenetrating parts, missing decks, blocked headroom, and unintended changes after a targeted edit. (B4)
 - **AI offload:** Local: none needed, pure CPU. Replaces frontier eyeballing of geometry.
 - **Done:** contact graph passes on a connected kit and fails on a 1-px gap/overlap; slices X/Y/Z flag a missing layer; residual == 0 outside the edited module; all three run inside `model_validate`.
 
 ### 1.3 Canonical rig and armature builder
+**Status: done for parts/joints.** `create_rig` (templates biped/quadruped/hull or parametric parts), `CanonicalRig` invariants, kinematic audit with swing-twist limits. Entities/components/triggers are deferred.
 - **Purpose:** explicit parent-relative pivots, attached joints, non-zero bounds, swing-twist limits; the base for animation. (B1)
 - **AI offload:** Local Qwen proposes bone hierarchy and pivots from a concept/3-view; `rig_kinematic_audit` verifies. Frontier supplies intent only.
 - **Done:** rig audit passes on a 2-legged and a vehicle fixture; pivot override refuses without a rig; FRONT is -Z and the SoM triad agrees.
 
 ### 1.4 Motion-point builder
+**Status: done** (auto joints, explicit anchors, refine + clamp, `triangulate_rig` from view keypoints). Gemma keypoint extraction is not wired yet.
 - **Purpose:** named attachment/animation anchors (grips, seats, hardpoints) bound to bones. (B1)
 - **AI offload:** Local Qwen places points from views; Gemma checks plausibility.
 - **Done:** points require an existing rig (fail-closed), survive mirror, and appear on the SoM sheet.
 
 ### 1.5 Procedural / parametric mesh builder (no raw `.geo.json` box guessing)
+**Status: partly done.** `compile_geo` emits deterministic `.geo.json` from parametric parts (subdivide/inflate, packed UVs); `build_organic_mesh` + `relax_and_snap_rig` cover smooth/organic parts. Not yet: deployable-kit macro (`forge_build_deployable_kit`), `_run_branch` dispatcher, rotated-cube parity with the renderer.
 - **Purpose:** primitives and macros (hull, limb, panel, kit) that emit valid cubes with 30 px bounds and 6-10+ sculpted sub-cubes; includes rotated-cube support, which Forge 2 does not model yet. (B2, plus `forge_build_deployable_kit`, `_run_branch`)
 - **AI offload:** Local Qwen writes parameter cards/macro calls; deterministic builder generates geometry; Claude never writes cube arrays.
 - **Done:** builder output passes `model_validate`; rotated-cube validate and render agree; a deployable-kit fixture passes contact/slice/residual audits; golden-file tests per primitive.

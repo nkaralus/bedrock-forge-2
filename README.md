@@ -1,6 +1,6 @@
 # bedrock-forge-2
 
-Lean, deterministic MCP workbench for Minecraft Bedrock authoring. Eight core tools plus `forge_guide`, no legacy code: contracts come from
+Lean, deterministic MCP workbench for Minecraft Bedrock authoring. Eight core tools plus `forge_guide` and `studio_build` (ten, the cap), no legacy code: contracts come from
 approved RAG 2 patterns (`forge_find_pattern`), never from copying `bedrock-forge-mcp`.
 
 Every tool runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -> Commit/Rollback` on `10.2.2.0/24`
@@ -15,6 +15,7 @@ Every tool runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -
 | `render_rig_views` | SoM 2x2 sheet; records the render gate for the exact model version |
 | `visual_gate_check` | vision review of the sheet; records the visual gate |
 | `export_model` | write to `RP/models/entity/`; needs the render gate |
+| `studio_build` | parametric rigs, motion points, patches, organic mesh, triangulation, relax-and-snap, spatial audit, `.geo.json` compile (see `docs/studio_build.md`) |
 | `package_pack` | `.mcaddon`; needs the visual gate for every exported model, fence-audited |
 
 Gates are keyed by a model fingerprint: editing a model after a gate invalidates it. `minecraft:player` identifiers and
@@ -31,7 +32,7 @@ Environment (all optional): `FORGE2_HOME`, `FORGE2_PROJECTS`, `FORGE2_COM_MOJANG
 See `ROADMAP.md` (Phases 0-3: extraction, in-house 3D/texture studio, local-AI supervisor and visual gates, in-game telemetry) and `EXTRACTION_PLAN.md` (what moves from `bedrock-forge-mcp`, what stays behind).
 
 ## Not built yet
-Blueprint/scene-tree editing, held-pose and FPS rendering, texture/PBR tooling, deploy-and-watch playtests. Each returns
+Held-pose and FPS rendering, texture/PBR tooling, deploy-and-watch playtests. Each returns
 only as a clean tool after its pattern is approved in RAG 2. Cube rotations are not modeled by validate/render yet.
 
 ## `forge_guide` (Local AI Supervisor)

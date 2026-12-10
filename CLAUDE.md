@@ -2,9 +2,10 @@
 - Never copy from `bedrock-forge-mcp`. Query RAG 2 with `forge_find_pattern` (approved patterns only) and rebuild clean.
 - No drive letters or user names in `src/`: resolve paths through `os_profile.py` (a test enforces this).
 - Every mutating operation goes through `bus.Bus.run`. Do not write files outside `pack.write_text` (fence + PathGuard).
-- Keep the MCP surface at 10 tools or fewer, each with WHEN TO USE / DO NOT USE and described parameters (tested).
+- Keep the MCP surface at 10 tools or fewer, each with WHEN TO USE / DO NOT USE and described parameters (tested). The surface is FULL (10): new studio capability ships as an `op` of `studio_build` (see `docs/studio_build.md`), never as a new tool.
 - Order is enforced: `render_rig_views` -> `export_model`; `visual_gate_check` -> `package_pack`. Never bypass the ledger.
 - Stable Bedrock APIs only. Run `pytest` before committing.
+- Studio ops are clean-room: build from approved RAG 2 cards (`forge_find_pattern`), keep handlers pure (they return a plan; only the commit step writes), never accept raw cube lists, and add a test for every failure trap on the card.
 
 ## Mandatory Patch-Version Bump Rule
 - Never build or package a `.mcaddon` without bumping the `manifest.json` patch version (`[major, minor, patch + 1]` across `header.version`, `modules[].version`, and `dependencies[].version` in both `BP/manifest.json` and `RP/manifest.json`); Minecraft Bedrock refuses duplicate-version `.mcaddon` imports.

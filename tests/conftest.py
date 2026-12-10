@@ -17,6 +17,7 @@ def block():
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE2_HOME", str(tmp_path / "home"))  # keep ai_usage.jsonl out of the real home
     monkeypatch.setenv("FORGE2_PROJECTS", str(tmp_path / "projects"))
     monkeypatch.setenv("FORGE2_RAG2_URL", "http://127.0.0.1:1")
     return tmp_path
