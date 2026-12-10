@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence
 
 from mule import MuleValidator
 from subnetbus import Action, PathError, PathGuard, Registry, check_all
+
+from . import usage_log
 
 SUBNET = "10.2.2.0/24"
 NODES = ("%ProjectRoot", "%RigRenderer", "%VisualGate", "%PackExporter", "%PatternIndex", "%EnvProbe")
@@ -56,27 +59,39 @@ class Bus:
     def run(self, frame: Frame, *, handler: Callable[[], Any], verify: Callable[[Any], None] = lambda r: None,
             commit: Callable[[Any], Any] = lambda r: r, rollback: Callable[[], None] = lambda: None,
             paths: Sequence[str] = (), fs_op: Optional[str] = None, fs_root: Optional[Path] = None) -> Any:
-        ok, _, errs = self.validator.validate_raw(frame.raw)
-        if not ok:
-            raise Rejected("MULE", "; ".join(errs))
-        guard = None
-        if paths:
-            if fs_root is None:
-                raise Rejected("GI_3", "paths need an fs_root")
-            try:
-                guard = PathGuard(fs_root)
-            except PathError as e:
-                raise Rejected("GI_3", f"{e.code} {e.detail}") from e
-        verdict = check_all(self.registry, frame.block, Action(paths=tuple(paths), fs_op=fs_op), fs_guard=guard)
-        if not verdict.ok:
-            bad = verdict.failed
-            raise Rejected(bad.gate, f"{bad.code} {bad.detail}")
+        t0 = time.monotonic()
+        op = frame.block.get("op", "unknown")
+        proj = fs_root.name if fs_root else ""
         try:
-            result = handler()
-            verify(result)
-            if not verdict.still_valid(self.registry):
-                raise Rejected("TOCTOU", "registry changed during handler")
-            return commit(result)
-        except BaseException:
-            rollback()
+            ok, _, errs = self.validator.validate_raw(frame.raw)
+            if not ok:
+                raise Rejected("MULE", "; ".join(errs))
+            guard = None
+            if paths:
+                if fs_root is None:
+                    raise Rejected("GI_3", "paths need an fs_root")
+                try:
+                    guard = PathGuard(fs_root)
+                except PathError as e:
+                    raise Rejected("GI_3", f"{e.code} {e.detail}") from e
+            verdict = check_all(self.registry, frame.block, Action(paths=tuple(paths), fs_op=fs_op), fs_guard=guard)
+            if not verdict.ok:
+                bad = verdict.failed
+                raise Rejected(bad.gate, f"{bad.code} {bad.detail}")
+            try:
+                result = handler()
+                verify(result)
+                if not verdict.still_valid(self.registry):
+                    raise Rejected("TOCTOU", "registry changed during handler")
+                out = commit(result)
+            except BaseException:
+                rollback()
+                raise
+        except Rejected as e:
+            usage_log.append_event(op, False, (time.monotonic() - t0) * 1000, proj, e.stage, e.detail)
             raise
+        except BaseException as e:
+            usage_log.append_event(op, False, (time.monotonic() - t0) * 1000, proj, "HANDLER", str(e))
+            raise
+        usage_log.append_event(op, True, (time.monotonic() - t0) * 1000, proj)
+        return out

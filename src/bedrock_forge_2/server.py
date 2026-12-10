@@ -10,7 +10,7 @@ from typing import Annotated, Any, Dict, Literal
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from . import eyes, fences, geometry, os_profile, pack, render, textures, worker_manager
+from . import distill_usage, eyes, fences, geometry, os_profile, pack, render, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 
@@ -73,7 +73,8 @@ def forge_status() -> str:
     return json.dumps(_bus.run(frame, handler=lambda: {
         "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
         "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
-        "llama_server": str(llama_exe) if llama_exe else None, "models": models}))
+        "llama_server": str(llama_exe) if llama_exe else None, "models": models,
+        "recent_usage_summary": usage_log.recent_usage_summary(10)}))
 
 
 @mcp.tool()
@@ -262,6 +263,7 @@ def forge_guide(
     repo_path: Annotated[str, Field(description="Optional project name or repo path to inspect (read-only).")] = "",
     error_context: Annotated[str, Field(description="Optional gate, test, or build error output to diagnose.")] = "",
     model_role: Annotated[str, Field(description="Local worker role ('coder', 'reasoning', 'router') or .gguf model name.")] = "coder",
+    stage_lessons: Annotated[bool, Field(description="If true, stage repeated failure traps from ai_usage.jsonl into RAG 2 review_staging.")] = False,
 ) -> str:
     """Wake a local reasoning/coding model to synthesize a concise execution plan from RAG 2 and workspace state, then shut it down to 0 MB VRAM.
 
@@ -283,15 +285,17 @@ def forge_guide(
             if led_file.is_file():
                 ledger_info = json.loads(led_file.read_text(encoding="utf-8"))
 
+        usage_summary = usage_log.recent_usage_summary(10)
         prompt = (
             f"Task: {task}\n"
             f"Repo/Project: {repo_path or 'unspecified'}\n"
             f"Error Context: {error_context[:600] if error_context else 'none'}\n"
-            f"RAG2 Patterns: {json.dumps(patterns)[:1200]}\n"
-            f"RAG2 Contracts: {json.dumps(contracts)[:800]}\n"
+            f"Recent AI Usage: {json.dumps(usage_summary)[:600]}\n"
+            f"RAG2 Patterns: {json.dumps(patterns)[:1000]}\n"
+            f"RAG2 Contracts: {json.dumps(contracts)[:700]}\n"
             f"Ledger: {json.dumps(ledger_info)[:400]}\n\n"
             "Give a tight, concrete execution plan: (1) exact Forge 2 tool call order, "
-            "(2) canonical file rules, and (3) failure traps to avoid."
+            "(2) canonical file rules, and (3) failure traps or repeated AI loops to avoid."
         )
 
         def _ask(base_url: str) -> str:
@@ -305,7 +309,16 @@ def forge_guide(
                 return json.loads(r.read())["choices"][0]["message"]["content"].strip()
 
         guidance = worker_manager.run_with_worker(model_role, _ask)
-        return {"model_role": model_role, "patterns": patterns, "contracts": contracts, "guidance": guidance}
+        out: Dict[str, Any] = {
+            "model_role": model_role,
+            "patterns": patterns,
+            "contracts": contracts,
+            "recent_usage_summary": usage_summary,
+            "guidance": guidance,
+        }
+        if stage_lessons:
+            out["staged_lessons"] = distill_usage.stage_lessons_to_rag2(prof.rag2_url)
+        return out
 
     return json.dumps(_bus.run(frame, handler=handler))
 
