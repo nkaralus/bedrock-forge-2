@@ -1,0 +1,181 @@
+# bedrock-forge-2 ROADMAP
+
+## Vision
+1. **100% in-house creation and validation studio.** No Blender or other desktop tools. Everything lives in `bedrock-forge-2` as a clean, un-patched v2 of `bedrock-forge-mcp`, rebuilt from approved RAG 2 patterns (see `EXTRACTION_PLAN.md`).
+2. **Local AI offloads frontier models.** Qwen, DeepSeek, Gemma, `HFImageEngine` and deterministic builders get real "Blender-like" tools, so local models do heavy sculpting/rigging, texture/PBR work, pre-task guidance and visual grading. Claude spends tokens on direction and review, not geometry.
+3. **Path to an in-game engine with closed-loop telemetry.** Built on `engine-telemetry-bus` (`10.2.2.0/24`): in-game AI controllers stream runtime stats (tick budget, FPS, entity/AI behaviour, player friction) back to the Forge to tune the game automatically.
+
+## Constraints that apply to every feature
+- Every mutating op goes through `bus.Bus.run`; writes only via `pack.write_text` (fence plus PathGuard); no drive letters or user names in `src/` (resolve via `os_profile.py`).
+- Order is enforced: `render_rig_views` -> `export_model`; `visual_gate_check` -> `package_pack`. Gates are keyed to a model fingerprint.
+- Stable Bedrock APIs only; no `-beta` script APIs; recipes <= 3x3 with `unlock`; 1.21.30+ `*_mers.png`; binary-alpha icons.
+- One heavy model at a time on the 12 GB GPU; every local worker returns to **0 MB** VRAM.
+- **Tool budget (<= 10 MCP tools).** Today: 9 (`forge_status`, `forge_find_pattern`, `project_init`, `model_validate`, `render_rig_views`, `visual_gate_check`, `export_model`, `package_pack`, `forge_guide`). New capability therefore ships as **ops of a few studio tools** (e.g. one `studio_build` tool taking an `op` field dispatched through the ops table), not as new tools. Decision needed in Phase 1: which 1 slot is spent (recommended `studio_build`), and whether `model_validate` + `render_rig_views` absorb audits.
+- Each tool keeps WHEN TO USE / DO NOT USE docs and described parameters (tested).
+
+Feature fields: **Purpose** (why it exists), **AI offload** (Local vs Frontier), **Done** (testable criteria). Source batches refer to `EXTRACTION_PLAN.md` section 2.
+
+---
+
+## Phase 0: Extraction and RAG 2 staging
+Goal: every capability we rebuild has an approved card first. No feature code in this phase.
+
+### 0.1 `review_staging` write verification (Prerequisite #0)
+- **Purpose:** the extractor README says staging writes 400 until `rag2_store.py` changes land. Inspection shows the fix is committed (`mule-protocol` c3b30d8) and the live server advertises the domain, but no write has been proven.
+- **AI offload:** Local: none. Frontier: runs one canary stage and reads the result.
+- **Done:** a canary `batch_mine_and_stage` (batch B4, small) writes >= 1 card with `status=under_review`; manifest `review_staging` > 0; approve/reject endpoints respond; extractor README note updated or removed.
+
+### 0.2 Batch mining of Forge 1 (`batch_mine_and_stage`)
+- **Purpose:** turn Forge 1 into reviewable cards (invariants, failure traps, tests) without importing code.
+- **AI offload:** Local: Qwen distills cards (`QwenDistiller`); AST miner is deterministic. Frontier: none beyond triggering.
+- **Done:** batches B1-B10 staged; each card has invariants, >= 1 failure trap and verification tests; RAG 1 failure notes attached; zero Forge 1 paths or secrets in card text.
+
+### 0.3 Human review and approval
+- **Purpose:** the only gate between legacy ideas and clean code; keeps patch spaghetti out.
+- **AI offload:** Local: pre-flags suspicious cards (workaround language, missing tests). Human decides.
+- **Done:** every staged card is approved or rejected; rejected reasons logged; approved cards searchable via `forge_find_pattern`.
+
+### 0.4 Clean blueprint pull and transplant
+- **Purpose:** produce the spec we build against, fail-closed on unapproved or non-transplantable cards.
+- **AI offload:** Local: Qwen scaffolds module + test skeleton from `get_clean_blueprint`. Frontier: reviews the diff.
+- **Done:** the 8 already-approved cards (CoraHarness, `forge_prep_briefing`, ForgeBus, `forge_build_deployable_kit`, `_run_branch`, `generate_studio_image_data`, `HFImageEngine`, ResearchEngine) each have a blueprint in `docs/blueprints/` (spec only) and a tracked build ticket; `NotApproved` is the observed result for an unapproved card.
+
+---
+
+## Phase 1: In-house "Blender-feel" 3D and texture studio
+Goal: author a rigged, animated, textured Bedrock asset entirely in Forge 2 with local AI doing the heavy lifting.
+
+### 1.1 Scene tree (flat part graph)
+- **Purpose:** editable multi-part models where `update_part`, `translate`, `mirror` touch only the parts named. Foundation for everything else. (B4)
+- **AI offload:** Local Qwen emits ops (JSON) against the tree; deterministic code applies them. Frontier only reviews renders.
+- **Done:** ops are pure functions with round-trip tests; mirror/translate leave unnamed parts byte-identical; tree validates and exports to `.geo.json`.
+
+### 1.2 Spatial auditors: contact graph, slice and clearance, residual guard
+- **Purpose:** catch floating or interpenetrating parts, missing decks, blocked headroom, and unintended changes after a targeted edit. (B4)
+- **AI offload:** Local: none needed, pure CPU. Replaces frontier eyeballing of geometry.
+- **Done:** contact graph passes on a connected kit and fails on a 1-px gap/overlap; slices X/Y/Z flag a missing layer; residual == 0 outside the edited module; all three run inside `model_validate`.
+
+### 1.3 Canonical rig and armature builder
+- **Purpose:** explicit parent-relative pivots, attached joints, non-zero bounds, swing-twist limits; the base for animation. (B1)
+- **AI offload:** Local Qwen proposes bone hierarchy and pivots from a concept/3-view; `rig_kinematic_audit` verifies. Frontier supplies intent only.
+- **Done:** rig audit passes on a 2-legged and a vehicle fixture; pivot override refuses without a rig; FRONT is -Z and the SoM triad agrees.
+
+### 1.4 Motion-point builder
+- **Purpose:** named attachment/animation anchors (grips, seats, hardpoints) bound to bones. (B1)
+- **AI offload:** Local Qwen places points from views; Gemma checks plausibility.
+- **Done:** points require an existing rig (fail-closed), survive mirror, and appear on the SoM sheet.
+
+### 1.5 Procedural / parametric mesh builder (no raw `.geo.json` box guessing)
+- **Purpose:** primitives and macros (hull, limb, panel, kit) that emit valid cubes with 30 px bounds and 6-10+ sculpted sub-cubes; includes rotated-cube support, which Forge 2 does not model yet. (B2, plus `forge_build_deployable_kit`, `_run_branch`)
+- **AI offload:** Local Qwen writes parameter cards/macro calls; deterministic builder generates geometry; Claude never writes cube arrays.
+- **Done:** builder output passes `model_validate`; rotated-cube validate and render agree; a deployable-kit fixture passes contact/slice/residual audits; golden-file tests per primitive.
+
+### 1.6 Animation compiler
+- **Purpose:** rig keyframes -> Bedrock `.animation.json` with easing; held-item first/third-person poses and swing. (B3)
+- **AI offload:** Local Qwen writes keyframe plans; deterministic exporter compiles; Gemma grades pose renders.
+- **Done:** idle/walk/hold/swing exported for a fixture; right-item bone check passes; animation referenced correctly by the entity client file; no `-beta` APIs.
+
+### 1.7 In-house PBR and sprite studio
+- **Purpose:** albedo + `*_mers.png` (1.21.30+), binary-alpha icons, non-overlapping 64x64 UV, 32x32 item icons. Replaces external painting tools. (B5, `generate_studio_image_data`, `HFImageEngine`)
+- **AI offload:** Local: `HFImageEngine` for concept/albedo; deterministic shaders for MERS and pixel-grain; Gemma grades. One GPU model at a time, back to 0 MB.
+- **Done:** MERS zero under transparent pixels; UV islands do not overlap (tested); icon is binary alpha; image engine serializes `generate()` and releases VRAM; generation failure modes (missing model, unreachable backend) return fail-closed errors.
+
+### 1.8 Reference-image generation and 3-view cutting
+- **Purpose:** the Concept-First step: a voxel-constrained isometric concept, then 3 orthographic views to drive builders. (B5 `ref_generator`)
+- **AI offload:** Local image engine; Claude reads the PNG once to extract proportions and swatches.
+- **Done:** deterministic prompt template (flat `#D8DADC` background, 16x16 grain, single subject); 3 views cut with aligned bounds; user reference always overrides.
+
+### 1.9 Single-asset turntable and held-pose rendering
+- **Purpose:** better-than-2x2 inspection: multi-angle turntable and held/FPS pose renders extending `render_rig_views`. (B3)
+- **AI offload:** Local CPU renderer; Gemma consumes the sheet.
+- **Done:** SoM marks on every frame (camera side, triad, ticks, bbox); turntable frame count configurable; render gate records the fingerprint.
+
+### 1.10 Export and packaging hardening
+- **Purpose:** dual-SKU (Marketplace strict / Flagship) export on top of the existing patch bump and fence audit. (B10)
+- **AI offload:** none; deterministic.
+- **Done:** every `.mcaddon` bumps patch across BP/RP header, modules and dependencies; Marketplace SKU has zero experimental/`-beta` flags; duplicate-version import is impossible by test.
+
+---
+
+## Phase 2: Local AI supervisor, harness and true visual quality gates
+Goal: local models plan, call tools and grade results; the frontier model reviews outcomes, not process.
+
+### 2.1 `forge_guide` hardening (`forge_prep_briefing`)
+- **Purpose:** RAG 2-grounded execution plan before any non-trivial task or after a gate failure; briefing capped near 1,500 tokens with VRAM discipline.
+- **AI offload:** Local Qwen (coder) or DeepSeek (reasoning) writes the plan; worker shuts down to 0 MB in `finally:`. Frontier consumes only the plan.
+- **Done:** briefing <= 1,500 tokens (tested); codex rules injected by task; broken scanner/ledger/index each fail-closed with a clear message; VRAM probe shows 0 MB afterwards.
+
+### 2.2 CoraHarness: talk / think / code modes
+- **Purpose:** schema-validated local tool-calling so small models can drive the studio ops safely. (B6)
+- **AI offload:** Local models call the allowlisted ops; Frontier never relays routine calls.
+- **Done:** outputs validated against schemas with JSON repair; never writes to Mule `/api/rag/query`; ops allowlist enforced; escalation 3B -> 14B only via the lease.
+
+### 2.3 AI usage journal, loop detector and lesson distillation
+- **Purpose:** record every tool call (`ai_usage.jsonl`), detect repeated rejections or loops, and distill lessons into `review_staging` so the system learns. (Forge 2 has `usage_log.py` and `distill_usage.py`; add loop detection and trust events from B6.)
+- **AI offload:** Local Qwen summarises failures into cards; human approves.
+- **Done:** N identical gate rejections raise a loop flag surfaced in `forge_status`; lessons land in `review_staging` with source = usage log; no secrets or user paths in logs.
+
+### 2.4 VRAM/RAM discipline and job queue
+- **Purpose:** one heavy model at a time, RAM/VRAM pre-flight and tripwire, non-blocking queue. (B7)
+- **AI offload:** n/a (infrastructure); enables every local worker.
+- **Done:** a second heavy job queues instead of loading; breach of RAM/VRAM ceiling aborts job; `PASS_QUEUED` is never reported as done; idle VRAM verified 0 MB after every job.
+
+### 2.5 Strict `visual_gate_check` (Gemma 4 E4B on :8081)
+- **Purpose:** grade silhouette, proportions and texture shading against the concept; fail closed on wireframe/flat placeholders, missing server or unparseable verdicts. (B8)
+- **AI offload:** Local Gemma grades the SoM sheet against the concept image; deterministic checks (eye-line, grip pivot, seams, binary alpha) run first so Gemma only judges what code cannot.
+- **Done:** a flat-color placeholder and a wireframe fixture both FAIL; a good fixture passes; verdict is bound to the model fingerprint; server down = fail closed; Gemma released to 0 MB.
+
+### 2.6 Preflight and marketplace QA gates
+- **Purpose:** ContentLog diagnosis, pack audit and marketplace guardrails before packaging. (B8)
+- **AI offload:** Local Qwen explains ContentLog errors; the checks are deterministic.
+- **Done:** each ContentLog error class maps to a cause and fix; a pack with a `-beta` API or experimental flag is blocked; reports are paged, not dumped into frontier context.
+
+---
+
+## Phase 3: Live in-game telemetry and optimization loop (`10.2.2.0/24`)
+Goal: close the loop between the running game and the Forge, then grow toward an embedded engine.
+
+### 3.1 Telemetry frame contract
+- **Purpose:** one versioned, validated frame format for runtime metrics on the `engine-telemetry-bus` (CamelCase `%Node` names, `GI_1..GI_3`, MuleValidator frames).
+- **AI offload:** Local Qwen writes/validates schemas; frontier reviews the contract once.
+- **Done:** frame types for tick latency, FPS, entity counts, AI state transitions and player-friction events; ASCII single-line JSON validated by MuleValidator; contract published to RAG 2 `telemetry_bus`.
+
+### 3.2 In-game reporter (Bedrock script side)
+- **Purpose:** stable `@minecraft/server` APIs only; sample tick budget, entity counts and AI states with bounded per-tick cost (tick budget math from B9) and emit through content-log or a stable channel. (Exact outbound transport is an open question: Bedrock scripts cannot open raw sockets, so the first version writes structured ContentLog/`world.setDynamicProperty` data that the Forge collects.)
+- **AI offload:** Local Qwen generates reporter scripts from a template; Forge validates APIs.
+- **Done:** reporter overhead measured and capped (target < 1 ms/tick, tested in a BDS run); zero `-beta` APIs; sampling rate adaptive under load.
+
+### 3.3 Forge-side collector and bus bridge
+- **Purpose:** ingest runtime metrics bi-directionally on the bus and store rolling windows for analysis; also push tuned configs back. (B9, `deploy_watcher`, `live_playtest`)
+- **AI offload:** deterministic ingest; Local models read summaries only.
+- **Done:** collector survives malformed frames (rejects, logs); stats queryable (p50/p95 tick time per scenario); round-trip config push is gated by `GI_1..GI_3` and fenced to the pack.
+
+### 3.4 Local-AI bottleneck diagnosis and tuning
+- **Purpose:** DeepSeek/Qwen read telemetry summaries, find bottlenecks (e.g. runaway entity counts, expensive AI loops) and propose config/script changes as reviewable diffs.
+- **AI offload:** Local reasoning model does the analysis; frontier approves risky changes only.
+- **Done:** on a seeded bad scenario the loop identifies the cause and proposed fix; re-run shows measured improvement; proposals never auto-apply without the gate.
+
+### 3.5 Player-experience signals
+- **Purpose:** measure friction (deaths at the same spot, stuck/idle time, UI abandonment) to optimise gameplay, not just performance.
+- **AI offload:** Local model clusters events; human decides design changes.
+- **Done:** at least three friction metrics defined, privacy-safe (no player names or identifiers stored), with tests.
+
+### 3.6 Embedded-engine foundation
+- **Purpose:** long-term: runtime AI controllers and the Forge share one bus protocol so Forge 2 evolves from creator studio toward an engine living in the game.
+- **AI offload:** Local models author controller logic within safe, budgeted templates.
+- **Done (milestone only):** design doc plus a working prototype controller (e.g. one mob behaviour tuned automatically from telemetry) demonstrated end to end; scope decisions for the real engine recorded.
+
+---
+
+## Phase map
+| Phase | Exit gate |
+|---|---|
+| 0 | Canary write proven; B1-B10 staged and reviewed; 8 approved cards have build tickets |
+| 1 | A rigged, animated, PBR-textured asset built end to end with local AI and no external tools; packaged `.mcaddon` imports in-game |
+| 2 | `forge_guide`, harness and strict visual gate in daily use; placeholders fail; idle VRAM 0 MB |
+| 3 | Measured runtime telemetry from a live world drives one automatic, verified optimisation |
+
+## Open decisions
+1. Which tool slot to spend on `studio_build` (recommended) versus folding ops into existing tools.
+2. Outbound telemetry transport from Bedrock scripts (3.2); pick before staging B9.
+3. Whether `review_staging` write needs a `rag2_server.py` restart (see 0.1).

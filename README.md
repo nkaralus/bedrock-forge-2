@@ -1,6 +1,6 @@
 # bedrock-forge-2
 
-Lean, deterministic MCP workbench for Minecraft Bedrock authoring. Eight tools, no legacy code: contracts come from
+Lean, deterministic MCP workbench for Minecraft Bedrock authoring. Eight core tools plus `forge_guide`, no legacy code: contracts come from
 approved RAG 2 patterns (`forge_find_pattern`), never from copying `bedrock-forge-mcp`.
 
 Every tool runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -> Commit/Rollback` on `10.2.2.0/24`
@@ -26,6 +26,9 @@ Gates are keyed by a model fingerprint: editing a model after a gate invalidates
 
 Environment (all optional): `FORGE2_HOME`, `FORGE2_PROJECTS`, `FORGE2_COM_MOJANG`, `FORGE2_REPOS_BASE`,
 `FORGE2_EYES_URL` (default `http://127.0.0.1:8081`), `FORGE2_RAG2_URL` (default `http://127.0.0.1:8768`).
+
+## Plan
+See `ROADMAP.md` (Phases 0-3: extraction, in-house 3D/texture studio, local-AI supervisor and visual gates, in-game telemetry) and `EXTRACTION_PLAN.md` (what moves from `bedrock-forge-mcp`, what stays behind).
 
 ## Not built yet
 Blueprint/scene-tree editing, held-pose and FPS rendering, texture/PBR tooling, deploy-and-watch playtests. Each returns
