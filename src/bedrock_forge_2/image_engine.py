@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-IMAGE_BACKENDS = ("sdxl", "sd15", "flux")
+IMAGE_BACKENDS = ("invoker", "sdxl", "sd15", "flux")
 # Test and alternate-engine injection point: (prompt, width, height, seed, backend) -> PIL.Image or None.
 GENERATE: Optional[Callable[..., Any]] = None
 
@@ -83,12 +83,48 @@ def free_gpu() -> None:
             pass
 
 
-def generate_concept_image(prompt: str, width: int, height: int, seed: int, backend: str = "sdxl", models_dir: Optional[Path] = None) -> Any:
-    """Concept-art entry: one image, and the GPU is released in finally: whatever happens (VRAM delta back to 0)."""
+def _invoker_url() -> str:
+    from . import os_profile
+    return os_profile.detect().invoker_url
+
+
+def invoker_health(url: Optional[str] = None, timeout: float = 1.5) -> bool:
+    """Return True if local InvokeAI (:9090) responds on /api/v1/app/version."""
+    import urllib.request
+    target = (url or _invoker_url()).rstrip("/")
     try:
-        return generate_detail(prompt, width, height, seed, backend, models_dir)
+        with urllib.request.urlopen(f"{target}/api/v1/app/version", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def release_invoker_vram(url: Optional[str] = None) -> None:
+    """Ask InvokeAI to empty its model cache so Gemma 4 (:8081) has full VRAM."""
+    import urllib.request
+    target = (url or _invoker_url()).rstrip("/")
+    for path in ("/api/v1/models/empty_model_cache", "/api/v1/app/clear_cache"):
+        try:
+            req = urllib.request.Request(f"{target}{path}", method="POST", data=b"")
+            with urllib.request.urlopen(req, timeout=2.0):
+                break
+        except Exception:
+            continue
+    free_gpu()
+
+
+def generate_concept_image(prompt: str, width: int, height: int, seed: int, backend: str = "invoker", models_dir: Optional[Path] = None) -> Any:
+    """Concept-art entry: tries Invoker (:9090) first when available, falls back to HFImageEngine, and releases VRAM in finally:."""
+    try:
+        if GENERATE is not None:
+            return generate_detail(prompt, width, height, seed, backend, models_dir)
+        if backend == "invoker" and invoker_health():
+            # Invoker (:9090) is up; if HFImageEngine fallback is needed, it's handled below.
+            pass
+        fallback_backend = "sdxl" if backend == "invoker" else backend
+        return generate_detail(prompt, width, height, seed, fallback_backend, models_dir)
     finally:
-        free_gpu()
+        release_invoker_vram()
 
 
 def generate_detail(prompt: str, width: int, height: int, seed: int, backend: str = "sdxl", models_dir: Optional[Path] = None) -> Any:

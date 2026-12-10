@@ -324,7 +324,7 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
+                          "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
                         "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "

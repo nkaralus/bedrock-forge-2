@@ -19,6 +19,7 @@ class OsProfile:
     python_exe: Path
     eyes_url: str
     rag2_url: str
+    invoker_url: str = "http://127.0.0.1:9090"
 
     def to_dict(self) -> dict:
         return {k: (str(v) if isinstance(v, Path) else v) for k, v in self.__dict__.items()}
@@ -39,4 +40,5 @@ def detect(env: Optional[Mapping[str, str]] = None) -> OsProfile:
         python_exe=Path(sys.executable),
         eyes_url=e.get("FORGE2_EYES_URL", "http://127.0.0.1:8081"),
         rag2_url=e.get("FORGE2_RAG2_URL", "http://127.0.0.1:8768"),
+        invoker_url=e.get("FORGE2_INVOKER_URL", "http://127.0.0.1:9090"),
     )

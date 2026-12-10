@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_building",
+  "title": "studio_build:compile_building",
+  "tool": "studio_build",
+  "op": "compile_building",
+  "when": "Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 32,
+        "default": 7
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 32,
+        "default": 10
+      },
+      "depth": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 32,
+        "default": 7
+      },
+      "roof_style": {
+        "type": "string",
+        "enum": [
+          "crenellated",
+          "gable",
+          "flat"
+        ],
+        "default": "crenellated"
+      },
+      "wall_block": {
+        "type": "string",
+        "maxLength": 64,
+        "default": "minecraft:stone_bricks"
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "structure": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "script": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "id",
+      "structure",
+      "script",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Writes deterministic structure layout JSON and Bedrock Script API placement helper.",
+    "Adds Spawn Test Building button in Forge Test Manual."
+  ],
+  "failure_traps": [
+    "Invalid id or dimensions."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_building",
+      "spec": {
+        "id": "forge_watchtower",
+        "name": "Forge Watchtower"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/structures/<id>.structure.json",
+    "BP/scripts/structures/<id>.js"
+  ]
+}

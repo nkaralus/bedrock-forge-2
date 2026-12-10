@@ -442,7 +442,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -499,6 +499,8 @@ _No parameters._
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
+| `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
+| `compile_building` | Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual. |
 | `generate_concept` | Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept. |
 | `analyze_concept` | After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it. |
 | `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
@@ -1493,6 +1495,115 @@ At least one of: `modules`, `rows`.
       "rig": "bob",
       "identifier": "forge:bob",
       "health": 20
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_item`
+
+**When:** Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `id` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `name` | string |  |  | len <= 64 |
+| `subject` | string |  |  | len <= 300 |
+| `source` | string |  |  | len <= 200 |
+| `category` | `equipment` \| `items` \| `nature` \| `construction` |  | "equipment" |  |
+| `overwrite` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `id` | string | yes |
+| `identifier` | string | yes |
+| `texture` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Exports 32x32 binary-alpha PNG to RP/textures/items/<id>.png.
+- Registers RP/textures/item_texture.json, BP/items/<id>.json, and RP/texts/en_US.lang.
+
+**Failure traps**
+
+- Invalid id or missing source.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `BP/items/<id>.json`, `RP/textures/items/<id>.png`, `RP/textures/item_texture.json`, `RP/texts/en_US.lang`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_item",
+    "spec": {
+      "id": "forge_relic_blade",
+      "name": "Forge Relic Blade"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_building`
+
+**When:** Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `id` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `name` | string |  |  | len <= 64 |
+| `subject` | string |  |  | len <= 300 |
+| `width` | integer |  | 7 | >= 3, <= 32 |
+| `height` | integer |  | 10 | >= 3, <= 32 |
+| `depth` | integer |  | 7 | >= 3, <= 32 |
+| `roof_style` | `crenellated` \| `gable` \| `flat` |  | "crenellated" |  |
+| `wall_block` | string |  | "minecraft:stone_bricks" | len <= 64 |
+| `overwrite` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `id` | string | yes |
+| `structure` | string | yes |
+| `script` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Writes deterministic structure layout JSON and Bedrock Script API placement helper.
+- Adds Spawn Test Building button in Forge Test Manual.
+
+**Failure traps**
+
+- Invalid id or dimensions.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/structures/<id>.structure.json`, `BP/scripts/structures/<id>.js`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_building",
+    "spec": {
+      "id": "forge_watchtower",
+      "name": "Forge Watchtower"
     },
     "project": "demo_mob"
   }

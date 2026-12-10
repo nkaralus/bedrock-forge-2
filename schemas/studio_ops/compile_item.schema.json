@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_item",
+  "title": "studio_build:compile_item",
+  "tool": "studio_build",
+  "op": "compile_item",
+  "when": "Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "source": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "equipment",
+          "items",
+          "nature",
+          "construction"
+        ],
+        "default": "equipment"
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "identifier": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "texture": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "id",
+      "identifier",
+      "texture",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Exports 32x32 binary-alpha PNG to RP/textures/items/<id>.png.",
+    "Registers RP/textures/item_texture.json, BP/items/<id>.json, and RP/texts/en_US.lang."
+  ],
+  "failure_traps": [
+    "Invalid id or missing source."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_item",
+      "spec": {
+        "id": "forge_relic_blade",
+        "name": "Forge Relic Blade"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "BP/items/<id>.json",
+    "RP/textures/items/<id>.png",
+    "RP/textures/item_texture.json",
+    "RP/texts/en_US.lang"
+  ]
+}

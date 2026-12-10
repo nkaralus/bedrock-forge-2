@@ -26,6 +26,8 @@
           "compile_geo",
           "paint_pbr",
           "compile_entity",
+          "compile_item",
+          "compile_building",
           "generate_concept",
           "analyze_concept",
           "extract_keypoints",

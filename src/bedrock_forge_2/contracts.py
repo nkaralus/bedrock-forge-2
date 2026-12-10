@@ -125,7 +125,7 @@ CLEARANCE = obj({"kind": enum("headroom", "chain_drop", "propeller_swing"), "anc
                  "region": arr(CELL3, 2, 2)}, ["kind"])
 STEP_OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
             "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation",
-            "compile_geo", "paint_pbr", "compile_entity")
+            "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building")
 
 PATCH_OP = {"oneOf": [
     obj({"op": enum("add", "replace", "test"), "path": {"type": "string", "pattern": "^/[A-Za-z0-9_/-]{0,200}$"},
@@ -277,7 +277,7 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
     _tool("studio_build", "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
           obj({"op": enum(*[o for o in ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig",
                                          "build_organic_mesh", "triangulate_rig", "relax_and_snap_rig", "audit_spatial",
-                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "generate_concept", "analyze_concept", "extract_keypoints", "budget_lod",
+                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "generate_concept", "analyze_concept", "extract_keypoints", "budget_lod",
                                          "collect_telemetry", "run_branch")]),
                "spec": {"type": "object", "description": "Op arguments; validated against that op's contract"},
                "project": PROJECT}, ["op", "spec", "project"]),
@@ -444,6 +444,24 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
         ["compile_geo not run (model missing).", "paint_pbr not run (texture missing).", "Identifier without a namespace or in the minecraft: namespace.", "Unknown material name.", "Spawn egg colors not #rrggbb."],
         {"rig": "bob", "identifier": "forge:bob", "health": 20},
         ["BP/entities/<name>.json", "RP/entity/<name>.entity.json", "RP/texts/en_US.lang", "RP/animation_controllers/<name>.animation_controllers.json (when state animations exist)", "RP/texts/languages.json (only when missing)"]),
+    _op("compile_item", "Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button.",
+        obj({"id": NAME, "name": string(64), "subject": string(300), "source": string(200),
+             "category": enum("equipment", "items", "nature", "construction", default="equipment"),
+             "overwrite": boolean(False)}, ["id"]),
+        _out({"id": string(), "identifier": string(), "texture": string(), "wrote": WROTE}, ["id", "identifier", "texture"]),
+        ["Exports 32x32 binary-alpha PNG to RP/textures/items/<id>.png.", "Registers RP/textures/item_texture.json, BP/items/<id>.json, and RP/texts/en_US.lang."],
+        ["Invalid id or missing source."], {"id": "forge_relic_blade", "name": "Forge Relic Blade"},
+        ["BP/items/<id>.json", "RP/textures/items/<id>.png", "RP/textures/item_texture.json", "RP/texts/en_US.lang"]),
+    _op("compile_building", "Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual.",
+        obj({"id": NAME, "name": string(64), "subject": string(300),
+             "width": integer(3, 32, 7), "height": integer(3, 32, 10), "depth": integer(3, 32, 7),
+             "roof_style": enum("crenellated", "gable", "flat", default="crenellated"),
+             "wall_block": string(64, default="minecraft:stone_bricks"),
+             "overwrite": boolean(False)}, ["id"]),
+        _out({"id": string(), "structure": string(), "script": string(), "wrote": WROTE}, ["id", "structure", "script"]),
+        ["Writes deterministic structure layout JSON and Bedrock Script API placement helper.", "Adds Spawn Test Building button in Forge Test Manual."],
+        ["Invalid id or dimensions."], {"id": "forge_watchtower", "name": "Forge Watchtower"},
+        ["src/structures/<id>.structure.json", "BP/scripts/structures/<id>.js"]),
     _op("generate_concept", "Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept.",
         {**obj({"name": NAME, "subject": string(200, ""), "source": REL_PATH, "backend": enum("sdxl", "sd15", "flux", default="sdxl"),
                 "seed": integer(0, 2 ** 31 - 1, 1), "width": integer(256, 2048, 1024), "height": integer(256, 2048, 512), "overwrite": boolean(False)}, ["name"]),

@@ -32,7 +32,9 @@
                 "compile_animation",
                 "compile_geo",
                 "paint_pbr",
-                "compile_entity"
+                "compile_entity",
+                "compile_item",
+                "compile_building"
               ]
             },
             "spec": {

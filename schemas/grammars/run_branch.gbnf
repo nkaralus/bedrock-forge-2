@@ -1,7 +1,7 @@
 root ::= r11
 r1 ::= "\"run_branch\"" ws
 r2 ::= "\"op\"" ws ":" ws r1
-r3 ::= "\"generate_concept\"" ws | "\"analyze_concept\"" ws | "\"create_rig\"" ws | "\"rig_from_reference\"" ws | "\"place_motion_points\"" ws | "\"patch_rig\"" ws | "\"inspect_rig\"" ws | "\"build_organic_mesh\"" ws | "\"triangulate_rig\"" ws | "\"relax_and_snap_rig\"" ws | "\"audit_spatial\"" ws | "\"slice_audit\"" ws | "\"build_kit\"" ws | "\"compile_animation\"" ws | "\"compile_geo\"" ws | "\"paint_pbr\"" ws | "\"compile_entity\"" ws
+r3 ::= "\"generate_concept\"" ws | "\"analyze_concept\"" ws | "\"create_rig\"" ws | "\"rig_from_reference\"" ws | "\"place_motion_points\"" ws | "\"patch_rig\"" ws | "\"inspect_rig\"" ws | "\"build_organic_mesh\"" ws | "\"triangulate_rig\"" ws | "\"relax_and_snap_rig\"" ws | "\"audit_spatial\"" ws | "\"slice_audit\"" ws | "\"build_kit\"" ws | "\"compile_animation\"" ws | "\"compile_geo\"" ws | "\"paint_pbr\"" ws | "\"compile_entity\"" ws | "\"compile_item\"" ws | "\"compile_building\"" ws
 r4 ::= "\"op\"" ws ":" ws r3
 r5 ::= "\"spec\"" ws ":" ws object
 r6 ::= "{" ws r4 "," ws r5 "}" ws

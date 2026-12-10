@@ -15,7 +15,7 @@ from .gates import fingerprint
 
 OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
-       "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
+       "paint_pbr", "compile_entity", "compile_item", "compile_building", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
@@ -138,6 +138,12 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
     if op == "compile_entity":
         return entity_paths(spec.get("name") or spec.get("rig")) + [f"{entity_wiring.CONTROLLER_DIR}/{_name(spec.get('name') or spec.get('rig'), 'name')}.animation_controllers.json"] + (MANUAL_PATHS if spec.get("manual", True) else [])
+    if op == "compile_item":
+        item_id = _name(spec.get("id"), "id")
+        return [f"RP/textures/items/{item_id}.png", "RP/textures/item_texture.json", f"BP/items/{item_id}.json", "RP/texts/en_US.lang"]
+    if op == "compile_building":
+        b_id = _name(spec.get("id"), "id")
+        return [f"src/structures/{b_id}.structure.json", f"BP/scripts/structures/{b_id}.js"]
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -188,7 +194,7 @@ def _generate_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         if not isinstance(subject, str) or len(subject.strip()) < 3:
             raise ValueError("generate_concept needs a subject description or a source image")
         prompt = concept.turnaround_prompt(subject)
-        backend = spec.get("backend", "sdxl")
+        backend = spec.get("backend", "invoker")
         try:
             img = image_engine.generate_concept_image(prompt, int(spec.get("width", 1024)), int(spec.get("height", 512)),
                                                       int(spec.get("seed", 1)), backend)
@@ -757,11 +763,116 @@ def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"steps": results, "steps_run": len(results)}, {})
 
 
+def _compile_item(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, and en_US.lang."""
+    from PIL import Image, ImageDraw
+    item_id = _name(spec.get("id"), "id")
+    display = str(spec.get("name") or item_id.replace("_", " ").title())
+    category = str(spec.get("category", "equipment"))
+    tex_rel = f"RP/textures/items/{item_id}.png"
+    bp_rel = f"BP/items/{item_id}.json"
+    if ws.exists(bp_rel) and not spec.get("overwrite"):
+        raise ValueError(f"{bp_rel} already exists; pass overwrite=true")
+
+    if spec.get("source") is not None:
+        fences.safe_rel(spec["source"])
+        src_path = ws.root / spec["source"]
+        if not src_path.is_file():
+            raise FileNotFoundError(f"item source {spec['source']!r} not found")
+        with Image.open(src_path) as im:
+            im = im.convert("RGBA").resize((32, 32), Image.Resampling.NEAREST)
+    else:
+        im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        # Crisp 32x32 relic blade / item silhouette
+        d.line([(6, 25), (25, 6)], fill=(190, 210, 225, 255), width=3)
+        d.line([(10, 21), (24, 7)], fill=(80, 220, 230, 255), width=1)
+        d.line([(7, 19), (13, 25)], fill=(180, 120, 60, 255), width=2)
+        d.rectangle([4, 24, 7, 27], fill=(120, 80, 45, 255))
+
+    # Enforce binary alpha and zero RGB on transparent pixels
+    px = [(0, 0, 0, 0) if a < 128 else (r, g, b, 255) for r, g, b, a in im.getdata()]
+    im.putdata(px)
+    png_bytes = _png_bytes(im)
+
+    # Update RP/textures/item_texture.json
+    it_rel = "RP/textures/item_texture.json"
+    it_data: Dict[str, Any] = {"resource_pack_name": "forge_pack", "texture_name": "atlas.items", "texture_data": {}}
+    if ws.exists(it_rel):
+        try:
+            it_data = json.loads(ws.read_text(it_rel))
+        except Exception:
+            pass
+    it_data.setdefault("texture_data", {})[f"forge:{item_id}"] = {"textures": f"textures/items/{item_id}"}
+
+    bp_item = {
+        "format_version": "1.21.0",
+        "minecraft:item": {
+            "description": {"identifier": f"forge:{item_id}", "menu_category": {"category": category}},
+            "components": {"minecraft:icon": f"forge:{item_id}", "minecraft:max_stack_size": 1},
+        },
+    }
+
+    lang_rel = "RP/texts/en_US.lang"
+    lang_lines = ws.read_text(lang_rel).splitlines() if ws.exists(lang_rel) else []
+    key = f"item.forge:{item_id}.name="
+    lang_lines = [ln for ln in lang_lines if not ln.startswith(key)]
+    lang_lines.append(f"{key}{display}")
+
+    writes = {
+        tex_rel: png_bytes,
+        it_rel: json.dumps(it_data, indent=2) + "\n",
+        bp_rel: json.dumps(bp_item, indent=2) + "\n",
+        lang_rel: "\n".join(lang_lines) + "\n",
+    }
+    return Plan({"id": item_id, "identifier": f"forge:{item_id}", "texture": tex_rel}, writes)
+
+
+def _compile_building(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Compile a deterministic Bedrock building structure layout JSON and Script API placement helper."""
+    b_id = _name(spec.get("id"), "id")
+    display = str(spec.get("name") or b_id.replace("_", " ").title())
+    w, h, d = int(spec.get("width", 7)), int(spec.get("height", 10)), int(spec.get("depth", 7))
+    roof_style = str(spec.get("roof_style", "crenellated"))
+    wall_block = str(spec.get("wall_block", "minecraft:stone_bricks"))
+    struct_rel = f"src/structures/{b_id}.structure.json"
+    script_rel = f"BP/scripts/structures/{b_id}.js"
+    if ws.exists(struct_rel) and not spec.get("overwrite"):
+        raise ValueError(f"{struct_rel} already exists; pass overwrite=true")
+
+    layout = {
+        "id": b_id,
+        "name": display,
+        "dimensions": {"width": w, "height": h, "depth": d},
+        "roof_style": roof_style,
+        "wall_block": wall_block,
+        "doorway": {"x": w // 2, "y": 1, "z": 0, "height": 2},
+    }
+    js = (
+        f"// Deterministic placement helper for {display} ({b_id})\n"
+        f"export const BUILDING_{b_id.upper()} = {json.dumps(layout)};\n"
+        f"export function spawn_{b_id}(dim, origin) {{\n"
+        f"  const ox = Math.floor(origin.x), oy = Math.floor(origin.y), oz = Math.floor(origin.z);\n"
+        f"  for (let y = 0; y < {h}; y++) {{\n"
+        f"    for (let x = 0; x < {w}; x++) {{\n"
+        f"      for (let z = 0; z < {d}; z++) {{\n"
+        f"        const isWall = x === 0 || x === {w - 1} || z === 0 || z === {d - 1} || y === 0;\n"
+        f"        const isDoor = z === 0 && x === {w // 2} && (y === 1 || y === 2);\n"
+        f"        if (isWall && !isDoor) dim.getBlock({{x: ox + x, y: oy + y, z: oz + z}}).setType('{wall_block}');\n"
+        f"      }}\n"
+        f"    }}\n"
+        f"  }}\n"
+        f"}}\n"
+    )
+    writes = {struct_rel: json.dumps(layout, indent=2) + "\n", script_rel: js}
+    return Plan({"id": b_id, "structure": struct_rel, "script": script_rel}, writes)
+
+
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 
