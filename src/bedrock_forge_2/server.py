@@ -314,8 +314,46 @@ def package_pack(project: Project,
     for name, fp in models.items():
         full_fp = f"{fp}-{tfp}" if tfp else fp
         led.require("visual_gate_check", full_fp, "visual")
+    def _do_package() -> Path:
+        import shutil
+        # 1. Ensure default pack_icon.png in BP and RP if missing
+        for sub in ("BP", "RP"):
+            icon = root / sub / "pack_icon.png"
+            if (root / sub).is_dir() and not icon.is_file():
+                im = Image.new("RGBA", (64, 64), (32, 46, 62, 255))
+                im.save(icon, format="PNG")
+        # 2. Remove older <project>-*.mcaddon files in dist/
+        dist_dir = root / "dist"
+        if dist_dir.is_dir():
+            for old in dist_dir.glob(f"{project}-*.mcaddon"):
+                old.unlink(missing_ok=True)
+        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang
+        com = os_profile.detect().com_mojang
+        if com and com.is_dir():
+            uuids = set()
+            for sub in ("BP", "RP"):
+                mf = root / sub / "manifest.json"
+                if mf.is_file():
+                    try:
+                        uuids.add(json.loads(mf.read_text(encoding="utf-8"))["header"]["uuid"])
+                    except Exception:
+                        pass
+            if uuids:
+                for folder in ("behavior_packs", "resource_packs"):
+                    target_dir = com / folder
+                    if target_dir.is_dir():
+                        for entry in target_dir.iterdir():
+                            mf = entry / "manifest.json"
+                            if entry.is_dir() and mf.is_file():
+                                try:
+                                    if json.loads(mf.read_text(encoding="utf-8"))["header"]["uuid"] in uuids:
+                                        shutil.rmtree(entry, ignore_errors=True)
+                                except Exception:
+                                    pass
+        return pack.package(root, version)
+
     frame = _bus.frame("package_pack", "%PackExporter")
-    out = _bus.run(frame, handler=lambda: pack.package(root, version))
+    out = _bus.run(frame, handler=_do_package)
     return json.dumps({"package": out.relative_to(root).as_posix(), "models": sorted(models)})
 
 
