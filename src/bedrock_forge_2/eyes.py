@@ -40,7 +40,7 @@ def http_reviewer(base_url: str, timeout: float = 180.0) -> Reviewer:
         body = {"messages": [{"role": "user", "content": [
                     {"type": "text", "text": f"{PROMPT}\n{question}"},
                     {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}"}}]}],
-                "temperature": 0, "max_tokens": 120}
+                "temperature": 0, "max_tokens": 512}
         req = urllib.request.Request(f"{base_url}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
         try:

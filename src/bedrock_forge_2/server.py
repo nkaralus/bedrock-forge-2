@@ -10,7 +10,7 @@ from typing import Annotated, Any, Dict, Literal
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from . import eyes, fences, geometry, os_profile, pack, render
+from . import eyes, fences, geometry, os_profile, pack, render, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 
@@ -26,6 +26,9 @@ Kind = Annotated[Literal["block", "entity"], Field(description="'block' enforces
 
 def get_reviewer() -> eyes.Reviewer:
     return eyes.http_reviewer(os_profile.detect().eyes_url)
+
+
+_default_get_reviewer = get_reviewer
 
 
 def _root(project: str) -> Path:
@@ -58,10 +61,13 @@ def forge_status() -> str:
     p = os_profile.detect()
     root = p.projects_root
     projects = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
+    models = {k: v.to_dict() for k, v in worker_manager.discover_models().items()}
+    llama_exe = worker_manager.resolve_llama_server(p)
     frame = _bus.frame("env_probe", "%EnvProbe")
     return json.dumps(_bus.run(frame, handler=lambda: {
         "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
-        "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest")}))
+        "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
+        "llama_server": str(llama_exe) if llama_exe else None, "models": models}))
 
 
 @mcp.tool()
@@ -171,7 +177,12 @@ def visual_gate_check(
     def verify(v: eyes.Verdict) -> None:
         if not v.passed:
             raise ValueError(f"visual gate FAILED: {v.reason}")
-    v = _bus.run(frame, handler=lambda: get_reviewer()(sheet, question), verify=verify,
+    def _review() -> eyes.Verdict:
+        if get_reviewer is not _default_get_reviewer or _probe(f"{os_profile.detect().eyes_url}/health"):
+            return get_reviewer()(sheet, question)
+        return worker_manager.run_with_worker("vision", lambda url: eyes.http_reviewer(url)(sheet, question))
+
+    v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
     return json.dumps({"passed": True, "reason": v.reason, "fingerprint": fp})
 
