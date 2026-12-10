@@ -5,13 +5,13 @@ import json
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Annotated, Any, Dict, Literal
+from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import contracts, distill_usage, eyes, grammar, guide, harness, quality, fences, geometry, os_profile, pack, preflight, render, studio, textures, usage_log, worker_manager
+from . import contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -345,6 +345,25 @@ def _rag2_search(rag2_url: str, query: str, domain: str, limit: int = 3) -> list
         return []
 
 
+def _telemetry_optimize(root: Optional[Path], task: str, chat_ask: Any, model_role: str) -> Dict[str, Any]:
+    """Exact statistics and LOD advice from code, then DeepSeek (diagnosis) and Qwen (optimization draft), time-sliced."""
+    if root is None or not (root / "telemetry" / "frames.jsonl").is_file():
+        raise ValueError("telemetry_optimize needs repo_path of a project with telemetry/frames.jsonl; run studio_build op=collect_telemetry first")
+    frames = telemetry_collector.loads_jsonl((root / "telemetry" / "frames.jsonl").read_text(encoding="utf-8"))
+    budget = 5.0
+    try:
+        budget = float(json.loads((root / "telemetry" / "summary.json").read_text(encoding="utf-8")).get("budget_ms", 5.0))
+    except (OSError, ValueError):
+        pass
+    summary = telemetry_collector.summarize(frames, budget)
+    lod: Dict[str, Any] = {}
+    if "tick_ms" in summary:
+        lod = lod_budget.plan({"total_ops": int(summary["entities"]["max"]), "measured_tick_ms": summary["tick_ms"]["p95"], "target_tick_ms": budget})
+    diagnosis = harness.diagnose_telemetry(summary, ask=chat_ask("reasoning", "telemetry_diagnosis"))
+    plan = harness.draft_optimizations(summary, diagnosis, lod, chat_ask(model_role, "optimize_plan"))
+    return {"telemetry": summary, "lod_advice": lod, "diagnosis": diagnosis, "optimizations": plan}
+
+
 @mcp.tool()
 @harnessed("forge_guide")
 def forge_guide(
@@ -354,9 +373,11 @@ def forge_guide(
     model_role: Annotated[str, Field(description="Local worker for mode 'guide': 'router' (Qwen, default), 'coder', or a .gguf name. "
                                      "Modes 'audit' and 'loop_break' always use the 'reasoning' model (DeepSeek).")] = "router",
     stage_lessons: Annotated[bool, Field(description="If true, stage repeated failure traps from ai_usage.jsonl into RAG 2 review_staging.")] = False,
-    mode: Annotated[Literal["guide", "audit", "loop_break"], Field(description="guide: scan project, inject Bedrock rules, "
+    mode: Annotated[Literal["guide", "audit", "loop_break", "telemetry_optimize"], Field(description="guide: scan project, inject Bedrock rules, "
                     "draft validated studio_build specs (Qwen). audit: DeepSeek explains a spatial/kinematic/gate failure "
-                    "in error_context. loop_break: DeepSeek reads the usage log's loop flags and prescribes a different approach.")] = "guide",
+                    "in error_context from exact precomputed facts. loop_break: DeepSeek reads the usage log's loop flags and exact failure counts "
+                    "and prescribes a different approach. telemetry_optimize: repo_path is a project whose telemetry/frames.jsonl was written "
+                    "by studio_build op=collect_telemetry; DeepSeek diagnoses the bottleneck, Qwen drafts optimizations.")] = "guide",
 ) -> str:
     """Local-model guidance, then shut the worker down to baseline VRAM. Qwen guides and drafts specs, DeepSeek audits and breaks loops.
 
@@ -381,14 +402,14 @@ def forge_guide(
         rows = usage_log.read_recent(50)
         flags = harness.detect_loops(rows)
         out: Dict[str, Any] = {"mode": mode, "loop_flags": flags}
+        root = None
+        if repo_path:
+            cand = Path(repo_path)
+            root = cand if cand.is_absolute() else prof.projects_root / repo_path
         try:
             if mode == "guide":
                 patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
                 contract_hits = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
-                root = None
-                if repo_path:
-                    cand = Path(repo_path)
-                    root = cand if cand.is_absolute() else prof.projects_root / repo_path
                 state = guide.scan_project(root)
                 brief = guide.briefing(task, state, patterns, usage_log.recent_usage_summary(10), error_context)
                 ask = _chat_ask(model_role)
@@ -400,9 +421,16 @@ def forge_guide(
             elif mode == "audit":
                 if not error_context:
                     raise ValueError("audit mode needs error_context (the failing gate or test output)")
-                out["audit"] = harness.audit_failure(error_context, task, ask=_chat_ask("reasoning", "audit_plan"))
+                facts = diagnostics.audit_context(root, rows)
+                out["precomputed"] = json.loads(facts)
+                out["audit"] = harness.audit_failure(error_context, task, ask=_chat_ask("reasoning", "audit_plan"), facts=facts,
+                                                     known=diagnostics.known_ids(out["precomputed"]["precomputed_spatial_facts"]))
+            elif mode == "loop_break":
+                facts = json.dumps(diagnostics.failure_counts(rows, flags), separators=(",", ":"))
+                out["precomputed"] = json.loads(facts)
+                out["loop_break"] = harness.break_loop(flags, rows, ask=_chat_ask("reasoning", "loop_plan"), facts=facts)
             else:
-                out["loop_break"] = harness.break_loop(flags, rows, ask=_chat_ask("reasoning", "loop_plan"))
+                out.update(_telemetry_optimize(root, task, _chat_ask, model_role))
             if stage_lessons:
                 cands = harness.lesson_candidates(flags, json.dumps(out.get("loop_break", "")))
                 loops = harness.stage_lessons(cands, prof.rag2_url)

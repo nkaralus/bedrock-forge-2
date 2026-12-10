@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/collect_telemetry",
+  "title": "studio_build:collect_telemetry",
+  "tool": "studio_build",
+  "op": "collect_telemetry",
+  "when": "After an in-game session: normalise ContentLog / dynamic-property telemetry (tick ms, entity counts, AI state transitions, friction signals) into engine-telemetry-bus frames and exact statistics.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "append": {
+        "type": "boolean",
+        "default": false
+      },
+      "budget_ms": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 1000,
+        "default": 5
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "source"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "frames": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "dropped": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "bus": {
+        "type": "object"
+      },
+      "summary": {
+        "type": "object"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "frames",
+      "dropped",
+      "bus",
+      "summary",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Scripts emit lines `FORGE_TEL {json}` (kinds tick, ai_state, friction) or a JSON array from a dynamic property.",
+    "Malformed or unknown records are counted in `dropped`, never guessed.",
+    "Each frame is a MuleValidator-valid task frame on 10.2.2.0/24 (%TelemetryCollector) plus its payload.",
+    "Statistics (p50/p95/p99, entity correlation, AI thrash) are computed in code."
+  ],
+  "failure_traps": [
+    "No valid frame in the source.",
+    "Source outside the project or missing.",
+    "append merges by exact record, so replays do not duplicate."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "collect_telemetry",
+      "spec": {
+        "source": "telemetry/session.log",
+        "budget_ms": 5
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "telemetry/frames.jsonl",
+    "telemetry/summary.json"
+  ]
+}

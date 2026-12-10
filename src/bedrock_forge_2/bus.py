@@ -15,7 +15,7 @@ from . import usage_log
 
 SUBNET = "10.2.2.0/24"
 NODES = ("%ProjectRoot", "%RigRenderer", "%VisualGate", "%PackExporter", "%PatternIndex", "%EnvProbe",
-         "%StudioBuilder")
+         "%StudioBuilder", "%TelemetryCollector")
 EXCLUDE = ("untyped_variables", "relative_paths_up_tree", "cross_subnet_queries", "freeform_code_blocks",
            "synthetic_transactions")
 _OP = re.compile(r"[a-z][a-z0-9_]{0,31}")

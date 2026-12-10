@@ -147,13 +147,16 @@ def validate_drafts(drafts: Any, root: Optional[Path]) -> Dict[str, Any]:
         steps.append({"op": d["op"], "spec": spec})
     if len(drafts) > studio.MAX_STEPS:
         errors.append(f"more than {studio.MAX_STEPS} steps")
-    if not errors and root is not None and Path(root).is_dir() and not any(s["op"] == "rig_from_reference" for s in steps):
+    if not errors and root is not None and Path(root).is_dir() and not any(s["op"] in ("rig_from_reference", "extract_keypoints", "collect_telemetry") for s in steps):
         try:
             studio.run("run_branch", {"steps": steps}, Path(root))
         except Exception as e:
             errors.append(f"dry run failed: {type(e).__name__}: {e}")
     return {"valid": not errors, "errors": errors, "steps": steps}
 
+
+DRAFT_OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
+             "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr")   # = contracts.STEP_OPS
 
 SPEC_PROMPT = (
     "/no_think\nYou draft studio_build steps for a Minecraft Bedrock add-on. Reply with ONLY a JSON array. "
@@ -170,7 +173,7 @@ def draft_specs(ask: Ask, task: str, brief: Dict[str, Any], root: Optional[Path]
     """Ask the local model for steps; validate; on failure give it the errors once. Never returns unvalidated specs as valid."""
     feedback, last = "", {"valid": False, "errors": ["no attempt"], "steps": []}
     for _ in range(retries + 1):
-        prompt = SPEC_PROMPT.format(ops=", ".join(o for o in studio.OPS if o != "run_branch"),
+        prompt = SPEC_PROMPT.format(ops=", ".join(o for o in studio.OPS if o in DRAFT_OPS),
                                     brief=json.dumps(brief)[:3000], task=task, feedback=feedback)
         try:
             last = validate_drafts(extract_json(ask(prompt)), root)

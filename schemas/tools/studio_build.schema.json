@@ -25,6 +25,9 @@
           "compile_animation",
           "compile_geo",
           "paint_pbr",
+          "extract_keypoints",
+          "budget_lod",
+          "collect_telemetry",
           "run_branch"
         ]
       },

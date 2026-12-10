@@ -119,16 +119,34 @@ AUDIT = (
     '{{"cause": "<the arithmetic or ordering cause, from the numbers given>", "fixes": [{{"op": "...", "spec": {{}}}}]}} '
     "using ONLY these ops: patch_rig (translate, update_part, add_part, remove_part, rename_part, mirror), "
     "relax_and_snap_rig, place_motion_points, compile_geo, audit_spatial. No Blender or external tools.\n"
-    "Failure:\n{text}\nContext:\n{ctx}")
+    "All distances, gaps, overlaps, bounding boxes and counts below were computed exactly by code: quote them, never recompute "
+    "or estimate coordinates yourself.\nPrecomputed facts:\n{facts}\nFailure:\n{text}\nContext:\n{ctx}")
 BREAK = (
     "An AI agent is stuck repeating tool calls. Flags: {flags}\nRecent calls: {recent}\n"
+    "Exact failure counts (computed by code, do not recount): {facts}\n"
     'Reply with ONLY JSON of the form {{"root_cause": "<one sentence>", "actions": ["<3 concrete different actions>"]}}. '
     "Do not repeat the failing call.")
 ANOMALY = "Diagnose this telemetry/log anomaly: cause, evidence, fix.\n{text}"
 AUDIT_OPS = ["patch_rig", "relax_and_snap_rig", "place_motion_points", "compile_geo", "audit_spatial"]
 
 
-def _parse_plan(text: str, kind: str) -> Dict[str, Any]:
+def _unknown_refs(call: Dict[str, Any], known: Dict[str, Sequence[str]]) -> Optional[str]:
+    """A fix may only touch rigs and parts that exist (facts computed by code); a hallucinated id is rejected."""
+    spec = call.get("spec", {})
+    rig = spec.get("rig")
+    if rig is not None and rig not in known:
+        return f"unknown rig {rig!r}; known: {sorted(known)}"
+    parts = set(known.get(rig, ()))
+    for o in spec.get("ops", []) if isinstance(spec.get("ops"), list) else []:
+        if not isinstance(o, dict):
+            continue
+        for pid in ([o["id"]] if isinstance(o.get("id"), str) and o.get("op") != "add_part" else []) + [i for i in o.get("ids", []) if isinstance(i, str)]:
+            if pid not in parts:
+                return f"unknown part {pid!r} in rig {rig!r}; known: {sorted(parts)[:12]}"
+    return None
+
+
+def _parse_plan(text: str, kind: str, known: Optional[Dict[str, Sequence[str]]] = None) -> Dict[str, Any]:
     """Parse a constrained local reply; unusable parts are reported in `invalid`, never trusted."""
     first, second = ("cause", "fixes") if kind == "audit" else ("root_cause", "actions")
     try:
@@ -145,25 +163,80 @@ def _parse_plan(text: str, kind: str) -> Dict[str, Any]:
     raw = doc.get("fixes", [])
     for n, f in enumerate(raw if isinstance(raw, list) else []):
         try:
-            fixes.append(validate_call(f, allow=AUDIT_OPS))
+            call = validate_call(f, allow=AUDIT_OPS)
+            bad = _unknown_refs(call, known) if known else None
+            if bad:
+                raise HarnessError(bad)
+            fixes.append(call)
         except HarnessError as e:
             invalid.append(f"fix {n}: {e}")
     return {"cause": str(doc.get("cause", ""))[:600], "fixes": fixes, "invalid": invalid}
 
 
-def audit_failure(error_context: str, context: str = "", ask: Optional[Callable[[str], str]] = None) -> Dict[str, Any]:
-    prompt = AUDIT.format(text=error_context[:2500], ctx=context[:1200])
-    return _parse_plan(ask(prompt) if ask else ensure_deep(lambda url: _chat(url, prompt)), "audit")
+def audit_failure(error_context: str, context: str = "", ask: Optional[Callable[[str], str]] = None,
+                  facts: str = "{}", known: Optional[Dict[str, Sequence[str]]] = None) -> Dict[str, Any]:
+    prompt = AUDIT.format(text=error_context[:2500], ctx=context[:1200], facts=facts[:3500])
+    return _parse_plan(ask(prompt) if ask else ensure_deep(lambda url: _chat(url, prompt)), "audit", known)
 
 
 def break_loop(flags: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]],
-               ask: Optional[Callable[[str], str]] = None) -> Dict[str, Any]:
+               ask: Optional[Callable[[str], str]] = None, facts: str = "{}") -> Dict[str, Any]:
     if not flags:
         raise HarnessError("no loop flagged; nothing to break")
     recent = [{"tool": r.get("tool"), "ok": r.get("ok"), "code": r.get("gate_code"), "err": scrub(r.get("error_summary") or "")[:80]}
               for r in list(rows)[-8:]]
-    prompt = BREAK.format(flags=json.dumps(list(flags))[:1200], recent=json.dumps(recent)[:1200])
+    prompt = BREAK.format(flags=json.dumps(list(flags))[:1200], recent=json.dumps(recent)[:1200], facts=facts[:1500])
     return _parse_plan(ask(prompt) if ask else ensure_deep(lambda url: _chat(url, prompt)), "loop")
+
+
+DIAGNOSE_TELEMETRY = (
+    "You diagnose live Minecraft Bedrock script performance. Every number below was computed exactly by code from the in-game "
+    "telemetry: quote them as evidence, never recompute them. Reply with ONLY JSON "
+    '{{"bottleneck": "...", "evidence": ["<quoted numbers>"], "severity": "ok|watch|critical", '
+    '"causes": ["entity_count|ai_thrash|tick_spike|player_friction|budget_too_high|unknown"]}}.\nStatistics:\n{stats}')
+OPTIMIZE_TELEMETRY = (
+    "/no_think\nYou draft targeted optimizations for a Bedrock add-on script/config from a verified diagnosis. Use only the numbers "
+    'given. Reply with ONLY JSON {{"summary": "...", "changes": [{{"target": "script|config|entity_behavior", "change": "...", '
+    '"expected_gain": "..."}}]}}. Prefer: lower per-tick op share, LOD tiers with hysteresis, dampening AI state flips, '
+    "throttling far entities.\nDiagnosis:\n{diag}\nStatistics:\n{stats}\nBudget/LOD advice (exact, from code):\n{lod}")
+SEVERITIES = ("ok", "watch", "critical")
+
+
+def _json_doc(text: str) -> Optional[Dict[str, Any]]:
+    try:
+        doc = guide.extract_json(text)
+        return doc if isinstance(doc, dict) else None
+    except (ValueError, json.JSONDecodeError):
+        return None
+
+
+def diagnose_telemetry(summary: Dict[str, Any], ask: Optional[Callable[[str], str]] = None) -> Dict[str, Any]:
+    prompt = DIAGNOSE_TELEMETRY.format(stats=json.dumps(summary, separators=(",", ":"))[:3500])
+    text = ask(prompt) if ask else ensure_deep(lambda url: _chat(url, prompt))
+    doc = _json_doc(text)
+    if doc is None:
+        return {"bottleneck": text[:300], "evidence": [], "severity": "watch", "causes": ["unknown"], "invalid": ["unparseable reply"]}
+    ev, cs = doc.get("evidence", []), doc.get("causes", [])
+    sev = doc.get("severity")
+    return {"bottleneck": str(doc.get("bottleneck", ""))[:300], "evidence": [str(e)[:200] for e in (ev if isinstance(ev, list) else [])][:6],
+            "severity": sev if sev in SEVERITIES else "watch", "causes": [str(c)[:40] for c in (cs if isinstance(cs, list) else [])][:4],
+            "invalid": [] if sev in SEVERITIES else ["severity not recognised; defaulted to watch"]}
+
+
+def draft_optimizations(summary: Dict[str, Any], diagnosis: Dict[str, Any], lod: Dict[str, Any],
+                        ask: Callable[[str], str]) -> Dict[str, Any]:
+    prompt = OPTIMIZE_TELEMETRY.format(diag=json.dumps({k: diagnosis[k] for k in ("bottleneck", "evidence", "severity", "causes")})[:1500],
+                                       stats=json.dumps(summary, separators=(",", ":"))[:2500], lod=json.dumps(lod)[:800])
+    doc = _json_doc(ask(prompt))
+    if doc is None:
+        return {"summary": "", "changes": [], "invalid": ["unparseable reply"]}
+    changes, invalid = [], []
+    for n, c in enumerate(doc.get("changes", []) if isinstance(doc.get("changes"), list) else []):
+        if isinstance(c, dict) and c.get("target") in ("script", "config", "entity_behavior") and isinstance(c.get("change"), str) and c["change"].strip():
+            changes.append({"target": c["target"], "change": c["change"][:300], "expected_gain": str(c.get("expected_gain", ""))[:120]})
+        else:
+            invalid.append(f"change {n}: malformed")
+    return {"summary": str(doc.get("summary", ""))[:300], "changes": changes, "invalid": invalid}
 
 
 def diagnose_anomaly(text: str, ask: Optional[Callable[[str], str]] = None) -> str:

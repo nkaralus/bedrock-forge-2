@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/local_models/optimize_plan",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "script",
+              "config",
+              "entity_behavior"
+            ]
+          },
+          "change": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "expected_gain": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "change",
+          "expected_gain"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 6
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "changes"
+  ]
+}

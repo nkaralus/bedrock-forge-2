@@ -178,6 +178,23 @@ def paint_geo(model: Dict[str, Any], materials: Optional[Dict[str, str]] = None,
     return albedo, mers, report
 
 
+def blend_detail(albedo: Image.Image, detail: Image.Image, weight: float = 0.5) -> int:
+    """Blend a generated detail image into the albedo in place, only where the albedo is opaque; alpha and MERS are
+    untouched, so binary alpha and the zero-RGB-where-transparent rule still hold. Returns the pixels changed."""
+    if not 0.0 <= weight <= 1.0:
+        raise PaintError("detail weight must be within 0..1")
+    src = detail.convert("RGB").resize(albedo.size, Image.NEAREST)
+    a, d, changed = albedo.load(), src.load(), 0
+    for y in range(albedo.size[1]):
+        for x in range(albedo.size[0]):
+            r, g, b, al = a[x, y]
+            if al:
+                n = tuple(_clamp(c * (1 - weight) + e * weight) for c, e in zip((r, g, b), d[x, y]))
+                changed += n != (r, g, b)
+                a[x, y] = (*n, 255)
+    return changed
+
+
 def enforce_binary(albedo: Image.Image, mers: Image.Image) -> int:
     """Alpha becomes 0 or 255; transparent pixels get zero RGB and zero MERS. Returns the number of alpha changes."""
     if albedo.size != mers.size or albedo.mode != "RGBA" or mers.mode != "RGBA":

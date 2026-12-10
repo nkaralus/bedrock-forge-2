@@ -37,7 +37,8 @@
         "enum": [
           "guide",
           "audit",
-          "loop_break"
+          "loop_break",
+          "telemetry_optimize"
         ],
         "default": "guide"
       }
@@ -73,12 +74,15 @@
   "invariants": [
     "Read-only guidance; drafted specs are validated by code and never executed.",
     "Workers are stopped in finally: and VRAM is reported before/after.",
-    "Local replies are constrained by the schemas/grammars GBNF for their output."
+    "Local replies are constrained by the schemas/grammars GBNF for their output.",
+    "audit and loop_break receive exact spatial facts and failure counts computed in Python (precomputed_spatial_facts); the model never does coordinate math.",
+    "telemetry_optimize reads <project>/telemetry/frames.jsonl (written by studio_build op=collect_telemetry): code computes the statistics, DeepSeek diagnoses, Qwen drafts optimizations."
   ],
   "failure_traps": [
     "audit mode without error_context is refused.",
     "loop_break with no loop flag is refused.",
-    "Draft invalid after one retry: drafted_specs.valid is false."
+    "Draft invalid after one retry: drafted_specs.valid is false.",
+    "telemetry_optimize without repo_path or collected frames is refused."
   ],
   "vram_budget": {
     "peak_mb": 9500,

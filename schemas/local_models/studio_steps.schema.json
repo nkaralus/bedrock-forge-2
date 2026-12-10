@@ -225,6 +225,11 @@
               "overwrite": {
                 "type": "boolean",
                 "default": false
+              },
+              "from_keypoints": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "name of an extract_keypoints result; drives the biped proportions"
               }
             },
             "additionalProperties": false,
@@ -240,6 +245,11 @@
               {
                 "required": [
                   "parts"
+                ]
+              },
+              {
+                "required": [
+                  "from_keypoints"
                 ]
               }
             ]
@@ -1890,6 +1900,34 @@
               "details": {
                 "type": "boolean",
                 "default": true
+              },
+              "backend": {
+                "type": "string",
+                "enum": [
+                  "procedural",
+                  "hf_image"
+                ],
+                "default": "procedural"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 300,
+                "default": ""
+              },
+              "image_backend": {
+                "type": "string",
+                "enum": [
+                  "sdxl",
+                  "sd15",
+                  "flux"
+                ],
+                "default": "sdxl"
+              },
+              "detail_weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 0.5
               }
             },
             "additionalProperties": false,

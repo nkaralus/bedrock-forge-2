@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/budget_lod",
+  "title": "studio_build:budget_lod",
+  "tool": "studio_build",
+  "op": "budget_lod",
+  "when": "Before shipping an in-game controller: how many ops per tick fit the time share, how many ticks a job needs, and which LOD tier a viewer gets (read-only).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "total_ops": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000000
+      },
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "per_tick": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000000
+      },
+      "tick_ms": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 1000,
+        "default": 50
+      },
+      "share": {
+        "type": "number",
+        "minimum": 0.001,
+        "maximum": 1,
+        "default": 0.25
+      },
+      "ms_per_op": {
+        "type": "number",
+        "minimum": 1e-06,
+        "maximum": 1000,
+        "default": 0.05
+      },
+      "tiers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "tier": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16
+            },
+            "max_distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "tier",
+            "max_distance"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 16
+      },
+      "distances": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "maxItems": 256
+      },
+      "current": {
+        "type": "integer",
+        "minimum": -1,
+        "maximum": 16,
+        "default": -1
+      },
+      "hysteresis": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1000,
+        "default": 2
+      },
+      "measured_tick_ms": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "target_tick_ms": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 1000,
+        "default": 5
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "budget": {
+        "type": "object"
+      },
+      "tiers": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "total_ops": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "budget",
+      "tiers",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Never writes.",
+    "ops_per_tick >= 1 and <= tick_ms*share/ms_per_op unless per_tick forces ok=false.",
+    "Tiers switch with hysteresis; current=-1 means nothing placed.",
+    "measured_tick_ms (from collect_telemetry) yields a recommended_share that fits target_tick_ms."
+  ],
+  "failure_traps": [
+    "ms_per_op <= 0 (division by zero) is refused.",
+    "Neither total_ops nor rig.",
+    "Empty tiers or tiers missing tier/max_distance."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "budget_lod",
+      "spec": {
+        "total_ops": 5000,
+        "tick_ms": 50,
+        "share": 0.25,
+        "ms_per_op": 0.05,
+        "distances": [
+          4,
+          20,
+          60
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}

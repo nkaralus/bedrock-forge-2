@@ -392,7 +392,7 @@ _No parameters._
 | `error_context` | string |  | "" | len <= 4000 |
 | `model_role` | string |  | "router" | len <= 64 |
 | `stage_lessons` | boolean |  | false |  |
-| `mode` | `guide` \| `audit` \| `loop_break` |  | "guide" |  |
+| `mode` | `guide` \| `audit` \| `loop_break` \| `telemetry_optimize` |  | "guide" |  |
 
 **Returns**
 
@@ -407,12 +407,15 @@ _No parameters._
 - Read-only guidance; drafted specs are validated by code and never executed.
 - Workers are stopped in finally: and VRAM is reported before/after.
 - Local replies are constrained by the schemas/grammars GBNF for their output.
+- audit and loop_break receive exact spatial facts and failure counts computed in Python (precomputed_spatial_facts); the model never does coordinate math.
+- telemetry_optimize reads <project>/telemetry/frames.jsonl (written by studio_build op=collect_telemetry): code computes the statistics, DeepSeek diagnoses, Qwen drafts optimizations.
 
 **Failure traps**
 
 - audit mode without error_context is refused.
 - loop_break with no loop flag is refused.
 - Draft invalid after one retry: drafted_specs.valid is false.
+- telemetry_optimize without repo_path or collected frames is refused.
 
 **VRAM budget:** 9500 MiB peak (qwen, deepseek)
 
@@ -437,7 +440,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -493,6 +496,9 @@ _No parameters._
 | `compile_animation` | After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json. |
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
+| `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
+| `budget_lod` | Before shipping an in-game controller: how many ops per tick fit the time share, how many ticks a job needs, and which LOD tier a viewer gets (read-only). |
+| `collect_telemetry` | After an in-game session: normalise ContentLog / dynamic-property telemetry (tick ms, entity counts, AI state transitions, friction signals) into engine-telemetry-bus frames and exact statistics. |
 | `run_branch` | To run several ops in order as one all-or-nothing change (later steps see earlier pending files). |
 
 ### studio_build op `create_rig`
@@ -508,8 +514,9 @@ _No parameters._
 | `params` | object |  |  | Template parameters; unknown keys refused |
 | `parts` | array[object] (1..64) |  |  |  |
 | `overwrite` | boolean |  | false |  |
+| `from_keypoints` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an extract_keypoints result; drives the biped proportions |
 
-At least one of: `template`, `parts`.
+At least one of: `template`, `parts`, `from_keypoints`.
 
 **Returns**
 
@@ -1354,6 +1361,10 @@ At least one of: `modules`, `rows`.
 | `materials` | map<string, `iron` \| `brass` \| `copper` \| `wood` \| `stone` \| `cloth` \| `skin` \| `rope` \| `glow`> |  |  |  |
 | `colors` | map<string, int3> |  |  |  |
 | `details` | boolean |  | true |  |
+| `backend` | `procedural` \| `hf_image` |  | "procedural" |  |
+| `prompt` | string |  | "" | len <= 300 |
+| `image_backend` | `sdxl` \| `sd15` \| `flux` |  | "sdxl" |  |
+| `detail_weight` | number |  | 0.5 | >= 0, <= 1 |
 
 **Returns**
 
@@ -1372,12 +1383,14 @@ At least one of: `modules`, `rows`.
 - Binary alpha; transparent pixels carry zero RGB and zero MERS.
 - Deterministic for a given seed.
 - Flat solid fills fail closed.
+- backend=hf_image blends a diffusers image (HFImageEngine, serialised, opt-in) into the albedo only where opaque; it needs a prompt, never falls back silently.
 
 **Failure traps**
 
 - Model not compiled yet.
 - Unknown material.
 - Face rect outside the texture.
+- hf_image without the diffusers package or models folder: EngineError, nothing written.
 
 **VRAM budget:** 0 MiB peak (CPU only)
 
@@ -1396,6 +1409,223 @@ At least one of: `modules`, `rows`.
       "materials": {
         "arm_*": "skin"
       }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `extract_keypoints`
+
+**When:** A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `views` | map<string, string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$`> |  |  | {front: project png} |
+| `keypoints` | map<string, map<string, vec3 `[x, y, z]`>> |  |  | {view: {joint: [x, y, visibility]}} views front\|side\|top |
+| `height_px` | number |  | 32 | >= 4, <= 128 |
+| `context` | string |  | "" | len <= 300 |
+| `overwrite` | boolean |  | false |  |
+
+At least one of: `views`, `keypoints`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `name` | string | yes |
+| `file` | string | yes |
+| `source` | `supplied` \| `vision` | yes |
+| `params` | object | yes |
+| `joints` | array[string] (0..*) |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Needs head_top, chin, shoulder, hip, wrist, foot seen (v=2) in the front view, in anatomical order.
+- Vision readings are cross-checked against the image silhouette; mismatches are refused.
+- Creates no rig; writes src/rigs/<name>.keypoints.json only.
+
+**Failure traps**
+
+- Occluded or missing joint.
+- Hallucinated keypoints that disagree with the silhouette.
+- Vision worker unavailable (fails closed).
+- Existing file without overwrite=true.
+
+**VRAM budget:** 3800 MiB peak (gemma)
+
+**Writes:** `src/rigs/<name>.keypoints.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "extract_keypoints",
+    "spec": {
+      "name": "scout",
+      "keypoints": {
+        "front": {
+          "head_top": [
+            0.5,
+            0.05,
+            2
+          ],
+          "chin": [
+            0.5,
+            0.2,
+            2
+          ],
+          "shoulder": [
+            0.5,
+            0.25,
+            2
+          ],
+          "hip": [
+            0.5,
+            0.55,
+            2
+          ],
+          "wrist": [
+            0.4,
+            0.55,
+            2
+          ],
+          "foot": [
+            0.5,
+            0.95,
+            2
+          ]
+        }
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `budget_lod`
+
+**When:** Before shipping an in-game controller: how many ops per tick fit the time share, how many ticks a job needs, and which LOD tier a viewer gets (read-only).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `total_ops` | integer |  |  | >= 0, <= 1000000000 |
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `per_tick` | integer |  |  | >= 1, <= 10000000 |
+| `tick_ms` | number |  | 50 | >= 1, <= 1000 |
+| `share` | number |  | 0.25 | >= 0.001, <= 1 |
+| `ms_per_op` | number |  | 0.05 | >= 1e-06, <= 1000 |
+| `tiers` | array[object] (1..16) |  |  |  |
+| `distances` | array[number] (0..256) |  |  |  |
+| `current` | integer |  | -1 | >= -1, <= 16 |
+| `hysteresis` | number |  | 2 | >= 0, <= 1000 |
+| `measured_tick_ms` | number |  |  | >= 0, <= 10000 |
+| `target_tick_ms` | number |  | 5 | >= 0.01, <= 1000 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `budget` | object | yes |
+| `tiers` | array[object] (0..*) | yes |
+| `total_ops` | integer |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Never writes.
+- ops_per_tick >= 1 and <= tick_ms*share/ms_per_op unless per_tick forces ok=false.
+- Tiers switch with hysteresis; current=-1 means nothing placed.
+- measured_tick_ms (from collect_telemetry) yields a recommended_share that fits target_tick_ms.
+
+**Failure traps**
+
+- ms_per_op <= 0 (division by zero) is refused.
+- Neither total_ops nor rig.
+- Empty tiers or tiers missing tier/max_distance.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "budget_lod",
+    "spec": {
+      "total_ops": 5000,
+      "tick_ms": 50,
+      "share": 0.25,
+      "ms_per_op": 0.05,
+      "distances": [
+        4,
+        20,
+        60
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `collect_telemetry`
+
+**When:** After an in-game session: normalise ContentLog / dynamic-property telemetry (tick ms, entity counts, AI state transitions, friction signals) into engine-telemetry-bus frames and exact statistics.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `source` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative path; no drive letters, no '..' |
+| `append` | boolean |  | false |  |
+| `budget_ms` | number |  | 5 | >= 0.01, <= 1000 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `frames` | integer | yes |
+| `dropped` | integer | yes |
+| `bus` | object | yes |
+| `summary` | object | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Scripts emit lines `FORGE_TEL {json}` (kinds tick, ai_state, friction) or a JSON array from a dynamic property.
+- Malformed or unknown records are counted in `dropped`, never guessed.
+- Each frame is a MuleValidator-valid task frame on 10.2.2.0/24 (%TelemetryCollector) plus its payload.
+- Statistics (p50/p95/p99, entity correlation, AI thrash) are computed in code.
+
+**Failure traps**
+
+- No valid frame in the source.
+- Source outside the project or missing.
+- append merges by exact record, so replays do not duplicate.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `telemetry/frames.jsonl`, `telemetry/summary.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "collect_telemetry",
+    "spec": {
+      "source": "telemetry/session.log",
+      "budget_ms": 5
     },
     "project": "demo_mob"
   }

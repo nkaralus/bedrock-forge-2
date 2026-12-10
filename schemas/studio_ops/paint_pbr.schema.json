@@ -62,6 +62,34 @@
       "details": {
         "type": "boolean",
         "default": true
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "procedural",
+          "hf_image"
+        ],
+        "default": "procedural"
+      },
+      "prompt": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
+      },
+      "image_backend": {
+        "type": "string",
+        "enum": [
+          "sdxl",
+          "sd15",
+          "flux"
+        ],
+        "default": "sdxl"
+      },
+      "detail_weight": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 0.5
       }
     },
     "additionalProperties": false,
@@ -120,12 +148,14 @@
   "invariants": [
     "Binary alpha; transparent pixels carry zero RGB and zero MERS.",
     "Deterministic for a given seed.",
-    "Flat solid fills fail closed."
+    "Flat solid fills fail closed.",
+    "backend=hf_image blends a diffusers image (HFImageEngine, serialised, opt-in) into the albedo only where opaque; it needs a prompt, never falls back silently."
   ],
   "failure_traps": [
     "Model not compiled yet.",
     "Unknown material.",
-    "Face rect outside the texture."
+    "Face rect outside the texture.",
+    "hf_image without the diffusers package or models folder: EngineError, nothing written."
   ],
   "vram_budget": {
     "peak_mb": 0,

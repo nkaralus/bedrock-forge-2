@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/local_models/telemetry_diagnosis",
+  "type": "object",
+  "properties": {
+    "bottleneck": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 6
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "watch",
+        "critical"
+      ]
+    },
+    "causes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "entity_count",
+          "ai_thrash",
+          "tick_spike",
+          "player_friction",
+          "budget_too_high",
+          "unknown"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 4
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "bottleneck",
+    "evidence",
+    "severity",
+    "causes"
+  ]
+}

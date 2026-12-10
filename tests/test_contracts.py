@@ -119,6 +119,9 @@ def test_generated_files_are_up_to_date_and_ascii():
 
 def test_every_op_example_runs_and_its_output_matches_the_contract(project, monkeypatch):
     """Execute each op's example_call in contract order against a real project and validate the result schema."""
+    (project / "telemetry").mkdir()
+    (project / "telemetry" / "session.log").write_text("".join(
+        f'[Scripting] FORGE_TEL {{"v":1,"kind":"tick","tick":{n},"ms":{1 + n % 3},"entities":{10 + n}}}\n' for n in range(6)), encoding="utf-8")
     for name, c in C.OPS.items():
         args = c.example_call["arguments"]
         out = json.loads(server.studio_build(args["op"], args["spec"], "demo_ship"))

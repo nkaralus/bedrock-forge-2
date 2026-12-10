@@ -10,13 +10,14 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, fences, geometry, keypoints as kpmod, kit, organic, paint, rig as rigmod, solver, spatial
+from . import animation, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
-       "paint_pbr", "run_branch")
-READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit"})
+       "paint_pbr", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
+READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
+TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
 IDENT_RE = re.compile(r"geometry\.[a-z0-9_.]{1,64}")
 
@@ -76,6 +77,10 @@ def anim_path(name: str) -> str:
     return f"RP/animations/{_name(name, 'rig')}.animation.json"
 
 
+def keypoints_path(name: str) -> str:
+    return f"src/rigs/{_name(name, 'name')}.keypoints.json"
+
+
 def texture_paths(stem: str) -> List[str]:
     stem = _name(stem, "name")
     return [f"RP/textures/entity/{stem}.png", f"RP/textures/entity/{stem}_mers.png",
@@ -101,6 +106,10 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return sorted(set(out))
     if op == "compile_geo":
         return [model_path(spec.get("out") or spec.get("rig"))]
+    if op == "extract_keypoints":
+        return [keypoints_path(spec.get("name"))]
+    if op == "collect_telemetry":
+        return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -122,6 +131,16 @@ def read_rig(ws: "Workspace", name: str) -> rigmod.CanonicalRig:
 # ------------------------------------------------------------------ ops
 
 def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    spec = dict(spec)
+    ref = spec.pop("from_keypoints", None)
+    if ref is not None:   # proportions measured from a reference image by extract_keypoints; explicit params win
+        rel = keypoints_path(ref)
+        if not ws.exists(rel):
+            raise FileNotFoundError(f"{rel} does not exist; run studio_build op=extract_keypoints first")
+        if spec.get("template", "biped") != "biped" or spec.get("parts"):
+            raise ValueError("from_keypoints drives the biped template only")
+        spec["template"] = "biped"
+        spec["params"] = {**json.loads(ws.read_text(rel))["params"], **(spec.get("params") or {})}
     rig = rigmod.create_rig(spec)
     if ws.exists(rig_path(rig.name)) and not spec.get("overwrite"):
         raise ValueError(f"rig {rig.name!r} already exists; patch it or pass overwrite=true")
@@ -135,45 +154,49 @@ def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 KEYPOINT_ASK: Optional[kpmod.Ask] = None
 
 
+def _read_keypoints(ws: "Workspace", spec: Dict[str, Any]) -> Tuple[kpmod.Keypoints, str]:
+    """Supplied keypoints, or Gemma's reading of the reference views cross-checked against the image silhouette."""
+    names, views = kpmod.BIPED_NAMES, kpmod.VIEWS
+    if spec.get("keypoints") is not None:
+        return kpmod.parse_keypoints({"views": spec["keypoints"]}, names, views), "supplied"
+    refs = spec.get("views")
+    if not isinstance(refs, dict) or "front" not in refs:
+        raise ValueError("needs views={front: <project-relative png>} or keypoints")
+    paths: Dict[str, str] = {}
+    for v, rel in refs.items():
+        fences.safe_rel(rel)
+        if not ws.root.joinpath(rel).is_file():
+            raise FileNotFoundError(f"reference image {rel!r} not found in the project")
+        paths[v] = str(ws.root / rel)
+    ask = KEYPOINT_ASK
+    if ask is None:
+        from . import worker_manager
+
+        def run(url: str) -> kpmod.Keypoints:
+            data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), kpmod.vision_ask(url))
+            if data is None:
+                raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
+            return kpmod.parse_keypoints(data, names, views)
+        kps = worker_manager.run_with_worker("vision", run)
+    else:
+        data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), ask)
+        if data is None:
+            raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
+        kps = kpmod.parse_keypoints(data, names, views)
+    try:
+        kpmod.check_against_silhouette(kps, kpmod.silhouette_span(paths["front"]))
+    except kpmod.KeypointError as e:
+        raise ValueError(str(e)) from e
+    return kps, "vision"
+
+
 def _rig_from_reference(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     """Reference image(s) -> Gemma keypoints -> biped proportions -> create_rig. The vision call only reads; the
     handler still returns a plan and writes nothing itself. Supplying `keypoints` skips the model entirely."""
     name = _name(spec.get("name"), "name")
     if spec.get("template", "biped") != "biped":
         raise ValueError("rig_from_reference supports template=biped only")
-    names, views = kpmod.BIPED_NAMES, kpmod.VIEWS
-    if spec.get("keypoints") is not None:
-        kps = kpmod.parse_keypoints({"views": spec["keypoints"]}, names, views)
-        source = "supplied"
-    else:
-        refs = spec.get("views")
-        if not isinstance(refs, dict) or "front" not in refs:
-            raise ValueError("rig_from_reference needs views={front: <project-relative png>} or keypoints")
-        paths: Dict[str, str] = {}
-        for v, rel in refs.items():
-            fences.safe_rel(rel)
-            if not ws.root.joinpath(rel).is_file():
-                raise FileNotFoundError(f"reference image {rel!r} not found in the project")
-            paths[v] = str(ws.root / rel)
-        ask = KEYPOINT_ASK
-        if ask is None:
-            from . import worker_manager
-            def run(url: str) -> kpmod.Keypoints:
-                data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), kpmod.vision_ask(url))
-                if data is None:
-                    raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
-                return kpmod.parse_keypoints(data, names, views)
-            kps = worker_manager.run_with_worker("vision", run)
-        else:
-            data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), ask)
-            if data is None:
-                raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
-            kps = kpmod.parse_keypoints(data, names, views)
-        source = "vision"
-        try:
-            kpmod.check_against_silhouette(kps, kpmod.silhouette_span(paths["front"]))
-        except kpmod.KeypointError as e:
-            raise ValueError(str(e)) from e
+    kps, source = _read_keypoints(ws, spec)
     try:
         params = kpmod.biped_proportions(kps, float(spec.get("height_px", 32)))
     except kpmod.KeypointError as e:
@@ -181,6 +204,56 @@ def _rig_from_reference(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     plan = _create_rig(ws, {"name": name, "template": "biped", "params": params, "overwrite": spec.get("overwrite")})
     plan.result.update({"params": params, "source": source})
     return plan
+
+
+def _extract_keypoints(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Reference image(s) -> validated keypoints + biped proportions, stored so create_rig(from_keypoints=name) can
+    use them. Unlike rig_from_reference it creates no rig, so the reading can be reviewed first."""
+    name = _name(spec.get("name"), "name")
+    rel = keypoints_path(name)
+    if ws.exists(rel) and not spec.get("overwrite"):
+        raise ValueError(f"{rel} already exists; pass overwrite=true")
+    kps, source = _read_keypoints(ws, spec)
+    try:
+        params = kpmod.biped_proportions(kps, float(spec.get("height_px", 32)))
+    except kpmod.KeypointError as e:
+        raise ValueError(str(e)) from e
+    doc = {"name": name, "source": source, "height_px": float(spec.get("height_px", 32)), "params": params,
+           "keypoints": {n: {v: list(t) for v, t in views.items()} for n, views in sorted(kps.items())}}
+    return Plan({"name": name, "file": rel, "source": source, "params": params, "joints": sorted(kps)},
+                {rel: json.dumps(doc, indent=2) + "\n"})
+
+
+def _budget_lod(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    ops = None
+    if spec.get("rig") is not None:
+        model = build_model(read_rig(ws, spec["rig"]), {})
+        ops = sum(len(b.get("cubes", [])) for b in model["minecraft:geometry"][0]["bones"])
+    try:
+        res = lod_budget.plan(spec, ops)
+    except lod_budget.BudgetError as e:
+        raise ValueError(str(e)) from e
+    return Plan({**res, "total_ops": spec.get("total_ops", ops)})
+
+
+def _collect_telemetry(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    src = spec.get("source")
+    fences.safe_rel(src)
+    if not ws.exists(src):
+        raise FileNotFoundError(f"telemetry source {src!r} not found in the project")
+    got = telemetry_collector.ingest(ws.read_text(src))
+    frames = got["frames"]
+    rel = f"{TELEMETRY_DIR}/frames.jsonl"
+    if spec.get("append") and ws.exists(rel):
+        merged = {json.dumps(f, sort_keys=True): f for f in telemetry_collector.loads_jsonl(ws.read_text(rel)) + frames}
+        frames = sorted(merged.values(), key=lambda f: (f["tick"], f["kind"]))
+    if not frames:
+        raise ValueError(f"no valid telemetry frames in {src!r} ({got['dropped']} records dropped)")
+    summary = telemetry_collector.summarize(frames, float(spec.get("budget_ms", 5.0)))
+    summary["dropped"] = got["dropped"]
+    return Plan({"frames": len(frames), "dropped": got["dropped"], "bus": {"subnet": telemetry_collector.SUBNET, "node": telemetry_collector.NODE},
+                 "summary": summary},
+                {rel: telemetry_collector.dumps_jsonl(frames), f"{TELEMETRY_DIR}/summary.json": json.dumps(summary, indent=2) + "\n"})
 
 
 def _place_points(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
@@ -444,6 +517,17 @@ def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     model = json.loads(ws.read_text(rel))
     albedo, mers, rep = paint.paint_geo(model, spec.get("materials"), spec.get("colors"), int(spec.get("seed", 1)),
                                         bool(spec.get("details", True)))
+    if spec.get("backend", "procedural") == "hf_image":   # optional high-detail layer; fails closed, never falls back silently
+        prompt = spec.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("backend=hf_image needs a prompt")
+        try:
+            detail = image_engine.generate_detail(prompt, albedo.size[0], albedo.size[1], int(spec.get("seed", 1)),
+                                                  spec.get("image_backend", "sdxl"))
+            rep["detail_pixels"] = paint.blend_detail(albedo, detail, float(spec.get("detail_weight", 0.5)))
+        except (image_engine.EngineError, paint.PaintError) as e:
+            raise ValueError(f"hf_image backend failed: {e}") from e
+        rep["backend"] = "hf_image"
     stem = _name(spec.get("name") or rig_name, "name")
     p_color, p_mers, p_set = texture_paths(stem)
     return Plan({"rig": rig_name, "model": rel, "textures": [p_color, p_mers, p_set], **rep},
@@ -471,7 +555,8 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "compile_geo": _compile, "paint_pbr": _paint, "run_branch": _run_branch,
+    "compile_geo": _compile, "paint_pbr": _paint, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 
 

@@ -24,9 +24,16 @@ Coordinates are Bedrock model-space pixels: +X east, +Y up, +Z south; a model's 
 | `compile_geo` | `{rig, out?, kind: entity\|block, identifier?, max_cubes?}` | deterministic `.geo.json` with non-overlapping packed box-UVs; refuses to write if `geometry.validate` or the kinematic audit fails |
 
 | `paint_pbr` | `{rig, model?, name?, seed?, materials?:{bone-glob:material}, colors?:{bone-glob:[r,g,b]}, details?}` | procedural shaded albedo + `_mers.png` + texture_set per cube face (Pillow only, deterministic). Flat fills, bad materials, faces outside the sheet fail closed. Run after `compile_geo`, before `render_rig_views`. |
+| `extract_keypoints` | `{name, views:{front:<project png>}, keypoints?, height_px=32, context?, overwrite?}` | Gemma (or supplied keypoints) -> validated biped proportions stored in `src/rigs/<name>.keypoints.json`; then `create_rig {name, from_keypoints:<name>}` builds the rig (explicit `params` win). Same silhouette cross-check as `rig_from_reference`. |
+| `budget_lod` | `{total_ops \| rig, per_tick?, tick_ms=50, share=0.25, ms_per_op=0.05, tiers?, distances?, current=-1, hysteresis=2, measured_tick_ms?, target_tick_ms=5}` | read-only: ops per tick / ticks for a job, LOD tier per viewer distance with hysteresis, and a `recommended_share` that fits the measured tick cost into the target. |
+| `collect_telemetry` | `{source:<project log/dump>, append?, budget_ms=5}` | ContentLog lines `FORGE_TEL {json}` (kinds tick, ai_state, friction) or a JSON array -> normalised frames on the engine-telemetry-bus (10.2.2.0/24, `%TelemetryCollector`) in `telemetry/frames.jsonl` + exact statistics in `telemetry/summary.json`. Then `forge_guide(mode="telemetry_optimize", repo_path=<project>)`. |
 | `run_branch` | `{steps:[{op, spec}]}` (<=16, no nesting) | ordered ops against one in-memory workspace; later steps see earlier pending files; all-or-nothing commit |
 
 After `compile_geo` (and `paint_pbr`): `model_validate -> render_rig_views -> visual_gate_check -> export_model -> package_pack`.
 Ledger order is unchanged; editing the model after a gate invalidates it.
 
-Out of scope (tracked in ROADMAP.md): entities/components/triggers, Gemma-assisted keypoint extraction.
+`paint_pbr` also takes `backend: "hf_image"` (+ `prompt`, `image_backend`, `detail_weight`): an optional diffusers detail layer (`image_engine.HFImageEngine`, serialised, opt-in, set `FORGE2_IMAGE_MODELS`) blended into the albedo only where opaque; it fails closed and never falls back silently.
+
+In-game emitter (script side) writes one line per sample, for example `console.warn("FORGE_TEL " + JSON.stringify({v:1, kind:"tick", tick:system.currentTick, ms, entities}))`.
+
+Out of scope (tracked in ROADMAP.md): entities/components/triggers.

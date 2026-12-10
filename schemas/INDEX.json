@@ -13,11 +13,14 @@
   ],
   "studio_ops": [
     "audit_spatial",
+    "budget_lod",
     "build_kit",
     "build_organic_mesh",
+    "collect_telemetry",
     "compile_animation",
     "compile_geo",
     "create_rig",
+    "extract_keypoints",
     "inspect_rig",
     "paint_pbr",
     "patch_rig",
@@ -31,6 +34,8 @@
   "local_models": [
     "audit_plan",
     "loop_plan",
-    "studio_steps"
+    "optimize_plan",
+    "studio_steps",
+    "telemetry_diagnosis"
   ]
 }

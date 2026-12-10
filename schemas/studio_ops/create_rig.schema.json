@@ -219,6 +219,11 @@
       "overwrite": {
         "type": "boolean",
         "default": false
+      },
+      "from_keypoints": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "name of an extract_keypoints result; drives the biped proportions"
       }
     },
     "additionalProperties": false,
@@ -234,6 +239,11 @@
       {
         "required": [
           "parts"
+        ]
+      },
+      {
+        "required": [
+          "from_keypoints"
         ]
       }
     ]

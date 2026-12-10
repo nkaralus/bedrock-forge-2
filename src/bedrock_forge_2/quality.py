@@ -10,6 +10,9 @@ from PIL import Image
 from . import geometry, paint
 
 
+MIN_ENTITY_CUBES = 6
+
+
 def _face_rects(model: Dict[str, Any]) -> List[Any]:
     out = []
     geo = model["minecraft:geometry"][0]
@@ -33,6 +36,9 @@ def precheck(model: Dict[str, Any], root: Path, stem: str, kind: str) -> List[st
     pivots = {tuple(b.get("pivot", (0, 0, 0))) for b in bones}
     if len(bones) < 3 or len(pivots) < 3:
         failures.append(f"not articulated: {len(bones)} bone(s) / {len(pivots)} distinct pivot(s); need >= 3 of each")
+    cubes = sum(len(b.get("cubes", [])) for b in bones)
+    if cubes < MIN_ENTITY_CUBES:   # Gemma 4 E2B cannot tell a 3-box stack from a creature (live-tested), so code decides
+        failures.append(f"low detail: {cubes} cube(s); an entity needs >= {MIN_ENTITY_CUBES} sculpted sub-cubes")
     tex = Path(root) / "RP" / "textures" / "entity"
     albedo, mers = tex / f"{stem}.png", tex / f"{stem}_mers.png"
     if not albedo.is_file():
