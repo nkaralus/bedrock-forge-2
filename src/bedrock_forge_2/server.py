@@ -317,6 +317,20 @@ def package_pack(project: Project,
     for name, fp in models.items():
         full_fp = f"{fp}-{tfp}" if tfp else fp
         led.require("visual_gate_check", full_fp, "visual")
+    def _mc_running() -> bool:
+        import subprocess, sys
+        if sys.platform != "win32":
+            return False
+        try:
+            res = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Minecraft.Windows.exe", "/NH"],
+                                 capture_output=True, text=True, timeout=3)
+            return "Minecraft.Windows.exe" in res.stdout
+        except Exception:
+            return False
+
+    dev_deployed: list[str] = []
+    mc_up = _mc_running()
+
     def _do_package() -> Path:
         import shutil
         # 1. Ensure default pack_icon.png in BP and RP if missing
@@ -330,7 +344,7 @@ def package_pack(project: Project,
         if dist_dir.is_dir():
             for old in dist_dir.glob(f"{project}-*.mcaddon"):
                 old.unlink(missing_ok=True)
-        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang
+        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang & deploy to development_*_packs
         com = os_profile.detect().com_mojang
         if com and com.is_dir():
             uuids = set()
@@ -342,7 +356,7 @@ def package_pack(project: Project,
                     except Exception:
                         pass
             if uuids:
-                for folder in ("behavior_packs", "resource_packs"):
+                for folder in ("behavior_packs", "resource_packs", "development_behavior_packs", "development_resource_packs"):
                     target_dir = com / folder
                     if target_dir.is_dir():
                         for entry in target_dir.iterdir():
@@ -353,11 +367,23 @@ def package_pack(project: Project,
                                         shutil.rmtree(entry, ignore_errors=True)
                                 except Exception:
                                     pass
+            for sub, dev_folder in (("BP", "development_behavior_packs"), ("RP", "development_resource_packs")):
+                src_dir = root / sub
+                if src_dir.is_dir():
+                    dst_dir = com / dev_folder / f"{project}_{sub.lower()}"
+                    dst_dir.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+                    dev_deployed.append(str(dst_dir))
         return pack.package(root, version)
 
     frame = _bus.frame("package_pack", "%PackExporter")
     out = _bus.run(frame, handler=_do_package)
-    return json.dumps({"package": out.relative_to(root).as_posix(), "models": sorted(models)})
+    res: Dict[str, Any] = {"package": out.relative_to(root).as_posix(), "models": sorted(models), "minecraft_running": mc_up}
+    if dev_deployed:
+        res["dev_deployed"] = dev_deployed
+    if mc_up:
+        res["warning"] = "Minecraft.Windows.exe is running; copied directly to development_behavior_packs/development_resource_packs (restart Minecraft or reload world to pick up changes instead of Start-Process)."
+    return json.dumps(res)
 
 
 @mcp.tool()
