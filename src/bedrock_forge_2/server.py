@@ -1,6 +1,7 @@
 """bedrock-forge-2 MCP surface: ten focused tools. Every mutating tool runs through the Mule/subnetbus gate."""
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.request
@@ -18,6 +19,25 @@ from .harness import harnessed
 
 mcp = MCPServer("bedrock-forge-2")
 _bus = Bus()
+
+
+def _compute_src_hash() -> str:
+    h = hashlib.sha256()
+    for p in sorted(Path(__file__).resolve().parent.glob("*.py")):
+        h.update(p.name.encode("utf-8"))
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+_BOOT_SRC_HASH = _compute_src_hash()
+
+
+def check_stale_server() -> None:
+    if _compute_src_hash() != _BOOT_SRC_HASH:
+        raise RuntimeError(
+            "STALE_MCP_SERVER: src/bedrock_forge_2/*.py changed on disk since MCP server boot; "
+            "restart the MCP server before running build tools."
+        )
 
 Project = Annotated[str, Field(description="Project name (snake_case, 2-32 chars) under the projects root.")]
 ModelFile = Annotated[str, Field(description="Model path relative to the project, ASCII, no '..', e.g. "
@@ -141,6 +161,7 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
     WHEN TO USE: after every edit to a model and before render_rig_views.
     DO NOT USE: as a visual check (it is geometry only) or to fix the model (it only reports).
     """
+    check_stale_server()
     root = _root(project)
     frame = _bus.frame("model_validate", "%RigRenderer")
 
@@ -164,6 +185,7 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
     DO NOT USE: on an invalid model (the gate is not recorded) or to judge quality (use visual_gate_check).
     Editing the model afterwards invalidates the gate: render again.
     """
+    check_stale_server()
     root = _root(project)
     model = _load(root, model_file)
     fp = _project_fp(root, model)
@@ -201,6 +223,7 @@ def visual_gate_check(
     DO NOT USE: without a render (it refuses), or when the vision server is down (it fails closed, no pass is
     recorded and no structural substitute exists). Flat cubes, untextured or floating models FAIL before Gemma is asked.
     """
+    check_stale_server()
     root = _root(project)
     model = _load(root, model_file)
     fp = _project_fp(root, model)
@@ -251,6 +274,7 @@ def export_model(project: Project, model_file: ModelFile,
     WHEN TO USE: after render_rig_views on the current model version.
     DO NOT USE: before rendering (refused), or for any file declaring identifier 'minecraft:player' (fenced).
     """
+    check_stale_server()
     root = _root(project)
     model = _load(root, model_file)
     fp = _project_fp(root, model)
@@ -271,6 +295,7 @@ def package_pack(project: Project,
     DO NOT USE: with no exported model, with any model changed since its visual pass, or with a fenced identifier
     in any pack file; each case is refused.
     """
+    check_stale_server()
     root = _root(project)
     tex_errors = textures.validate_pack_textures(root)
     if tex_errors:
@@ -323,6 +348,7 @@ def studio_build(
     DO NOT USE: to edit an existing .geo.json directly, to export or package (use export_model/package_pack), or to
     paint textures. Every write is fenced to the project; a failing audit or residual check writes nothing.
     """
+    check_stale_server()
     root = _root(project)
     paths = studio.targets(op, spec)
     frame = _bus.frame(f"studio_{op}", "%StudioBuilder")

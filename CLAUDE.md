@@ -7,8 +7,10 @@
 - Stable Bedrock APIs only. Run `pytest` before committing.
 - Studio ops are clean-room: build from approved RAG 2 cards (`forge_find_pattern`), keep handlers pure (they return a plan; only the commit step writes), never accept raw cube lists, and add a test for every failure trap on the card.
 
-## Mandatory Patch-Version Bump Rule
+## Mandatory Patch-Version Bump & No Stale Build Fallback
 - Never build or package a `.mcaddon` without bumping the `manifest.json` patch version (`[major, minor, patch + 1]` across `header.version`, `modules[].version`, and `dependencies[].version` in both `BP/manifest.json` and `RP/manifest.json`); Minecraft Bedrock refuses duplicate-version `.mcaddon` imports.
+- **No Stale Build Fallback:** If ANY build, validation, render, or visual-gate step fails or returns `HANDLER`, you MUST fix the root cause and re-run from that step—NEVER package or `Start-Process` an existing `.mcaddon`.
+- **No Invented Paths (`H_PATH`):** Never invent, guess, or hardcode where files go; all reads/writes must stay within the resolved `<FORGE2_PROJECTS>/<project>/` root and exact Minecraft Bedrock pack layout.
 
 ## Local AI Guide (`forge_guide`)
 - Always call `forge_guide(task=..., repo_path=..., error_context=...)` at the start of non-trivial tasks or after a gate/test failure. It queries RAG 2, wakes the local `coder` (`Qwen`) or `reasoning` (`DeepSeek`) worker, synthesizes a concrete execution plan, and shuts the worker down to `0 MB` VRAM in `finally:`.
