@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/package_pack",
+  "title": "package_pack",
+  "tool": "package_pack",
+  "op": null,
+  "when": "Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "version": {
+        "type": "string",
+        "pattern": "^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "version"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "package": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "models": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "required": [
+      "package",
+      "models"
+    ]
+  },
+  "invariants": [
+    "Requires visual_gate_check at level visual for every exported model fingerprint (with the texture fingerprint).",
+    "Bumps the manifest patch version when a package already exists.",
+    "Textures must pass the PBR/binary-alpha validation."
+  ],
+  "failure_traps": [
+    "Nothing exported yet.",
+    "A model changed after its visual pass.",
+    "A fenced identifier anywhere in the pack."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "package_pack",
+    "arguments": {
+      "project": "demo_mob",
+      "version": "0.1.0"
+    }
+  },
+  "writes": []
+}

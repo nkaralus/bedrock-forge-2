@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/studio_build",
+  "title": "studio_build",
+  "tool": "studio_build",
+  "op": null,
+  "when": "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string",
+        "enum": [
+          "create_rig",
+          "rig_from_reference",
+          "place_motion_points",
+          "patch_rig",
+          "inspect_rig",
+          "build_organic_mesh",
+          "triangulate_rig",
+          "relax_and_snap_rig",
+          "audit_spatial",
+          "slice_audit",
+          "build_kit",
+          "compile_animation",
+          "compile_geo",
+          "paint_pbr",
+          "run_branch"
+        ]
+      },
+      "spec": {
+        "type": "object",
+        "description": "Op arguments; validated against that op's contract"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "op",
+      "spec",
+      "project"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Every write is fenced to the project and committed atomically with rollback.",
+    "Raw cube lists are refused everywhere.",
+    "Handlers are pure; only the commit step writes."
+  ],
+  "failure_traps": [
+    "Unknown op or spec outside the op's schema is rejected before any handler runs.",
+    "A failing audit or residual check writes nothing."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "inspect_rig",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}

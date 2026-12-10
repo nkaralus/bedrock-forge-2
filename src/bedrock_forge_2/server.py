@@ -11,9 +11,10 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import distill_usage, eyes, guide, harness, quality, fences, geometry, os_profile, pack, render, studio, textures, usage_log, worker_manager
+from . import contracts, distill_usage, eyes, grammar, guide, harness, quality, fences, geometry, os_profile, pack, render, studio, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
+from .harness import harnessed
 
 mcp = MCPServer("bedrock-forge-2")
 _bus = Bus()
@@ -45,9 +46,7 @@ def _load(root: Path, rel: str) -> Dict[str, Any]:
 
 
 def _project_fp(root: Path, model: Dict[str, Any]) -> str:
-    fp = fingerprint(model)
-    tfp = textures.texture_fingerprint(root)
-    return f"{fp}-{tfp}" if tfp else fp
+    return harness.project_fp(root, model)
 
 
 def _probe(url: str) -> bool:
@@ -59,6 +58,7 @@ def _probe(url: str) -> bool:
 
 
 @mcp.tool()
+@harnessed("forge_status")
 def forge_status() -> str:
     """Report resolved paths, bus nodes, existing projects and whether the vision and RAG 2 servers answer.
 
@@ -80,6 +80,7 @@ def forge_status() -> str:
 
 
 @mcp.tool()
+@harnessed("forge_find_pattern")
 def forge_find_pattern(
     query: Annotated[str, Field(description="Free-text search, e.g. 'deployable kit' or 'gate state machine'.")],
     domain: Annotated[Literal["distilled_patterns", "mcp_tool_contracts", "telemetry_bus", "pc_paths", "repo_catalog"],
@@ -108,6 +109,7 @@ def forge_find_pattern(
 
 
 @mcp.tool()
+@harnessed("project_init")
 def project_init(
     name: Annotated[str, Field(description="New project name, snake_case, 2-32 chars. Must not exist yet.")],
     display_name: Annotated[str, Field(description="Human-readable pack name; defaults to the project name.")] = "",
@@ -127,6 +129,7 @@ def project_init(
 
 
 @mcp.tool()
+@harnessed("model_validate")
 def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
     """Validate a Bedrock .geo.json: bounds, UV bounds and overlap, floating parts, detail standard.
 
@@ -146,6 +149,7 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
 
 
 @mcp.tool()
+@harnessed("render_rig_views")
 def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
     """Render the Set-of-Mark 2x2 sheet (FRONT, RIGHT, BACK, TOP) and record the render gate for this exact model.
 
@@ -177,6 +181,7 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
 
 
 @mcp.tool()
+@harnessed("visual_gate_check")
 def visual_gate_check(
     project: Project, model_file: ModelFile,
     question: Annotated[str, Field(description="Extra review focus, e.g. 'hull taper and mast height'. May be empty.")] = "",
@@ -219,6 +224,7 @@ def visual_gate_check(
 
 
 @mcp.tool()
+@harnessed("export_model")
 def export_model(project: Project, model_file: ModelFile,
                  export_name: Annotated[str, Field(description="snake_case file stem for RP/models/entity/.")]) -> str:
     """Write the model into the resource pack at RP/models/entity/<export_name>.geo.json.
@@ -237,6 +243,7 @@ def export_model(project: Project, model_file: ModelFile,
 
 
 @mcp.tool()
+@harnessed("package_pack")
 def package_pack(project: Project,
                  version: Annotated[str, Field(description="Release version 'major.minor.patch', e.g. '0.1.0'.")]) -> str:
     """Zip BP and RP into dist/<project>-<version>.mcaddon.
@@ -263,6 +270,7 @@ def package_pack(project: Project,
 
 
 @mcp.tool()
+@harnessed("studio_build")
 def studio_build(
     op: Annotated[Literal["create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
@@ -312,7 +320,7 @@ def studio_build(
             if text is None:
                 f.unlink(missing_ok=True)
             else:
-                f.write_text(text, encoding="utf-8", newline="\n")
+                f.write_bytes(text)
     return json.dumps(_bus.run(frame, paths=paths, fs_op="write" if paths else "read", fs_root=root if paths else None,
                                handler=lambda: studio.run(op, spec, root), commit=commit, rollback=_restore))
 
@@ -332,6 +340,7 @@ def _rag2_search(rag2_url: str, query: str, domain: str, limit: int = 3) -> list
 
 
 @mcp.tool()
+@harnessed("forge_guide")
 def forge_guide(
     task: Annotated[str, Field(description="Concrete task or goal you are about to execute.")],
     repo_path: Annotated[str, Field(description="Optional project name (under the projects root) to scan, read-only.")] = "",
@@ -351,10 +360,12 @@ def forge_guide(
     prof = os_profile.detect()
     frame = _bus.frame("forge_guide", "%PatternIndex")
 
-    def _chat_ask(role: str) -> Any:
+    def _chat_ask(role: str, grammar_name: str = "") -> Any:
         def run(prompt: str) -> str:
             def call(url: str) -> str:
                 body = {"messages": [{"role": "user", "content": harness.scrub(prompt)}], "temperature": 0, "max_tokens": 1600}
+                if grammar_name:   # the local model can only emit what the contract grammar allows
+                    body["grammar"] = grammar.schema_to_gbnf(contracts.LOCAL_MODEL_SCHEMAS[grammar_name])
                 return harness.strip_think(harness.post_json(f"{url}/v1/chat/completions", body, 300)["choices"][0]["message"]["content"])
             return worker_manager.run_with_worker(role, call)
         return run
@@ -367,7 +378,7 @@ def forge_guide(
         try:
             if mode == "guide":
                 patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
-                contracts = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
+                contract_hits = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
                 root = None
                 if repo_path:
                     cand = Path(repo_path)
@@ -377,17 +388,17 @@ def forge_guide(
                 ask = _chat_ask(model_role)
                 plan_prompt = ("/no_think\nBriefing: " + json.dumps(brief)[:3500] + "\nGive a tight execution plan: (1) exact "
                                "tool call order, (2) rules that apply, (3) traps to avoid. Max 12 lines.")
-                out.update({"model_role": model_role, "briefing": brief, "patterns": patterns, "contracts": contracts,
+                out.update({"model_role": model_role, "briefing": brief, "patterns": patterns, "contracts": contract_hits,
                             "recent_usage_summary": usage_log.recent_usage_summary(10), "guidance": ask(plan_prompt),
-                            "drafted_specs": guide.draft_specs(ask, task, brief, root)})
+                            "drafted_specs": guide.draft_specs(_chat_ask(model_role, "studio_steps"), task, brief, root)})
             elif mode == "audit":
                 if not error_context:
                     raise ValueError("audit mode needs error_context (the failing gate or test output)")
-                out["audit"] = harness.audit_failure(error_context, task, ask=_chat_ask("reasoning"))
+                out["audit"] = harness.audit_failure(error_context, task, ask=_chat_ask("reasoning", "audit_plan"))
             else:
-                out["loop_break"] = harness.break_loop(flags, rows, ask=_chat_ask("reasoning"))
+                out["loop_break"] = harness.break_loop(flags, rows, ask=_chat_ask("reasoning", "loop_plan"))
             if stage_lessons:
-                cands = harness.lesson_candidates(flags, out.get("loop_break", ""))
+                cands = harness.lesson_candidates(flags, json.dumps(out.get("loop_break", "")))
                 loops = harness.stage_lessons(cands, prof.rag2_url)
                 usage = distill_usage.stage_lessons_to_rag2(prof.rag2_url)
                 out["staged_lessons"] = {"staged": usage["staged"] + loops["staged"], "errors": usage["errors"] + loops["errors"]}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/render_rig_views",
+  "title": "render_rig_views",
+  "tool": "render_rig_views",
+  "op": null,
+  "when": "After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "model_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json",
+        "x-path": true
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "block",
+          "entity"
+        ],
+        "default": "block"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "model_file"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "sheet": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "views": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "bbox": {
+        "type": "object"
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "required": [
+      "sheet",
+      "views",
+      "bbox",
+      "cubes",
+      "fingerprint"
+    ]
+  },
+  "invariants": [
+    "Paint textures BEFORE rendering: the sheet maps the albedo through the box-UV and the texture fingerprint feeds the gate.",
+    "Editing the model afterwards invalidates the gate."
+  ],
+  "failure_traps": [
+    "Invalid model: the gate is not recorded.",
+    "Rendering before paint_pbr yields flat colours that the strict gate rejects."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "render_rig_views",
+    "arguments": {
+      "project": "demo_mob",
+      "model_file": "src/models/bob.geo.json",
+      "kind": "entity"
+    }
+  },
+  "writes": []
+}

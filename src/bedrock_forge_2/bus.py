@@ -57,6 +57,11 @@ class Bus:
             raise Rejected("MULE", "; ".join(errs))
         return Frame(raw, parsed)
 
+    @staticmethod
+    def _log(op: str, ok: bool, t0: float, proj: str, code: str = "", detail: str = "") -> None:
+        if not usage_log.HARNESS_ACTIVE.get():
+            usage_log.append_event(op, ok, (time.monotonic() - t0) * 1000, proj, code, detail)
+
     def run(self, frame: Frame, *, handler: Callable[[], Any], verify: Callable[[Any], None] = lambda r: None,
             commit: Callable[[Any], Any] = lambda r: r, rollback: Callable[[], None] = lambda: None,
             paths: Sequence[str] = (), fs_op: Optional[str] = None, fs_root: Optional[Path] = None) -> Any:
@@ -89,10 +94,10 @@ class Bus:
                 rollback()
                 raise
         except Rejected as e:
-            usage_log.append_event(op, False, (time.monotonic() - t0) * 1000, proj, e.stage, e.detail)
+            self._log(op, False, t0, proj, e.stage, e.detail)
             raise
         except BaseException as e:
-            usage_log.append_event(op, False, (time.monotonic() - t0) * 1000, proj, "HANDLER", str(e))
+            self._log(op, False, t0, proj, "HANDLER", str(e))
             raise
-        usage_log.append_event(op, True, (time.monotonic() - t0) * 1000, proj)
+        self._log(op, True, t0, proj)
         return out

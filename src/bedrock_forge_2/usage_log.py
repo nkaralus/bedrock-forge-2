@@ -5,13 +5,16 @@ import json
 import os
 import uuid
 from collections import Counter
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from . import os_profile
 
 SESSION_ID = uuid.uuid4().hex[:12]
+# While a ToolHarness call is running it writes the single enriched record itself; the bus must not double-log.
+HARNESS_ACTIVE: ContextVar[bool] = ContextVar("forge2_harness_active", default=False)
 
 
 def log_path() -> Path:
@@ -29,6 +32,7 @@ def append_event(
     project: str = "",
     gate_code: str = "",
     error_summary: str = "",
+    extra: Optional[Dict[str, Any]] = None,
 ) -> None:
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
@@ -41,6 +45,8 @@ def append_event(
         "error_summary": error_summary[:300] if error_summary else "",
         "elapsed_ms": round(elapsed_ms, 2),
     }
+    if extra:
+        record.update({k: v for k, v in extra.items() if k not in record})
     try:
         p = log_path()
         p.parent.mkdir(parents=True, exist_ok=True)

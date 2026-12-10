@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/visual_gate_check",
+  "title": "visual_gate_check",
+  "tool": "visual_gate_check",
+  "op": null,
+  "when": "After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "model_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json",
+        "x-path": true
+      },
+      "question": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "block",
+          "entity"
+        ],
+        "default": "block"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "model_file"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "passed": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "required": [
+      "passed",
+      "reason",
+      "fingerprint"
+    ]
+  },
+  "invariants": [
+    "Requires render_rig_views for this exact fingerprint.",
+    "kind=entity needs >=3 bones and pivots, a non-flat albedo, a varied *_mers.png and no floating parts before Gemma is asked.",
+    "Fails closed when the vision server is down or answers unparseably."
+  ],
+  "failure_traps": [
+    "Flat, untextured, unarticulated or floating models FAIL without asking the model.",
+    "Vision worker cannot start: no pass is recorded."
+  ],
+  "vram_budget": {
+    "peak_mb": 3800,
+    "workers": [
+      "gemma"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "visual_gate_check",
+    "arguments": {
+      "project": "demo_mob",
+      "model_file": "src/models/bob.geo.json",
+      "question": "",
+      "kind": "entity"
+    }
+  },
+  "writes": []
+}

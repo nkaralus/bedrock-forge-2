@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/place_motion_points",
+  "title": "studio_build:place_motion_points",
+  "tool": "studio_build",
+  "op": "place_motion_points",
+  "when": "After the rig exists and before animating: add joints/anchors bound to bones.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "bone": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -4096,
+                "maximum": 4096
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+            },
+            "axis": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -4096,
+                "maximum": 4096
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+            },
+            "min_deg": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360,
+              "default": -90
+            },
+            "max_deg": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360,
+              "default": 90
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "joint",
+                "anchor",
+                "seat",
+                "grip"
+              ],
+              "default": "joint"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "bone",
+            "position"
+          ]
+        },
+        "maxItems": 64
+      },
+      "auto": {
+        "type": "boolean",
+        "default": true
+      },
+      "refine_radius": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 64,
+        "default": 2
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "points": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "processed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "refined": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "clamped": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "points",
+      "revision",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Every point is refined onto its bone box and clamped inside the rig bounds.",
+    "Bumps the rig revision."
+  ],
+  "failure_traps": [
+    "Unknown rig or bone.",
+    "Duplicate point names."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "place_motion_points",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

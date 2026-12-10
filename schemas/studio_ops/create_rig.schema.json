@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/create_rig",
+  "title": "studio_build:create_rig",
+  "tool": "studio_build",
+  "op": "create_rig",
+  "when": "Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "template": {
+        "type": "string",
+        "enum": [
+          "biped",
+          "quadruped",
+          "hull"
+        ]
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "scale": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 8,
+            "default": 1
+          },
+          "head_scale": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 2.5,
+            "default": 1
+          },
+          "torso_scale": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 2.5,
+            "default": 1
+          },
+          "leg_scale": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 2.5,
+            "default": 1
+          },
+          "arm_scale": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 2.5,
+            "default": 1
+          },
+          "length": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 512,
+            "default": 32
+          },
+          "beam": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 512,
+            "default": 12
+          },
+          "height": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 512,
+            "default": 8
+          }
+        },
+        "additionalProperties": false,
+        "description": "Template parameters; unknown keys refused"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "parent": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "description": "snake_case ASCII, 1-32 chars"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -4096,
+                "maximum": 4096
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 512
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] positive size in px"
+            },
+            "pivot": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -4096,
+                "maximum": 4096
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+            },
+            "rotation": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -4096,
+                "maximum": 4096
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+            },
+            "subdivide": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "inflate": {
+              "type": "number",
+              "minimum": -4,
+              "maximum": 4,
+              "default": 0
+            },
+            "taper": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "[top_x, top_z] fraction of the base kept at the top (stepped frustum)"
+            },
+            "mirror_of": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "array": {
+              "type": "object",
+              "properties": {
+                "axis": {
+                  "type": "string",
+                  "enum": [
+                    "x",
+                    "y",
+                    "z"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                "gap": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 64,
+                  "default": 0
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "axis",
+                "count"
+              ],
+              "description": "repeat the part count times along axis, chained parent-to-previous"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "min",
+            "size"
+          ],
+          "description": "Parametric part. Raw cube lists are refused."
+        },
+        "minItems": 1,
+        "maxItems": 64
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "template"
+        ]
+      },
+      {
+        "required": [
+          "parts"
+        ]
+      }
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "parts": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "bounds": {
+        "type": "array"
+      },
+      "contact_ok": {
+        "type": "boolean"
+      },
+      "floating": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "file",
+      "parts",
+      "bounds",
+      "contact_ok",
+      "floating",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Part ids unique, parents valid, no cycles, at least one part.",
+    "Raw `cubes` keys are refused.",
+    "Writes src/rigs/<name>.rig.json only."
+  ],
+  "failure_traps": [
+    "Neither template nor parts.",
+    "Existing rig without overwrite=true.",
+    "Template params outside their bounds."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "create_rig",
+      "spec": {
+        "name": "bob",
+        "template": "biped"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

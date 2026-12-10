@@ -199,3 +199,9 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - **2.6 not started:** preflight/QA modules are mined and approved (RAG 2) but not rebuilt.
 - **Gate calibration (live, Gemma 4 E2B):** the vision model judges only TEXTURED / SHADED / GROUNDED from front + 3/4 crops of a texture-mapped sheet; articulation and floating parts are decided in code first. Textured biped PASS, flat render FAIL, single box FAIL. E2B cannot localise joints: `rig_from_reference` cross-checks head_top/foot against the image silhouette and refuses hallucinated readings, so supplying measured `keypoints` is the reliable path until a stronger vision model is installed.
 - **DeepSeek audit quality:** answers use only studio ops, but its arithmetic advice is weak (it proposed a Z shift for an X overlap); treat it as a second opinion and verify with `audit_spatial`.
+
+## Contracts, harness and grammars (done 2026-12-10)
+- `contracts.py` is the registry for 10 tools + 15 studio ops; `tools/export_contracts.py` writes `schemas/` (tool, op, local-model JSON Schemas; GBNF grammars) and `docs/TOOL_CONTRACTS.md`.
+- `ToolHarness` (`harness.py`) wraps every tool: pre-gate (H_PARAM/H_VECTOR/H_PATH/H_OP), stage gate (H_GATE), telemetry with op/args hash/VRAM delta, LOOP WARNING at 2 repeats, `distill_traps` to `review_staging`.
+- `tools/index_tool_contracts.py` indexes 25 contracts into RAG 2 `mcp_tool_contracts` (idempotent; verified searchable by name and `when`).
+- Fixed: `studio_build` rollback now restores binary files; lessons are staged through `/api/rag2/write` (RAG 2 has no `/stage` or `/api/rag/query` route).

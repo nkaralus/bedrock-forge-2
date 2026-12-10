@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/paint_pbr",
+  "title": "studio_build:paint_pbr",
+  "tool": "studio_build",
+  "op": "paint_pbr",
+  "when": "After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "model": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647,
+        "default": 1
+      },
+      "materials": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "enum": [
+            "iron",
+            "brass",
+            "copper",
+            "wood",
+            "stone",
+            "cloth",
+            "skin",
+            "rope",
+            "glow"
+          ]
+        }
+      },
+      "colors": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "details": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "model": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "textures": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "distinct_colors": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "materials": {
+        "type": "object"
+      },
+      "faces": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "model",
+      "textures",
+      "distinct_colors",
+      "faces",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Binary alpha; transparent pixels carry zero RGB and zero MERS.",
+    "Deterministic for a given seed.",
+    "Flat solid fills fail closed."
+  ],
+  "failure_traps": [
+    "Model not compiled yet.",
+    "Unknown material.",
+    "Face rect outside the texture."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "paint_pbr",
+      "spec": {
+        "rig": "bob",
+        "seed": 7,
+        "materials": {
+          "arm_*": "skin"
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/textures/entity/<name>.png",
+    "RP/textures/entity/<name>_mers.png",
+    "RP/textures/entity/<name>.texture_set.json"
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/model_validate",
+  "title": "model_validate",
+  "tool": "model_validate",
+  "op": null,
+  "when": "After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "model_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json",
+        "x-path": true
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "block",
+          "entity"
+        ],
+        "default": "block"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "model_file"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "bounds": {
+        "type": "object"
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "required": [
+      "ok",
+      "errors",
+      "warnings",
+      "cubes",
+      "fingerprint"
+    ]
+  },
+  "invariants": [
+    "Read-only; never fixes the model.",
+    "kind=block enforces the 30 px bound and 6+ cube detail; entity allows 512 px.",
+    "The fingerprint covers the model and every project texture."
+  ],
+  "failure_traps": [
+    "Validating the wrong kind (a mob as 'block' fails the 30 px bound).",
+    "Textures missing or non-binary alpha are reported as errors."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "model_validate",
+    "arguments": {
+      "project": "demo_mob",
+      "model_file": "src/models/bob.geo.json",
+      "kind": "entity"
+    }
+  },
+  "writes": []
+}

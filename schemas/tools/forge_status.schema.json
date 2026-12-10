@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/forge_status",
+  "title": "forge_status",
+  "tool": "forge_status",
+  "op": null,
+  "when": "First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags.",
+  "inputs": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "profile": {
+        "type": "object"
+      },
+      "subnet": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "projects": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "eyes_up": {
+        "type": "boolean"
+      },
+      "rag2_up": {
+        "type": "boolean"
+      },
+      "models": {
+        "type": "object"
+      },
+      "recent_usage_summary": {
+        "type": "object"
+      },
+      "loops": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      }
+    },
+    "required": [
+      "profile",
+      "subnet",
+      "projects",
+      "eyes_up",
+      "rag2_up",
+      "loops"
+    ]
+  },
+  "invariants": [
+    "Read-only.",
+    "loops lists repeated rejections and repeated calls from ai_usage.jsonl."
+  ],
+  "failure_traps": [
+    "Services down are reported, not raised."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "forge_status",
+    "arguments": {}
+  },
+  "writes": []
+}

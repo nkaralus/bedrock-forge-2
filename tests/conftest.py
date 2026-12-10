@@ -10,6 +10,12 @@ BLOCK = {"format_version": "1.12.0", "minecraft:geometry": [{
                [{"origin": [-8 + 3 * i, 8, -8], "size": [3, 4, 3], "uv": [64, 8 * i]} for i in range(5)]}]}]}
 
 
+@pytest.fixture(autouse=True)
+def _isolated_home(tmp_path_factory, monkeypatch):
+    """ai_usage.jsonl and every other home file stay inside a temp dir for ALL tests."""
+    monkeypatch.setenv("FORGE2_HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture
 def block():
     return copy.deepcopy(BLOCK)

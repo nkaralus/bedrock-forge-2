@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_animation",
+  "title": "studio_build:compile_animation",
+  "tool": "studio_build",
+  "op": "compile_animation",
+  "when": "After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "animations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "loop": {
+              "type": "boolean",
+              "default": true
+            },
+            "length": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 60,
+              "default": 1
+            },
+            "tracks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                    "description": "snake_case ASCII, 1-32 chars"
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 60
+                        },
+                        "deg": {
+                          "type": "number",
+                          "minimum": -360,
+                          "maximum": 360
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "t",
+                        "deg"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 256
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "point",
+                  "keys"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 64
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "tracks"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 16
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "only": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "eased": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "animations": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "file",
+      "animations",
+      "revision",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Keys are clamped to each motion point's min/max degrees.",
+    "No motion points: refused.",
+    "Keys cannot exceed the animation length."
+  ],
+  "failure_traps": [
+    "Rig without motion points.",
+    "`only` naming a missing animation.",
+    "Tilted axes produce warnings."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_animation",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json",
+    "RP/animations/<name>.animation.json"
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/build_organic_mesh",
+  "title": "studio_build:build_organic_mesh",
+  "tool": "studio_build",
+  "op": "build_organic_mesh",
+  "when": "For smooth organic shapes (creatures, rocks): a watertight surface-net mesh and merged cubes.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "cell": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 16,
+        "default": 0
+      },
+      "sigma": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 16,
+        "default": 0
+      },
+      "level": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 0.95,
+        "default": 0.5
+      },
+      "detail_level": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3,
+        "default": 1
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "mesh": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "stats": {
+        "type": "object"
+      },
+      "params": {
+        "type": "object"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "mesh",
+      "stats",
+      "params",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "The mesh must be watertight (Euler checked) with positive volume.",
+    "Sets mesh_mode=organic."
+  ],
+  "failure_traps": [
+    "Non-watertight field.",
+    "detail_level outside 0..3."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "build_organic_mesh",
+      "spec": {
+        "rig": "scout",
+        "detail_level": 0
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json",
+    "src/rigs/<name>.mesh.json"
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/forge_guide",
+  "title": "forge_guide",
+  "tool": "forge_guide",
+  "op": null,
+  "when": "At the start of non-trivial work (mode guide, Qwen) or after a failure/loop (audit, loop_break: DeepSeek).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string",
+        "maxLength": 2000,
+        "minLength": 1
+      },
+      "repo_path": {
+        "type": "string",
+        "maxLength": 260,
+        "default": ""
+      },
+      "error_context": {
+        "type": "string",
+        "maxLength": 4000,
+        "default": ""
+      },
+      "model_role": {
+        "type": "string",
+        "maxLength": 64,
+        "default": "router"
+      },
+      "stage_lessons": {
+        "type": "boolean",
+        "default": false
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "guide",
+          "audit",
+          "loop_break"
+        ],
+        "default": "guide"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "task"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "loop_flags": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "vram_mb": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "mode",
+      "loop_flags",
+      "vram_mb"
+    ]
+  },
+  "invariants": [
+    "Read-only guidance; drafted specs are validated by code and never executed.",
+    "Workers are stopped in finally: and VRAM is reported before/after.",
+    "Local replies are constrained by the schemas/grammars GBNF for their output."
+  ],
+  "failure_traps": [
+    "audit mode without error_context is refused.",
+    "loop_break with no loop flag is refused.",
+    "Draft invalid after one retry: drafted_specs.valid is false."
+  ],
+  "vram_budget": {
+    "peak_mb": 9500,
+    "workers": [
+      "qwen",
+      "deepseek"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "forge_guide",
+    "arguments": {
+      "task": "build a biped goblin mob with a walk animation",
+      "repo_path": "demo_mob",
+      "mode": "guide"
+    }
+  },
+  "writes": []
+}

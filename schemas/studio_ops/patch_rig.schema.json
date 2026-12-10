@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/patch_rig",
+  "title": "studio_build:patch_rig",
+  "tool": "studio_build",
+  "op": "patch_rig",
+  "when": "To change an existing rig atomically (JSON patch or translate/mirror/update/add/remove/rename part).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "ops": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "replace",
+                    "test"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "pattern": "^/[A-Za-z0-9_/-]{0,200}$"
+                },
+                "value": {}
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "path",
+                "value"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "remove"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "pattern": "^/[A-Za-z0-9_/-]{0,200}$"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "path"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "translate"
+                  ]
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                    "description": "snake_case ASCII, 1-32 chars"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                },
+                "delta": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -4096,
+                    "maximum": 4096
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "ids",
+                "delta"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "mirror"
+                  ]
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                    "description": "snake_case ASCII, 1-32 chars"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                },
+                "axis": {
+                  "type": "string",
+                  "enum": [
+                    "x",
+                    "y",
+                    "z"
+                  ],
+                  "default": "x"
+                },
+                "about": {
+                  "type": "number",
+                  "minimum": -4096,
+                  "maximum": 4096,
+                  "default": 0
+                },
+                "suffix": {
+                  "type": "string",
+                  "maxLength": 16
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "ids"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "update_part"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "description": "snake_case ASCII, 1-32 chars"
+                },
+                "set": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "id",
+                "set"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "add_part"
+                  ]
+                },
+                "part": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                      "description": "snake_case ASCII, 1-32 chars"
+                    },
+                    "parent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                          "description": "snake_case ASCII, 1-32 chars"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "min": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -4096,
+                        "maximum": 4096
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                    },
+                    "size": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 512
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "[x, y, z] positive size in px"
+                    },
+                    "pivot": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -4096,
+                        "maximum": 4096
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                    },
+                    "rotation": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -4096,
+                        "maximum": 4096
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                    },
+                    "subdivide": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "inflate": {
+                      "type": "number",
+                      "minimum": -4,
+                      "maximum": 4,
+                      "default": 0
+                    },
+                    "taper": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "[top_x, top_z] fraction of the base kept at the top (stepped frustum)"
+                    },
+                    "mirror_of": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                      "description": "snake_case ASCII, 1-32 chars"
+                    },
+                    "array": {
+                      "type": "object",
+                      "properties": {
+                        "axis": {
+                          "type": "string",
+                          "enum": [
+                            "x",
+                            "y",
+                            "z"
+                          ]
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 64
+                        },
+                        "gap": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 64,
+                          "default": 0
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "axis",
+                        "count"
+                      ],
+                      "description": "repeat the part count times along axis, chained parent-to-previous"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "min",
+                    "size"
+                  ],
+                  "description": "Parametric part. Raw cube lists are refused."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "part"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "remove_part"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "description": "snake_case ASCII, 1-32 chars"
+                },
+                "cascade": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "id"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "rename_part"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "description": "snake_case ASCII, 1-32 chars"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "description": "snake_case ASCII, 1-32 chars"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "id",
+                "to"
+              ]
+            }
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 64
+      },
+      "expected_revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 1e-06
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig",
+      "ops"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "touched": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "residual": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "revision",
+      "touched",
+      "residual",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "All-or-nothing: any failing op writes nothing.",
+    "Residual invariance: nothing outside the edited parts changes.",
+    "expected_revision rejects stale edits."
+  ],
+  "failure_traps": [
+    "Stale revision.",
+    "remove_part with children and no cascade.",
+    "rename to an existing id.",
+    "add_part with raw cubes."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "patch_rig",
+      "spec": {
+        "rig": "bob",
+        "ops": [
+          {
+            "op": "update_part",
+            "id": "head",
+            "set": {
+              "inflate": 0.25
+            }
+          }
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

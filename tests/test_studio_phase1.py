@@ -256,17 +256,22 @@ def test_run_branch_is_atomic_and_orders_steps(project):
     before = sorted(str(f.relative_to(project)) for f in project.rglob("*") if f.is_file())
     with pytest.raises(FileNotFoundError, match="create_rig"):                      # rig must exist first
         sb(p, "run_branch", {"steps": [{"op": "place_motion_points", "spec": {"rig": "nobody"}}]})
-    with pytest.raises(ValueError, match="branch step 2"):                           # fails mid-branch: nothing lands
+    with pytest.raises(FileNotFoundError, match="compile_geo"):                      # fails at runtime mid-branch: nothing lands
+        sb(p, "run_branch", {"steps": [
+            {"op": "create_rig", "spec": {"name": "other", "template": "quadruped"}},
+            {"op": "place_motion_points", "spec": {"rig": "other"}},
+            {"op": "paint_pbr", "spec": {"rig": "other"}}]})
+    with pytest.raises(ValueError, match=r"steps\[2\]"):                           # bad spec in a step: refused before anything runs
         sb(p, "run_branch", {"steps": [
             {"op": "create_rig", "spec": {"name": "other", "template": "quadruped"}},
             {"op": "place_motion_points", "spec": {"rig": "other"}},
             {"op": "compile_geo", "spec": {"rig": "other", "kind": "nope"}}]})
     assert sorted(str(f.relative_to(project)) for f in project.rglob("*") if f.is_file()) == before
-    with pytest.raises(ValueError, match="cannot nest"):
+    with pytest.raises(ValueError, match="other than run_branch"):
         sb(p, "run_branch", {"steps": [{"op": "run_branch", "spec": {}}]})
     with pytest.raises(ValueError):
         sb(p, "run_branch", {"steps": []})
-    with pytest.raises(ValueError, match="unknown op"):
+    with pytest.raises(ValueError, match="H_OP|H_PARAM"):
         sb(p, "run_branch", {"steps": [{"op": "nope", "spec": {}}]})
 
 
@@ -297,5 +302,5 @@ def test_paint_pbr_output_passes_pack_texture_validation_and_changes_gate_finger
         assert im.mode == "RGBA"
     with pytest.raises(FileNotFoundError, match="compile_geo"):
         sb(p, "paint_pbr", {"rig": "bob", "model": "nothing"})
-    with pytest.raises(paint.PaintError):
+    with pytest.raises(ValueError, match="slime"):
         sb(p, "paint_pbr", {"rig": "bob", "materials": {"head": "slime"}})

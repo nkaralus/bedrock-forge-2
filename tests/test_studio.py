@@ -5,6 +5,7 @@ import pytest
 
 from bedrock_forge_2 import organic, rig as rigmod, server, solver, spatial, studio
 from bedrock_forge_2.bus import Rejected
+from bedrock_forge_2.harness import HarnessRejection
 
 
 def sb(project, op, spec):
@@ -318,11 +319,12 @@ def test_patch_rig_reports_zero_residual_and_rolls_back_on_failure(project):
     f = project / "src" / "rigs" / "bob.rig.json"
     before = f.read_text()
     for spec in ({"rig": "bob", "ops": [{"op": "translate", "ids": ["head"], "delta": [0, 1, 0]}], "expected_revision": 1},
-                 {"rig": "bob", "ops": [{"op": "replace", "path": "/parts/0/size/0", "value": -1}]},
-                 {"rig": "bob", "ops": []}):
+                 {"rig": "bob", "ops": [{"op": "replace", "path": "/parts/0/size/0", "value": -1}]}):
         with pytest.raises(rigmod.PatchError):
             sb(p, "patch_rig", spec)
     assert f.read_text() == before
+    with pytest.raises(HarnessRejection, match="non-empty"):                       # empty op list: refused by the harness
+        sb(p, "patch_rig", {"rig": "bob", "ops": []})
 
 
 def test_patch_rig_add_part_and_mirror_stay_inside_residual_domain(project):
@@ -364,7 +366,7 @@ def test_fences_and_validation_errors(project):
     p = "demo_ship"
     with pytest.raises(ValueError, match="unknown op"):
         studio.targets("explode", {})
-    with pytest.raises(ValueError, match="snake_case"):
+    with pytest.raises(ValueError, match="does not match"):
         sb(p, "create_rig", {"name": "../evil", "template": "biped"})
     with pytest.raises(FileNotFoundError, match="create_rig"):
         sb(p, "compile_geo", {"rig": "missing"})
@@ -376,7 +378,7 @@ def test_fences_and_validation_errors(project):
     assert sb(p, "create_rig", {"name": "bob", "template": "biped", "overwrite": True})["parts"] == 6
     with pytest.raises(Exception):
         server.studio_build("create_rig", {"name": "bob", "template": "biped"}, "no_such_project")
-    with pytest.raises(rigmod.RigError, match="needs at least|unknown template"):
+    with pytest.raises(HarnessRejection, match="dragon"):                            # unknown template: refused before the handler
         sb(p, "create_rig", {"name": "bad", "template": "dragon"})
 
 
@@ -384,6 +386,8 @@ def test_studio_ops_are_logged_on_the_bus(project):
     from bedrock_forge_2 import usage_log
     sb("demo_ship", "create_rig", {"name": "bob", "template": "biped"})
     with pytest.raises(rigmod.PatchError):
-        sb("demo_ship", "patch_rig", {"rig": "bob", "ops": []})
-    events = [e for e in usage_log.read_recent(20) if e["tool"].startswith("studio_")]
-    assert [(e["tool"], e["ok"]) for e in events] == [("studio_create_rig", True), ("studio_patch_rig", False)]
+        sb("demo_ship", "patch_rig", {"rig": "bob", "ops": [{"op": "remove_part", "id": "ghost"}]})
+    events = [e for e in usage_log.read_recent(20) if e["tool"].startswith("studio_build")]
+    assert [(e["tool"], e["op"], e["ok"]) for e in events] == [("studio_build.create_rig", "create_rig", True),
+                                                               ("studio_build.patch_rig", "patch_rig", False)]
+    assert events[0]["args_hash"] and events[0]["harness"] is True

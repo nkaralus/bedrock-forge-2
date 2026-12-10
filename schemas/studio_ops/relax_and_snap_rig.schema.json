@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/relax_and_snap_rig",
+  "title": "studio_build:relax_and_snap_rig",
+  "tool": "studio_build",
+  "op": "relax_and_snap_rig",
+  "when": "When parts interpenetrate, leave small gaps or float above y=0.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "mtv",
+          "xpbd"
+        ],
+        "default": "mtv"
+      },
+      "clip_tol": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.05
+      },
+      "gap_tol": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
+      },
+      "ground_max": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 64,
+        "default": 1
+      },
+      "iterations": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": 20
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "converged": {
+        "type": "boolean"
+      },
+      "overlaps_before": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overlaps_after": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "revision",
+      "converged",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Bounded iterations (<=200).",
+    "Parent-child nesting is not treated as interpenetration."
+  ],
+  "failure_traps": [
+    "Does not converge: reported, not hidden."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "relax_and_snap_rig",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

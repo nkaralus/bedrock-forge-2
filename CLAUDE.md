@@ -16,3 +16,9 @@
 ## Local model roles (time-sliced, one heavy model at a time)
 - Qwen (`router`/`coder`, :8082): `forge_guide(mode="guide")` briefing + drafted `studio_build` specs. DeepSeek (`reasoning`, :8080): `forge_guide(mode="audit"|"loop_break")`. Gemma (`vision`, :8081): `visual_gate_check` and `rig_from_reference`.
 - `worker_manager.run_with_worker` stops every other worker first and stops its own in `finally:`; never start a second model by hand. Use `visual_gate_check(kind="entity")` for mobs: they need `paint_pbr` textures before the gate.
+
+## Tool contracts, harness and grammars
+- `src/bedrock_forge_2/contracts.py` is the single source of truth for every tool and `studio_build` op (inputs, outputs, invariants, traps, VRAM budget, example). Never hand-edit `schemas/` or `docs/TOOL_CONTRACTS.md`: run `python tools/export_contracts.py` (a test fails when they are stale).
+- Every `@mcp.tool()` carries `@harnessed("<name>")`: JSON Schema + vector + ASCII path + raw-`cubes` pre-gate, stage gates (`H_GATE`), one telemetry row per call (op, args hash, duration, code, VRAM delta), a LOOP WARNING at 2 repeated failures. Codes: `H_PARAM H_VECTOR H_PATH H_GATE H_OP`.
+- A new op needs its contract in `contracts.OPS`, then re-export and run `python tools/index_tool_contracts.py` (idempotent, RAG 2 domain `mcp_tool_contracts`). RAG 2 has no `/api/rag/query`; use `/api/rag2/search`.
+- Local models are grammar-constrained (`schemas/grammars/*.gbnf`): Qwen drafts use `studio_steps`, DeepSeek uses `audit_plan` / `loop_plan`.

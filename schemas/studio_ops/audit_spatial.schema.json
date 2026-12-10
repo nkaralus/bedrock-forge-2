@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/audit_spatial",
+  "title": "studio_build:audit_spatial",
+  "tool": "studio_build",
+  "op": "audit_spatial",
+  "when": "Before compiling or after a patch: contact graph, kinematic limits and an optional residual check (read-only).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "gap_threshold": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.01
+      },
+      "overlap_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.01
+      },
+      "allow_overlap": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "maxItems": 32
+      },
+      "roots": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "description": "snake_case ASCII, 1-32 chars"
+        },
+        "maxItems": 16
+      },
+      "kinematic": {
+        "type": "boolean",
+        "default": true
+      },
+      "poses": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -4096,
+            "maximum": 4096
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+        },
+        "description": "{bone: [rx, ry, rz] degrees}"
+      },
+      "limits": {
+        "type": "object"
+      },
+      "joint_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
+      },
+      "baseline": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "modified": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "maxItems": 64
+      },
+      "tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 1e-06
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "contact": {
+        "type": "object"
+      },
+      "ok": {
+        "type": "boolean"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "contact",
+      "ok",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Never writes.",
+    "ok is the AND of contact, kinematic and residual checks."
+  ],
+  "failure_traps": [
+    "Floating parts.",
+    "Penetration between unrelated parts.",
+    "Baseline drift outside `modified`."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "audit_spatial",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}

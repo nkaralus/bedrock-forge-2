@@ -223,7 +223,7 @@ def test_lessons_go_to_review_staging_only_with_source_usage_log():
     assert "Me" not in json.dumps(cands)
     sent = []
     res = harness.stage_lessons(cands, "http://rag2", post=lambda u, b: sent.append(u))
-    assert sent == ["http://rag2/api/rag2/stage"] and res["staged"] == ["loop:export_model:GI_3"]
+    assert sent == ["http://rag2/api/rag2/write"] and res["staged"] == ["loop:export_model:GI_3"]
     bad = harness.stage_lessons(cands, "http://rag2", post=lambda u, b: (_ for _ in ()).throw(OSError("down")))
     assert bad["errors"] and not bad["staged"]
 
@@ -235,11 +235,11 @@ def test_forge_guide_modes_and_vram_release(monkeypatch, env):
         started.append(role)
         return fn("http://127.0.0.1:1")
     monkeypatch.setattr(worker_manager, "run_with_worker", fake_run)
-    monkeypatch.setattr(harness, "post_json", lambda url, body, timeout=300: {"choices": [{"message": {"content": "<think>x</think>fix it"}}]})
+    monkeypatch.setattr(harness, "post_json", lambda url, body, timeout=300: {"choices": [{"message": {"content": "<think>x</think>{\"cause\": \"fix it\", \"fixes\": [{\"op\": \"relax_and_snap_rig\", \"spec\": {\"rig\": \"bob\"}}]}"}}]})
     released = []
     monkeypatch.setattr(worker_manager, "release_all", lambda: released.append(1) or [])
     out = json.loads(server.forge_guide("why", error_context="penetration depth 3.0 between arm_l and torso", mode="audit"))
-    assert out["audit"] == "fix it" and started == ["reasoning"] and released
+    assert out["audit"]["cause"] == "fix it" and out["audit"]["fixes"][0]["op"] == "relax_and_snap_rig" and started == ["reasoning"] and released
     with pytest.raises(Exception, match="error_context"):
         server.forge_guide("why", mode="audit")
     with pytest.raises(Exception, match="no loop"):

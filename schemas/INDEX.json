@@ -1,0 +1,36 @@
+{
+  "tools": [
+    "export_model",
+    "forge_find_pattern",
+    "forge_guide",
+    "forge_status",
+    "model_validate",
+    "package_pack",
+    "project_init",
+    "render_rig_views",
+    "studio_build",
+    "visual_gate_check"
+  ],
+  "studio_ops": [
+    "audit_spatial",
+    "build_kit",
+    "build_organic_mesh",
+    "compile_animation",
+    "compile_geo",
+    "create_rig",
+    "inspect_rig",
+    "paint_pbr",
+    "patch_rig",
+    "place_motion_points",
+    "relax_and_snap_rig",
+    "rig_from_reference",
+    "run_branch",
+    "slice_audit",
+    "triangulate_rig"
+  ],
+  "local_models": [
+    "audit_plan",
+    "loop_plan",
+    "studio_steps"
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/run_branch",
+  "title": "studio_build:run_branch",
+  "tool": "studio_build",
+  "op": "run_branch",
+  "when": "To run several ops in order as one all-or-nothing change (later steps see earlier pending files).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create_rig",
+                "rig_from_reference",
+                "place_motion_points",
+                "patch_rig",
+                "inspect_rig",
+                "build_organic_mesh",
+                "triangulate_rig",
+                "relax_and_snap_rig",
+                "audit_spatial",
+                "slice_audit",
+                "build_kit",
+                "compile_animation",
+                "compile_geo",
+                "paint_pbr"
+              ]
+            },
+            "spec": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "spec"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 16
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "steps"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "steps_run": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "steps",
+      "steps_run",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "At most 16 steps; run_branch cannot nest.",
+    "Nothing is written unless every step succeeds."
+  ],
+  "failure_traps": [
+    "A failing step rolls the whole branch back.",
+    "Ordering: rig before motion points, compile_geo before paint_pbr."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "run_branch",
+      "spec": {
+        "steps": [
+          {
+            "op": "create_rig",
+            "spec": {
+              "name": "imp",
+              "template": "biped"
+            }
+          },
+          {
+            "op": "inspect_rig",
+            "spec": {
+              "rig": "imp"
+            }
+          }
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "(union of the step writes)"
+  ]
+}

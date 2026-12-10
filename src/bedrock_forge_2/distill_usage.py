@@ -38,8 +38,9 @@ def stage_lessons_to_rag2(rag2_url: Optional[str] = None, min_repeats: int = 2) 
             },
         }
         try:
+            candidate["id"] = candidate["payload"]["id"]
             req = urllib.request.Request(
-                f"{url}/api/rag2/stage",
+                f"{url}/api/rag2/write",
                 json.dumps(candidate).encode("utf-8"),
                 {"Content-Type": "application/json"},
             )

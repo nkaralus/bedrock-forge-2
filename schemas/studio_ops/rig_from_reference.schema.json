@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/rig_from_reference",
+  "title": "studio_build:rig_from_reference",
+  "tool": "studio_build",
+  "op": "rig_from_reference",
+  "when": "A reference image exists and the biped proportions should follow it (head, torso, leg, arm scales).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "template": {
+        "type": "string",
+        "enum": [
+          "biped"
+        ],
+        "default": "biped"
+      },
+      "views": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+          "description": "ASCII project-relative path; no drive letters, no '..'",
+          "x-path": true
+        },
+        "description": "{front: project png}"
+      },
+      "keypoints": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, visibility]: x,y normalised 0..1 (y down); visibility 0 hidden / 1 occluded / 2 seen"
+          }
+        },
+        "description": "{view: {joint: [x, y, visibility]}} views front|side|top"
+      },
+      "height_px": {
+        "type": "number",
+        "minimum": 4,
+        "maximum": 128,
+        "default": 32
+      },
+      "context": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "views"
+        ]
+      },
+      {
+        "required": [
+          "keypoints"
+        ]
+      }
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "parts": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "params": {
+        "type": "object"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "supplied",
+          "vision"
+        ]
+      },
+      "contact_ok": {
+        "type": "boolean"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "file",
+      "params",
+      "source",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Needs head_top, chin, shoulder, hip, wrist, foot seen (v=2) in the front view, in anatomical order.",
+    "Vision readings are cross-checked against the image silhouette; mismatches are refused.",
+    "Scales clamp to 0.4..2.5."
+  ],
+  "failure_traps": [
+    "Occluded or missing joint.",
+    "Hallucinated keypoints that disagree with the silhouette.",
+    "Vision worker unavailable (fails closed)."
+  ],
+  "vram_budget": {
+    "peak_mb": 3800,
+    "workers": [
+      "gemma"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "rig_from_reference",
+      "spec": {
+        "name": "scout",
+        "keypoints": {
+          "front": {
+            "head_top": [
+              0.5,
+              0.05,
+              2
+            ],
+            "chin": [
+              0.5,
+              0.2,
+              2
+            ],
+            "shoulder": [
+              0.5,
+              0.25,
+              2
+            ],
+            "hip": [
+              0.5,
+              0.55,
+              2
+            ],
+            "wrist": [
+              0.4,
+              0.55,
+              2
+            ],
+            "foot": [
+              0.5,
+              0.95,
+              2
+            ]
+          }
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

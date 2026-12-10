@@ -22,7 +22,7 @@ def test_usage_logging_on_pass_and_reject(tmp_path: Path, monkeypatch: pytest.Mo
     assert len(rows) >= 2
     assert rows[-2]["tool"] == "project_init" and rows[-2]["ok"] is True
     assert rows[-1]["tool"] == "model_validate" and rows[-1]["ok"] is False
-    assert rows[-1]["gate_code"] in ("GI_2", "GI_3")
+    assert rows[-1]["gate_code"] in ("GI_2", "GI_3", "H_PATH")
 
     status = json.loads(server.forge_status())
     assert status["recent_usage_summary"]["total"] >= 2
@@ -51,7 +51,7 @@ def test_forge_guide_reads_usage_and_stages_to_review_staging(tmp_path: Path, mo
 
     def fake_urlopen(req, timeout=120):
         url = req.full_url if hasattr(req, "full_url") else str(req)
-        if url.endswith("/api/rag2/stage"):
+        if url.endswith("/api/rag2/write"):
             posted.append(json.loads(req.data.decode("utf-8")))
             return FakeResp(b'{"ok": true}')
         return FakeResp(json.dumps({"choices": [{"message": {"content": "Fix path traversal."}}]}).encode())

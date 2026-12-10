@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/build_kit",
+  "title": "studio_build:build_kit",
+  "tool": "studio_build",
+  "op": "build_kit",
+  "when": "To turn an audited module layout into a rig (flush modules, contact graph, residual-checked).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "modules": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "rel": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "parent": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "rel",
+            "size"
+          ],
+          "description": "Kit module in block-grid cells"
+        },
+        "minItems": 1,
+        "maxItems": 64
+      },
+      "blocks": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              {
+                "type": "string",
+                "maxLength": 64
+              }
+            ]
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x, y, z, 'block_id']"
+        },
+        "maxItems": 256
+      },
+      "clearances": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "headroom",
+                "chain_drop",
+                "propeller_swing"
+              ]
+            },
+            "anchor": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "radius": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 16
+            },
+            "region": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        "maxItems": 64
+      },
+      "allow_overlap": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "maxItems": 32
+      },
+      "baseline": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "modified": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "description": "snake_case ASCII, 1-32 chars"
+        },
+        "maxItems": 64
+      },
+      "required_prefixes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "maxItems": 8
+      },
+      "scale": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 64,
+        "default": 16
+      },
+      "world_cells": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -512,
+            "maximum": 512
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "maxItems": 4096
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "modules"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "modules": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "cells": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "clearances": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "file",
+      "modules",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Fails closed unless the slice audit passes, modules are flush (0 px gap), none overlap and all connect to the engine core/helm.",
+    "With a baseline, nothing outside `modified` changes."
+  ],
+  "failure_traps": [
+    "Gap or overlap between modules.",
+    "Disconnected module.",
+    "Existing rig without overwrite or baseline."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "build_kit",
+      "spec": {
+        "name": "ship",
+        "modules": [
+          {
+            "id": "engine_core",
+            "rel": [
+              0,
+              0,
+              0
+            ],
+            "size": [
+              2,
+              2,
+              2
+            ]
+          },
+          {
+            "id": "deck",
+            "rel": [
+              2,
+              0,
+              0
+            ],
+            "size": [
+              2,
+              2,
+              2
+            ]
+          }
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json"
+  ]
+}

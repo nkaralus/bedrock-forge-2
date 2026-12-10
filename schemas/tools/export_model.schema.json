@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/export_model",
+  "title": "export_model",
+  "tool": "export_model",
+  "op": null,
+  "when": "After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "model_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json",
+        "x-path": true
+      },
+      "export_name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "model_file",
+      "export_name"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "exported": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "required": [
+      "exported",
+      "fingerprint"
+    ]
+  },
+  "invariants": [
+    "Requires render_rig_views for this exact fingerprint.",
+    "Files declaring minecraft:player are fenced."
+  ],
+  "failure_traps": [
+    "Exporting before rendering is refused.",
+    "Identifier 'minecraft:player' is refused."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "export_model",
+    "arguments": {
+      "project": "demo_mob",
+      "model_file": "src/models/bob.geo.json",
+      "export_name": "bob"
+    }
+  },
+  "writes": []
+}

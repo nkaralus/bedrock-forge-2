@@ -1,0 +1,1468 @@
+# Tool contracts
+
+Generated from `src/bedrock_forge_2/contracts.py` by `python tools/export_contracts.py`; do not edit by hand.
+Machine-readable forms: `schemas/tools/*.schema.json`, `schemas/studio_ops/*.schema.json`, GBNF grammars in `schemas/grammars/*.gbnf`, and the RAG 2 domain `mcp_tool_contracts` (ids `forge2-tool-<name>`, `forge2-op-<name>`).
+
+Conventions: every call passes the `ToolHarness` first (types, required fields, `[x, y, z]` vectors, ASCII project-relative paths, stage gates), then the Mule bus. Property order in the schemas is the order grammars emit. Numeric bounds are checked by the harness; grammars constrain shape only.
+
+Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_model` -> `package_pack`; paint textures (`paint_pbr`) before `render_rig_views`.
+
+## Tools
+
+| tool | when |
+|---|---|
+| [`project_init`](#project_init) | Once, at the start of a new add-on: create BP/RP manifests and src/models. |
+| [`model_validate`](#model_validate) | After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks. |
+| [`render_rig_views`](#render_rig_views) | After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate. |
+| [`visual_gate_check`](#visual_gate_check) | After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer. |
+| [`export_model`](#export_model) | After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json. |
+| [`package_pack`](#package_pack) | Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass. |
+| [`forge_status`](#forge_status) | First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags. |
+| [`forge_find_pattern`](#forge_find_pattern) | Before designing a capability: search RAG 2 for approved patterns, tool contracts, bus rules or paths. |
+| [`forge_guide`](#forge_guide) | At the start of non-trivial work (mode guide, Qwen) or after a failure/loop (audit, loop_break: DeepSeek). |
+| [`studio_build`](#studio_build) | To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract. |
+
+### `project_init`
+
+**When:** Once, at the start of a new add-on: create BP/RP manifests and src/models.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `display_name` | string |  | "" | len <= 64 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `project` | string | yes |
+| `created` | array[string] (0..*) | yes |
+| `root` | string | yes |
+
+**Invariants**
+
+- Refuses an existing project.
+- Manifests use stable APIs only and deterministic UUIDs.
+
+**Failure traps**
+
+- Name not snake_case 2-32 chars (GI_2).
+- Project already exists.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "project_init",
+  "arguments": {
+    "name": "demo_mob",
+    "display_name": "Demo Mob"
+  }
+}
+```
+
+### `model_validate`
+
+**When:** After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
+| `kind` | `block` \| `entity` |  | "block" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `ok` | boolean | yes |
+| `errors` | array[string] (0..*) | yes |
+| `warnings` | array[string] (0..*) | yes |
+| `cubes` | integer | yes |
+| `bounds` | object |  |
+| `fingerprint` | string | yes |
+
+**Invariants**
+
+- Read-only; never fixes the model.
+- kind=block enforces the 30 px bound and 6+ cube detail; entity allows 512 px.
+- The fingerprint covers the model and every project texture.
+
+**Failure traps**
+
+- Validating the wrong kind (a mob as 'block' fails the 30 px bound).
+- Textures missing or non-binary alpha are reported as errors.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "model_validate",
+  "arguments": {
+    "project": "demo_mob",
+    "model_file": "src/models/bob.geo.json",
+    "kind": "entity"
+  }
+}
+```
+
+### `render_rig_views`
+
+**When:** After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
+| `kind` | `block` \| `entity` |  | "block" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `sheet` | string | yes |
+| `views` | array[string] (0..*) | yes |
+| `bbox` | object | yes |
+| `cubes` | integer | yes |
+| `fingerprint` | string | yes |
+
+**Invariants**
+
+- Paint textures BEFORE rendering: the sheet maps the albedo through the box-UV and the texture fingerprint feeds the gate.
+- Editing the model afterwards invalidates the gate.
+
+**Failure traps**
+
+- Invalid model: the gate is not recorded.
+- Rendering before paint_pbr yields flat colours that the strict gate rejects.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "render_rig_views",
+  "arguments": {
+    "project": "demo_mob",
+    "model_file": "src/models/bob.geo.json",
+    "kind": "entity"
+  }
+}
+```
+
+### `visual_gate_check`
+
+**When:** After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
+| `question` | string |  | "" | len <= 300 |
+| `kind` | `block` \| `entity` |  | "block" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `passed` | boolean | yes |
+| `reason` | string | yes |
+| `fingerprint` | string | yes |
+
+**Invariants**
+
+- Requires render_rig_views for this exact fingerprint.
+- kind=entity needs >=3 bones and pivots, a non-flat albedo, a varied *_mers.png and no floating parts before Gemma is asked.
+- Fails closed when the vision server is down or answers unparseably.
+
+**Failure traps**
+
+- Flat, untextured, unarticulated or floating models FAIL without asking the model.
+- Vision worker cannot start: no pass is recorded.
+
+**VRAM budget:** 3800 MiB peak (gemma)
+
+**Example**
+
+```json
+{
+  "tool": "visual_gate_check",
+  "arguments": {
+    "project": "demo_mob",
+    "model_file": "src/models/bob.geo.json",
+    "question": "",
+    "kind": "entity"
+  }
+}
+```
+
+### `export_model`
+
+**When:** After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
+| `export_name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `exported` | string | yes |
+| `fingerprint` | string | yes |
+
+**Invariants**
+
+- Requires render_rig_views for this exact fingerprint.
+- Files declaring minecraft:player are fenced.
+
+**Failure traps**
+
+- Exporting before rendering is refused.
+- Identifier 'minecraft:player' is refused.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "export_model",
+  "arguments": {
+    "project": "demo_mob",
+    "model_file": "src/models/bob.geo.json",
+    "export_name": "bob"
+  }
+}
+```
+
+### `package_pack`
+
+**When:** Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+| `version` | string `^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$` | yes |  |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `package` | string | yes |
+| `models` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Requires visual_gate_check at level visual for every exported model fingerprint (with the texture fingerprint).
+- Bumps the manifest patch version when a package already exists.
+- Textures must pass the PBR/binary-alpha validation.
+
+**Failure traps**
+
+- Nothing exported yet.
+- A model changed after its visual pass.
+- A fenced identifier anywhere in the pack.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "package_pack",
+  "arguments": {
+    "project": "demo_mob",
+    "version": "0.1.0"
+  }
+}
+```
+
+### `forge_status`
+
+**When:** First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags.
+
+**Parameters**
+
+_No parameters._
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `profile` | object | yes |
+| `subnet` | string | yes |
+| `projects` | array[string] (0..*) | yes |
+| `eyes_up` | boolean | yes |
+| `rag2_up` | boolean | yes |
+| `models` | object |  |
+| `recent_usage_summary` | object |  |
+| `loops` | array[object] (0..*) | yes |
+
+**Invariants**
+
+- Read-only.
+- loops lists repeated rejections and repeated calls from ai_usage.jsonl.
+
+**Failure traps**
+
+- Services down are reported, not raised.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "forge_status",
+  "arguments": {}
+}
+```
+
+### `forge_find_pattern`
+
+**When:** Before designing a capability: search RAG 2 for approved patterns, tool contracts, bus rules or paths.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `query` | string | yes |  | len <= 200, len >= 1 |
+| `domain` | `distilled_patterns` \| `mcp_tool_contracts` \| `telemetry_bus` \| `pc_paths` \| `repo_catalog` |  | "distilled_patterns" |  |
+| `limit` | integer |  | 5 | >= 1, <= 20 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+
+**Invariants**
+
+- review_staging is never offered.
+- distilled_patterns results are filtered to status=approved.
+
+**Failure traps**
+
+- RAG 2 down raises; free text is matched with FTS, so use identifier words.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "forge_find_pattern",
+  "arguments": {
+    "query": "deployable kit",
+    "domain": "distilled_patterns",
+    "limit": 5
+  }
+}
+```
+
+### `forge_guide`
+
+**When:** At the start of non-trivial work (mode guide, Qwen) or after a failure/loop (audit, loop_break: DeepSeek).
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `task` | string | yes |  | len <= 2000, len >= 1 |
+| `repo_path` | string |  | "" | len <= 260 |
+| `error_context` | string |  | "" | len <= 4000 |
+| `model_role` | string |  | "router" | len <= 64 |
+| `stage_lessons` | boolean |  | false |  |
+| `mode` | `guide` \| `audit` \| `loop_break` |  | "guide" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `mode` | string | yes |
+| `loop_flags` | array[object] (0..*) | yes |
+| `vram_mb` | object | yes |
+
+**Invariants**
+
+- Read-only guidance; drafted specs are validated by code and never executed.
+- Workers are stopped in finally: and VRAM is reported before/after.
+- Local replies are constrained by the schemas/grammars GBNF for their output.
+
+**Failure traps**
+
+- audit mode without error_context is refused.
+- loop_break with no loop flag is refused.
+- Draft invalid after one retry: drafted_specs.valid is false.
+
+**VRAM budget:** 9500 MiB peak (qwen, deepseek)
+
+**Example**
+
+```json
+{
+  "tool": "forge_guide",
+  "arguments": {
+    "task": "build a biped goblin mob with a walk animation",
+    "repo_path": "demo_mob",
+    "mode": "guide"
+  }
+}
+```
+
+### `studio_build`
+
+**When:** To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.
+
+**Parameters**
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `run_branch` | yes |  |  |
+| `spec` | object | yes |  | Op arguments; validated against that op's contract |
+| `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Every write is fenced to the project and committed atomically with rollback.
+- Raw cube lists are refused everywhere.
+- Handlers are pure; only the commit step writes.
+
+**Failure traps**
+
+- Unknown op or spec outside the op's schema is rejected before any handler runs.
+- A failing audit or residual check writes nothing.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "inspect_rig",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+## studio_build ops
+
+| op | when |
+|---|---|
+| `create_rig` | Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts. |
+| `rig_from_reference` | A reference image exists and the biped proportions should follow it (head, torso, leg, arm scales). |
+| `place_motion_points` | After the rig exists and before animating: add joints/anchors bound to bones. |
+| `patch_rig` | To change an existing rig atomically (JSON patch or translate/mirror/update/add/remove/rename part). |
+| `inspect_rig` | To read a compact outline of a rig before editing it (read-only). |
+| `build_organic_mesh` | For smooth organic shapes (creatures, rocks): a watertight surface-net mesh and merged cubes. |
+| `triangulate_rig` | To turn multi-view 2D keypoints into 3D positions (optionally stored as motion points). |
+| `relax_and_snap_rig` | When parts interpenetrate, leave small gaps or float above y=0. |
+| `audit_spatial` | Before compiling or after a patch: contact graph, kinematic limits and an optional residual check (read-only). |
+| `slice_audit` | Before build_kit: layer continuity and clearance envelopes of a deployable kit (read-only). |
+| `build_kit` | To turn an audited module layout into a rig (flush modules, contact graph, residual-checked). |
+| `compile_animation` | After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json. |
+| `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
+| `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
+| `run_branch` | To run several ops in order as one all-or-nothing change (later steps see earlier pending files). |
+
+### studio_build op `create_rig`
+
+**When:** Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `template` | `biped` \| `quadruped` \| `hull` |  |  |  |
+| `params` | object |  |  | Template parameters; unknown keys refused |
+| `parts` | array[object] (1..64) |  |  |  |
+| `overwrite` | boolean |  | false |  |
+
+At least one of: `template`, `parts`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `file` | string | yes |
+| `parts` | integer | yes |
+| `bounds` | array[any] (0..*) | yes |
+| `contact_ok` | boolean | yes |
+| `floating` | array[string] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Part ids unique, parents valid, no cycles, at least one part.
+- Raw `cubes` keys are refused.
+- Writes src/rigs/<name>.rig.json only.
+
+**Failure traps**
+
+- Neither template nor parts.
+- Existing rig without overwrite=true.
+- Template params outside their bounds.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "create_rig",
+    "spec": {
+      "name": "bob",
+      "template": "biped"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `rig_from_reference`
+
+**When:** A reference image exists and the biped proportions should follow it (head, torso, leg, arm scales).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `template` | `biped` |  | "biped" |  |
+| `views` | map<string, string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$`> |  |  | {front: project png} |
+| `keypoints` | map<string, map<string, vec3 `[x, y, z]`>> |  |  | {view: {joint: [x, y, visibility]}} views front\|side\|top |
+| `height_px` | number |  | 32 | >= 4, <= 128 |
+| `context` | string |  | "" | len <= 300 |
+| `overwrite` | boolean |  | false |  |
+
+At least one of: `views`, `keypoints`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `file` | string | yes |
+| `parts` | integer |  |
+| `params` | object | yes |
+| `source` | `supplied` \| `vision` | yes |
+| `contact_ok` | boolean |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Needs head_top, chin, shoulder, hip, wrist, foot seen (v=2) in the front view, in anatomical order.
+- Vision readings are cross-checked against the image silhouette; mismatches are refused.
+- Scales clamp to 0.4..2.5.
+
+**Failure traps**
+
+- Occluded or missing joint.
+- Hallucinated keypoints that disagree with the silhouette.
+- Vision worker unavailable (fails closed).
+
+**VRAM budget:** 3800 MiB peak (gemma)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "rig_from_reference",
+    "spec": {
+      "name": "scout",
+      "keypoints": {
+        "front": {
+          "head_top": [
+            0.5,
+            0.05,
+            2
+          ],
+          "chin": [
+            0.5,
+            0.2,
+            2
+          ],
+          "shoulder": [
+            0.5,
+            0.25,
+            2
+          ],
+          "hip": [
+            0.5,
+            0.55,
+            2
+          ],
+          "wrist": [
+            0.4,
+            0.55,
+            2
+          ],
+          "foot": [
+            0.5,
+            0.95,
+            2
+          ]
+        }
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `place_motion_points`
+
+**When:** After the rig exists and before animating: add joints/anchors bound to bones.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `points` | array[object] (0..64) |  |  |  |
+| `auto` | boolean |  | true |  |
+| `refine_radius` | number |  | 2 | >= 0, <= 64 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `points` | integer | yes |
+| `processed` | integer |  |
+| `refined` | integer |  |
+| `clamped` | integer |  |
+| `revision` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Every point is refined onto its bone box and clamped inside the rig bounds.
+- Bumps the rig revision.
+
+**Failure traps**
+
+- Unknown rig or bone.
+- Duplicate point names.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "place_motion_points",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `patch_rig`
+
+**When:** To change an existing rig atomically (JSON patch or translate/mirror/update/add/remove/rename part).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `ops` | array[object] (1..64) | yes |  |  |
+| `expected_revision` | integer |  |  | >= 0 |
+| `tolerance` | number |  | 1e-06 | >= 0, <= 1 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `revision` | integer | yes |
+| `touched` | array[string] (0..*) | yes |
+| `residual` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- All-or-nothing: any failing op writes nothing.
+- Residual invariance: nothing outside the edited parts changes.
+- expected_revision rejects stale edits.
+
+**Failure traps**
+
+- Stale revision.
+- remove_part with children and no cascade.
+- rename to an existing id.
+- add_part with raw cubes.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "patch_rig",
+    "spec": {
+      "rig": "bob",
+      "ops": [
+        {
+          "op": "update_part",
+          "id": "head",
+          "set": {
+            "inflate": 0.25
+          }
+        }
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `inspect_rig`
+
+**When:** To read a compact outline of a rig before editing it (read-only).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `revision` | integer | yes |
+| `mesh_mode` | string | yes |
+| `bounds` | array[any] (0..*) | yes |
+| `parts` | array[object] (0..*) | yes |
+| `motion_points` | array[object] (0..*) | yes |
+| `animations` | array[object] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Never writes.
+
+**Failure traps**
+
+- Unknown rig.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "inspect_rig",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `build_organic_mesh`
+
+**When:** For smooth organic shapes (creatures, rocks): a watertight surface-net mesh and merged cubes.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `cell` | number |  | 0 | >= 0, <= 16 |
+| `sigma` | number |  | 0 | >= 0, <= 16 |
+| `level` | number |  | 0.5 | >= 0.05, <= 0.95 |
+| `detail_level` | integer |  | 1 | >= 0, <= 3 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `mesh` | string | yes |
+| `stats` | object | yes |
+| `params` | object | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- The mesh must be watertight (Euler checked) with positive volume.
+- Sets mesh_mode=organic.
+
+**Failure traps**
+
+- Non-watertight field.
+- detail_level outside 0..3.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`, `src/rigs/<name>.mesh.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "build_organic_mesh",
+    "spec": {
+      "rig": "scout",
+      "detail_level": 0
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `triangulate_rig`
+
+**When:** To turn multi-view 2D keypoints into 3D positions (optionally stored as motion points).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `keypoints` | map<string, map<string, vec3 `[x, y, z]`>> | yes |  | {name: {front\|right\|top: [u, v, visibility]}} |
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `bounds` | array[vec3 `[x, y, z]`] (2..2) |  |  |  |
+| `priors` | map<string, vec3 `[x, y, z]`> |  |  |  |
+| `apply` | boolean |  | false |  |
+| `bones` | map<string, string `^[a-z][a-z0-9_]{0,31}$`> |  |  |  |
+| `kinds` | map<string, `joint` \| `anchor` \| `seat` \| `grip`> |  |  |  |
+| `refine_radius` | number |  | 2 | >= 0, <= 64 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `positions` | object | yes |
+| `unresolved` | array[string] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Visibility-weighted; unobserved axes use priors, otherwise the point is unresolved (never guessed).
+
+**Failure traps**
+
+- Neither bounds nor rig.
+- apply=true without rig.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "triangulate_rig",
+    "spec": {
+      "rig": "bob",
+      "keypoints": {
+        "tip": {
+          "front": [
+            0.5,
+            0.5,
+            2
+          ],
+          "right": [
+            0.5,
+            0.5,
+            2
+          ]
+        }
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `relax_and_snap_rig`
+
+**When:** When parts interpenetrate, leave small gaps or float above y=0.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `method` | `mtv` \| `xpbd` |  | "mtv" |  |
+| `clip_tol` | number |  | 0.05 | >= 0, <= 8 |
+| `gap_tol` | number |  | 0.5 | >= 0, <= 8 |
+| `ground_max` | number |  | 1 | >= 0, <= 64 |
+| `iterations` | integer |  | 20 | >= 1, <= 200 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `revision` | integer | yes |
+| `converged` | boolean | yes |
+| `overlaps_before` | integer |  |
+| `overlaps_after` | integer |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Bounded iterations (<=200).
+- Parent-child nesting is not treated as interpenetration.
+
+**Failure traps**
+
+- Does not converge: reported, not hidden.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "relax_and_snap_rig",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `audit_spatial`
+
+**When:** Before compiling or after a patch: contact graph, kinematic limits and an optional residual check (read-only).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `gap_threshold` | number |  | 0.01 | >= 0, <= 8 |
+| `overlap_tolerance` | number |  | 0.01 | >= 0, <= 8 |
+| `allow_overlap` | array[string] (0..32) |  |  |  |
+| `roots` | array[string `^[a-z][a-z0-9_]{0,31}$`] (0..16) |  |  |  |
+| `kinematic` | boolean |  | true |  |
+| `poses` | map<string, vec3 `[x, y, z]`> |  |  | {bone: [rx, ry, rz] degrees} |
+| `limits` | object |  |  |  |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
+| `baseline` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `modified` | array[string] (0..64) |  |  |  |
+| `tolerance` | number |  | 1e-06 | >= 0, <= 1 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `contact` | object | yes |
+| `ok` | boolean | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Never writes.
+- ok is the AND of contact, kinematic and residual checks.
+
+**Failure traps**
+
+- Floating parts.
+- Penetration between unrelated parts.
+- Baseline drift outside `modified`.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "audit_spatial",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `slice_audit`
+
+**When:** Before build_kit: layer continuity and clearance envelopes of a deployable kit (read-only).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `modules` | array[object] (1..64) |  |  |  |
+| `blocks` | array[array[integer \| string] (4..4)] (0..256) |  |  |  |
+| `clearances` | array[object] (0..64) |  |  |  |
+| `world_cells` | array[int3] (0..4096) |  |  |  |
+| `rows` | array[array[any] (4..5)] (1..4096) |  |  |  |
+| `required_prefixes` | array[string] (0..8) |  |  |  |
+| `auto` | boolean |  | true |  |
+| `warn_split` | boolean |  | true |  |
+| `render_axis` | `x` \| `y` \| `z` |  |  |  |
+| `layer` | integer |  | 0 | >= -512, <= 512 |
+
+At least one of: `modules`, `rows`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `ok` | boolean | yes |
+| `continuity` | object | yes |
+| `clearances` | array[object] (0..*) | yes |
+| `cells` | integer |  |
+| `owners` | integer |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Never writes.
+- Required-prefix modules (engine_core, deck) must have contiguous layers on every axis.
+
+**Failure traps**
+
+- Duplicate module ids.
+- A cell overwritten by a later module.
+- World-refused cells.
+- Blocked headroom / propeller envelope.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "slice_audit",
+    "spec": {
+      "modules": [
+        {
+          "id": "engine_core",
+          "rel": [
+            0,
+            0,
+            0
+          ],
+          "size": [
+            2,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "deck",
+          "rel": [
+            2,
+            0,
+            0
+          ],
+          "size": [
+            2,
+            2,
+            2
+          ]
+        }
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `build_kit`
+
+**When:** To turn an audited module layout into a rig (flush modules, contact graph, residual-checked).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `modules` | array[object] (1..64) | yes |  |  |
+| `blocks` | array[array[integer \| string] (4..4)] (0..256) |  |  |  |
+| `clearances` | array[object] (0..64) |  |  |  |
+| `allow_overlap` | array[string] (0..32) |  |  |  |
+| `baseline` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `modified` | array[string `^[a-z][a-z0-9_]{0,31}$`] (0..64) |  |  |  |
+| `required_prefixes` | array[string] (0..8) |  |  |  |
+| `scale` | number |  | 16 | >= 0.1, <= 64 |
+| `world_cells` | array[int3] (0..4096) |  |  |  |
+| `overwrite` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `file` | string | yes |
+| `modules` | integer | yes |
+| `cells` | integer |  |
+| `clearances` | integer |  |
+| `warnings` | array[string] (0..*) |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Fails closed unless the slice audit passes, modules are flush (0 px gap), none overlap and all connect to the engine core/helm.
+- With a baseline, nothing outside `modified` changes.
+
+**Failure traps**
+
+- Gap or overlap between modules.
+- Disconnected module.
+- Existing rig without overwrite or baseline.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "build_kit",
+    "spec": {
+      "name": "ship",
+      "modules": [
+        {
+          "id": "engine_core",
+          "rel": [
+            0,
+            0,
+            0
+          ],
+          "size": [
+            2,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "deck",
+          "rel": [
+            2,
+            0,
+            0
+          ],
+          "size": [
+            2,
+            2,
+            2
+          ]
+        }
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_animation`
+
+**When:** After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `animations` | array[object] (1..16) |  |  |  |
+| `identifier` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `only` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `eased` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `file` | string | yes |
+| `animations` | array[string] (0..*) | yes |
+| `warnings` | array[string] (0..*) |  |
+| `revision` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Keys are clamped to each motion point's min/max degrees.
+- No motion points: refused.
+- Keys cannot exceed the animation length.
+
+**Failure traps**
+
+- Rig without motion points.
+- `only` naming a missing animation.
+- Tilted axes produce warnings.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`, `RP/animations/<name>.animation.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_animation",
+    "spec": {
+      "rig": "bob"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_geo`
+
+**When:** When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `out` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `kind` | `entity` \| `block` |  | "entity" |  |
+| `identifier` | string `^geometry[.][a-z0-9_.]{1,64}$` |  |  |  |
+| `max_cubes` | integer |  | 400 | >= 1, <= 2000 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `file` | string | yes |
+| `cubes` | integer | yes |
+| `bounds` | object |  |
+| `warnings` | array[string] (0..*) |  |
+| `texture` | array[integer] (2..2) |  |
+| `fingerprint` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Fails if geometry.validate or the kinematic audit fails.
+- UVs never overlap; texture is a power of two <= 512.
+
+**Failure traps**
+
+- Block kind over 30 px.
+- UV boxes that do not fit 512x512.
+- Bad identifier.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<name>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_geo",
+    "spec": {
+      "rig": "bob",
+      "kind": "entity"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `paint_pbr`
+
+**When:** After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `seed` | integer |  | 1 | >= 0, <= 2147483647 |
+| `materials` | map<string, `iron` \| `brass` \| `copper` \| `wood` \| `stone` \| `cloth` \| `skin` \| `rope` \| `glow`> |  |  |  |
+| `colors` | map<string, int3> |  |  |  |
+| `details` | boolean |  | true |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `model` | string | yes |
+| `textures` | array[string] (3..3) | yes |
+| `distinct_colors` | integer | yes |
+| `materials` | object |  |
+| `faces` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Binary alpha; transparent pixels carry zero RGB and zero MERS.
+- Deterministic for a given seed.
+- Flat solid fills fail closed.
+
+**Failure traps**
+
+- Model not compiled yet.
+- Unknown material.
+- Face rect outside the texture.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/textures/entity/<name>.png`, `RP/textures/entity/<name>_mers.png`, `RP/textures/entity/<name>.texture_set.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "paint_pbr",
+    "spec": {
+      "rig": "bob",
+      "seed": 7,
+      "materials": {
+        "arm_*": "skin"
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `run_branch`
+
+**When:** To run several ops in order as one all-or-nothing change (later steps see earlier pending files).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `steps` | array[object] (1..16) | yes |  |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `steps` | array[object] (0..*) | yes |
+| `steps_run` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- At most 16 steps; run_branch cannot nest.
+- Nothing is written unless every step succeeds.
+
+**Failure traps**
+
+- A failing step rolls the whole branch back.
+- Ordering: rig before motion points, compile_geo before paint_pbr.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `(union of the step writes)`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "run_branch",
+    "spec": {
+      "steps": [
+        {
+          "op": "create_rig",
+          "spec": {
+            "name": "imp",
+            "template": "biped"
+          }
+        },
+        {
+          "op": "inspect_rig",
+          "spec": {
+            "rig": "imp"
+          }
+        }
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+## Local model outputs
+
+Qwen (`studio_steps`) and DeepSeek (`audit_plan`, `loop_plan`) are called with the matching GBNF grammar, so they cannot emit unknown ops, bad names or malformed JSON. Their output is still re-validated by the harness before anything uses it.

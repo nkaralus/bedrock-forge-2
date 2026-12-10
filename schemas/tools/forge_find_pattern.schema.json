@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/forge_find_pattern",
+  "title": "forge_find_pattern",
+  "tool": "forge_find_pattern",
+  "op": null,
+  "when": "Before designing a capability: search RAG 2 for approved patterns, tool contracts, bus rules or paths.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 1
+      },
+      "domain": {
+        "type": "string",
+        "enum": [
+          "distilled_patterns",
+          "mcp_tool_contracts",
+          "telemetry_bus",
+          "pc_paths",
+          "repo_catalog"
+        ],
+        "default": "distilled_patterns"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "default": 5
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "query"
+    ]
+  },
+  "outputs": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "when_to_use": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "do_not_use": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "description": "matching RAG 2 entries"
+  },
+  "invariants": [
+    "review_staging is never offered.",
+    "distilled_patterns results are filtered to status=approved."
+  ],
+  "failure_traps": [
+    "RAG 2 down raises; free text is matched with FTS, so use identifier words."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "forge_find_pattern",
+    "arguments": {
+      "query": "deployable kit",
+      "domain": "distilled_patterns",
+      "limit": 5
+    }
+  },
+  "writes": []
+}

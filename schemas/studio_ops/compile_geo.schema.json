@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_geo",
+  "title": "studio_build:compile_geo",
+  "tool": "studio_build",
+  "op": "compile_geo",
+  "when": "When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "out": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "entity",
+          "block"
+        ],
+        "default": "entity"
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^geometry[.][a-z0-9_.]{1,64}$"
+      },
+      "max_cubes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "default": 400
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "bounds": {
+        "type": "object"
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "texture": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "file",
+      "cubes",
+      "fingerprint",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Fails if geometry.validate or the kinematic audit fails.",
+    "UVs never overlap; texture is a power of two <= 512."
+  ],
+  "failure_traps": [
+    "Block kind over 30 px.",
+    "UV boxes that do not fit 512x512.",
+    "Bad identifier."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_geo",
+      "spec": {
+        "rig": "bob",
+        "kind": "entity"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/models/<name>.geo.json"
+  ]
+}

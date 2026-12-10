@@ -1,0 +1,444 @@
+"""Single source of truth for every MCP tool and every studio_build op: inputs, outputs, invariants, failure traps,
+VRAM budget and a copy-paste example. The harness validates calls against it, schemas/ and docs/ are generated from it,
+local-model grammars are derived from it and RAG 2 `mcp_tool_contracts` is indexed from it."""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
+LOCAL_MODELS = {"qwen": 5200, "deepseek": 9500, "gemma": 3800}   # approximate peak MiB with context, on a 12 GB card
+
+# ---------------------------------------------------------------- reusable schema pieces
+
+NAME = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "snake_case ASCII, 1-32 chars"}
+PROJECT = {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$", "description": "snake_case ASCII, 2-32 chars"}
+REL_PATH = {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+            "description": "ASCII project-relative path; no drive letters, no '..'", "x-path": True}
+MODEL_FILE = {**REL_PATH, "x-path": True, "description": "ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json"}
+
+
+def num(lo: Optional[float] = None, hi: Optional[float] = None, default: Any = None, desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "number"}
+    if lo is not None:
+        s["minimum"] = lo
+    if hi is not None:
+        s["maximum"] = hi
+    if default is not None:
+        s["default"] = default
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def integer(lo: Optional[int] = None, hi: Optional[int] = None, default: Any = None, desc: str = "") -> Dict[str, Any]:
+    s = num(lo, hi, default, desc)
+    s["type"] = "integer"
+    return s
+
+
+def boolean(default: Optional[bool] = None, desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "boolean"}
+    if default is not None:
+        s["default"] = default
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def string(maxlen: int = 300, default: Optional[str] = None, desc: str = "", minlen: int = 0) -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "string", "maxLength": maxlen}
+    if minlen:
+        s["minLength"] = minlen
+    if default is not None:
+        s["default"] = default
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def enum(*vals: str, default: Optional[str] = None, desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "string", "enum": list(vals)}
+    if default is not None:
+        s["default"] = default
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def arr(items: Dict[str, Any], lo: int = 0, hi: Optional[int] = None, desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "array", "items": items}
+    if lo:
+        s["minItems"] = lo
+    if hi is not None:
+        s["maxItems"] = hi
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def obj(props: Dict[str, Any], required: Optional[List[str]] = None, extra: bool = False, desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": extra}
+    if required:
+        s["required"] = list(required)
+    if desc:
+        s["description"] = desc
+    return s
+
+
+def mapping(value: Dict[str, Any], desc: str = "") -> Dict[str, Any]:
+    s: Dict[str, Any] = {"type": "object", "additionalProperties": value}
+    if desc:
+        s["description"] = desc
+    return s
+
+
+VEC3 = {"type": "array", "items": {"type": "number", "minimum": -4096, "maximum": 4096}, "minItems": 3, "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"}
+SIZE3 = {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 512}, "minItems": 3, "maxItems": 3,
+         "description": "[x, y, z] positive size in px"}
+INT3 = {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 16}, "minItems": 3, "maxItems": 3}
+KP3 = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 2}, "minItems": 3, "maxItems": 3,
+       "description": "[x, y, visibility]: x,y normalised 0..1 (y down); visibility 0 hidden / 1 occluded / 2 seen"}
+CELL3 = {"type": "array", "items": {"type": "integer", "minimum": -512, "maximum": 512}, "minItems": 3, "maxItems": 3}
+RAW_VALUE: Dict[str, Any] = {}   # any JSON value
+
+PART = obj({
+    "id": NAME, "parent": {"anyOf": [NAME, {"type": "null"}]}, "min": VEC3, "size": SIZE3, "pivot": VEC3,
+    "rotation": VEC3, "subdivide": INT3, "inflate": num(-4, 4, 0), "taper": {
+        "type": "array", "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}, "minItems": 2, "maxItems": 2,
+        "description": "[top_x, top_z] fraction of the base kept at the top (stepped frustum)"},
+    "mirror_of": NAME,
+    "array": obj({"axis": enum("x", "y", "z"), "count": integer(1, 64), "gap": num(0, 64, 0)}, ["axis", "count"],
+                 desc="repeat the part count times along axis, chained parent-to-previous")},
+    ["id", "min", "size"], desc="Parametric part. Raw cube lists are refused.")
+
+MODULE = obj({"id": NAME, "rel": CELL3, "size": {**CELL3, "items": {"type": "integer", "minimum": 1, "maximum": 64}},
+              "parent": NAME}, ["id", "rel", "size"], desc="Kit module in block-grid cells")
+BLOCK = {"type": "array", "items": {"anyOf": [{"type": "integer", "minimum": -512, "maximum": 512}, {"type": "string", "maxLength": 64}]},
+         "minItems": 4, "maxItems": 4, "description": "[x, y, z, 'block_id']"}
+CLEARANCE = obj({"kind": enum("headroom", "chain_drop", "propeller_swing"), "anchor": CELL3, "height": integer(1, 16),
+                 "depth": integer(1, 32), "radius": integer(1, 16), "id": string(64), "allow": arr(string(64), 0, 16),
+                 "region": arr(CELL3, 2, 2)}, ["kind"])
+STEP_OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+            "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation",
+            "compile_geo", "paint_pbr")
+
+PATCH_OP = {"oneOf": [
+    obj({"op": enum("add", "replace", "test"), "path": {"type": "string", "pattern": "^/[A-Za-z0-9_/-]{0,200}$"},
+         "value": RAW_VALUE}, ["op", "path", "value"]),
+    obj({"op": enum("remove"), "path": {"type": "string", "pattern": "^/[A-Za-z0-9_/-]{0,200}$"}}, ["op", "path"]),
+    obj({"op": enum("translate"), "ids": arr(NAME, 1, 64), "delta": VEC3}, ["op", "ids", "delta"]),
+    obj({"op": enum("mirror"), "ids": arr(NAME, 1, 64), "axis": enum("x", "y", "z", default="x"), "about": num(-4096, 4096, 0),
+         "suffix": string(16)}, ["op", "ids"]),
+    obj({"op": enum("update_part"), "id": NAME, "set": mapping(RAW_VALUE)}, ["op", "id", "set"]),
+    obj({"op": enum("add_part"), "part": PART}, ["op", "part"]),
+    obj({"op": enum("remove_part"), "id": NAME, "cascade": boolean(False)}, ["op", "id"]),
+    obj({"op": enum("rename_part"), "id": NAME, "to": NAME}, ["op", "id", "to"]),
+]}
+
+# ---------------------------------------------------------------- contract object
+
+
+@dataclass(frozen=True)
+class Contract:
+    kind: str                       # "tool" | "op"
+    name: str                       # tool name or studio op name
+    tool: str
+    when: str
+    inputs: Dict[str, Any]          # JSON Schema of the tool arguments (tool) or of `spec` (op)
+    outputs: Dict[str, Any]
+    invariants: List[str]
+    failure_traps: List[str]
+    vram_budget: Dict[str, Any]
+    example_call: Dict[str, Any]
+    op: Optional[str] = None
+    writes: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"tool": self.tool, "op": self.op, "when": self.when, "inputs": self.inputs, "outputs": self.outputs,
+                "invariants": self.invariants, "failure_traps": self.failure_traps, "vram_budget": self.vram_budget,
+                "example_call": self.example_call, "writes": self.writes}
+
+    def step_schema(self) -> Dict[str, Any]:
+        """For ops: the {op, spec} step a local model emits."""
+        return obj({"op": {"type": "string", "const": self.op}, "spec": self.inputs}, ["op", "spec"])
+
+
+def _vram(*workers: str) -> Dict[str, Any]:
+    return {"peak_mb": max([LOCAL_MODELS[w] for w in workers] or [0]), "workers": list(workers),
+            "note": "approximate peak with context; one heavy model at a time, released in finally:"}
+
+
+def _out(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required}
+
+
+WROTE = arr(string(260))
+EX = "demo_mob"
+
+
+def _tool(name: str, when: str, inputs: Dict[str, Any], outputs: Dict[str, Any], invariants: List[str], traps: List[str],
+          example: Dict[str, Any], vram: Optional[Dict[str, Any]] = None) -> Contract:
+    return Contract("tool", name, name, when, inputs, outputs, invariants, traps, vram or _vram(),
+                    {"tool": name, "arguments": example})
+
+
+def _op(name: str, when: str, spec: Dict[str, Any], outputs: Dict[str, Any], invariants: List[str], traps: List[str],
+        example_spec: Dict[str, Any], writes: List[str], vram: Optional[Dict[str, Any]] = None) -> Contract:
+    outputs = copy.deepcopy(outputs)
+    outputs["properties"]["wrote"] = WROTE
+    outputs["required"] = outputs["required"] + ["wrote"]
+    return Contract("op", name, "studio_build", when, spec, outputs, invariants, traps, vram or _vram(),
+                    {"tool": "studio_build", "arguments": {"op": name, "spec": example_spec, "project": EX}},
+                    op=name, writes=writes)
+
+
+# ---------------------------------------------------------------- the ten tools
+
+TOOLS: Dict[str, Contract] = {c.name: c for c in [
+    _tool("project_init", "Once, at the start of a new add-on: create BP/RP manifests and src/models.",
+          obj({"name": PROJECT, "display_name": string(64, "")}, ["name"]),
+          _out({"project": string(), "created": arr(string()), "root": string()}, ["project", "created", "root"]),
+          ["Refuses an existing project.", "Manifests use stable APIs only and deterministic UUIDs."],
+          ["Name not snake_case 2-32 chars (GI_2).", "Project already exists."],
+          {"name": EX, "display_name": "Demo Mob"}),
+    _tool("model_validate", "After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks.",
+          obj({"project": PROJECT, "model_file": MODEL_FILE, "kind": enum("block", "entity", default="block")},
+              ["project", "model_file"]),
+          _out({"ok": boolean(), "errors": arr(string()), "warnings": arr(string()), "cubes": integer(0),
+                "bounds": {"type": "object"}, "fingerprint": string()}, ["ok", "errors", "warnings", "cubes", "fingerprint"]),
+          ["Read-only; never fixes the model.", "kind=block enforces the 30 px bound and 6+ cube detail; entity allows 512 px.",
+           "The fingerprint covers the model and every project texture."],
+          ["Validating the wrong kind (a mob as 'block' fails the 30 px bound).", "Textures missing or non-binary alpha are reported as errors."],
+          {"project": EX, "model_file": "src/models/bob.geo.json", "kind": "entity"}),
+    _tool("render_rig_views", "After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate.",
+          obj({"project": PROJECT, "model_file": MODEL_FILE, "kind": enum("block", "entity", default="block")},
+              ["project", "model_file"]),
+          _out({"sheet": string(), "views": arr(string()), "bbox": {"type": "object"}, "cubes": integer(0),
+                "fingerprint": string()}, ["sheet", "views", "bbox", "cubes", "fingerprint"]),
+          ["Paint textures BEFORE rendering: the sheet maps the albedo through the box-UV and the texture fingerprint feeds the gate.",
+           "Editing the model afterwards invalidates the gate."],
+          ["Invalid model: the gate is not recorded.", "Rendering before paint_pbr yields flat colours that the strict gate rejects."],
+          {"project": EX, "model_file": "src/models/bob.geo.json", "kind": "entity"}),
+    _tool("visual_gate_check", "After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer.",
+          obj({"project": PROJECT, "model_file": MODEL_FILE, "question": string(300, ""),
+               "kind": enum("block", "entity", default="block")}, ["project", "model_file"]),
+          _out({"passed": boolean(), "reason": string(), "fingerprint": string()}, ["passed", "reason", "fingerprint"]),
+          ["Requires render_rig_views for this exact fingerprint.", "kind=entity needs >=3 bones and pivots, a non-flat albedo, a varied *_mers.png and no floating parts before Gemma is asked.",
+           "Fails closed when the vision server is down or answers unparseably."],
+          ["Flat, untextured, unarticulated or floating models FAIL without asking the model.", "Vision worker cannot start: no pass is recorded."],
+          {"project": EX, "model_file": "src/models/bob.geo.json", "question": "", "kind": "entity"}, _vram("gemma")),
+    _tool("export_model", "After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json.",
+          obj({"project": PROJECT, "model_file": MODEL_FILE, "export_name": NAME}, ["project", "model_file", "export_name"]),
+          _out({"exported": string(), "fingerprint": string()}, ["exported", "fingerprint"]),
+          ["Requires render_rig_views for this exact fingerprint.", "Files declaring minecraft:player are fenced."],
+          ["Exporting before rendering is refused.", "Identifier 'minecraft:player' is refused."],
+          {"project": EX, "model_file": "src/models/bob.geo.json", "export_name": "bob"}),
+    _tool("package_pack", "Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass.",
+          obj({"project": PROJECT, "version": {"type": "string", "pattern": "^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$"}},
+              ["project", "version"]),
+          _out({"package": string(), "models": arr(string())}, ["package", "models"]),
+          ["Requires visual_gate_check at level visual for every exported model fingerprint (with the texture fingerprint).",
+           "Bumps the manifest patch version when a package already exists.", "Textures must pass the PBR/binary-alpha validation."],
+          ["Nothing exported yet.", "A model changed after its visual pass.", "A fenced identifier anywhere in the pack."],
+          {"project": EX, "version": "0.1.0"}),
+    _tool("forge_status", "First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags.",
+          obj({}), _out({"profile": {"type": "object"}, "subnet": string(), "projects": arr(string()), "eyes_up": boolean(),
+                         "rag2_up": boolean(), "models": {"type": "object"}, "recent_usage_summary": {"type": "object"},
+                         "loops": arr({"type": "object"})}, ["profile", "subnet", "projects", "eyes_up", "rag2_up", "loops"]),
+          ["Read-only.", "loops lists repeated rejections and repeated calls from ai_usage.jsonl."], ["Services down are reported, not raised."],
+          {}),
+    _tool("forge_find_pattern", "Before designing a capability: search RAG 2 for approved patterns, tool contracts, bus rules or paths.",
+          obj({"query": string(200, minlen=1), "domain": enum("distilled_patterns", "mcp_tool_contracts", "telemetry_bus",
+                                                               "pc_paths", "repo_catalog", default="distilled_patterns"),
+               "limit": integer(1, 20, 5)}, ["query"]),
+          arr(obj({"id": string(), "title": string(), "when_to_use": {"type": ["string", "null"]}, "do_not_use": {"type": ["string", "null"]},
+                "payload": RAW_VALUE}, ["id", "title"]), desc="matching RAG 2 entries"),
+          ["review_staging is never offered.", "distilled_patterns results are filtered to status=approved."],
+          ["RAG 2 down raises; free text is matched with FTS, so use identifier words."],
+          {"query": "deployable kit", "domain": "distilled_patterns", "limit": 5}),
+    _tool("forge_guide", "At the start of non-trivial work (mode guide, Qwen) or after a failure/loop (audit, loop_break: DeepSeek).",
+          obj({"task": string(2000, minlen=1), "repo_path": string(260, ""), "error_context": string(4000, ""),
+               "model_role": string(64, "router"), "stage_lessons": boolean(False),
+               "mode": enum("guide", "audit", "loop_break", default="guide")}, ["task"]),
+          _out({"mode": string(), "loop_flags": arr({"type": "object"}), "vram_mb": {"type": "object"}}, ["mode", "loop_flags", "vram_mb"]),
+          ["Read-only guidance; drafted specs are validated by code and never executed.", "Workers are stopped in finally: and VRAM is reported before/after.",
+           "Local replies are constrained by the schemas/grammars GBNF for their output."],
+          ["audit mode without error_context is refused.", "loop_break with no loop flag is refused.", "Draft invalid after one retry: drafted_specs.valid is false."],
+          {"task": "build a biped goblin mob with a walk animation", "repo_path": EX, "mode": "guide"}, _vram("qwen", "deepseek")),
+    _tool("studio_build", "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
+          obj({"op": enum(*[o for o in ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig",
+                                         "build_organic_mesh", "triangulate_rig", "relax_and_snap_rig", "audit_spatial",
+                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "run_branch")]),
+               "spec": {"type": "object", "description": "Op arguments; validated against that op's contract"},
+               "project": PROJECT}, ["op", "spec", "project"]),
+          _out({"wrote": WROTE}, ["wrote"]),
+          ["Every write is fenced to the project and committed atomically with rollback.", "Raw cube lists are refused everywhere.",
+           "Handlers are pure; only the commit step writes."],
+          ["Unknown op or spec outside the op's schema is rejected before any handler runs.", "A failing audit or residual check writes nothing."],
+          {"op": "inspect_rig", "spec": {"rig": "bob"}, "project": EX}),
+]}
+
+# ---------------------------------------------------------------- the studio ops (spec contracts)
+
+_MATS = ("iron", "brass", "copper", "wood", "stone", "cloth", "skin", "rope", "glow")
+_TEMPLATE_PARAMS = obj({"scale": num(0.1, 8, 1), "head_scale": num(0.4, 2.5, 1), "torso_scale": num(0.4, 2.5, 1),
+                        "leg_scale": num(0.4, 2.5, 1), "arm_scale": num(0.4, 2.5, 1), "length": num(1, 512, 32),
+                        "beam": num(1, 512, 12), "height": num(1, 512, 8)}, desc="Template parameters; unknown keys refused")
+_KEYPOINT_VIEWS = mapping(mapping(KP3), "{view: {joint: [x, y, visibility]}} views front|side|top")
+_NAME_MAP = mapping(NAME)
+
+OPS: Dict[str, Contract] = {c.name: c for c in [
+    _op("create_rig", "Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts.",
+        {**obj({"name": NAME, "template": enum("biped", "quadruped", "hull"), "params": _TEMPLATE_PARAMS,
+                "parts": arr(PART, 1, 64), "overwrite": boolean(False)}, ["name"]),
+         "anyOf": [{"required": ["template"]}, {"required": ["parts"]}]},
+        _out({"rig": string(), "file": string(), "parts": integer(1), "bounds": {"type": "array"}, "contact_ok": boolean(),
+              "floating": arr(string())}, ["rig", "file", "parts", "bounds", "contact_ok", "floating"]),
+        ["Part ids unique, parents valid, no cycles, at least one part.", "Raw `cubes` keys are refused.", "Writes src/rigs/<name>.rig.json only."],
+        ["Neither template nor parts.", "Existing rig without overwrite=true.", "Template params outside their bounds."],
+        {"name": "bob", "template": "biped"}, ["src/rigs/<name>.rig.json"]),
+    _op("rig_from_reference", "A reference image exists and the biped proportions should follow it (head, torso, leg, arm scales).",
+        {**obj({"name": NAME, "template": enum("biped", default="biped"), "views": mapping(REL_PATH, "{front: project png}"),
+                "keypoints": _KEYPOINT_VIEWS, "height_px": num(4, 128, 32), "context": string(300, ""), "overwrite": boolean(False)},
+               ["name"]), "anyOf": [{"required": ["views"]}, {"required": ["keypoints"]}]},
+        _out({"rig": string(), "file": string(), "parts": integer(1), "params": {"type": "object"}, "source": enum("supplied", "vision"),
+              "contact_ok": boolean()}, ["rig", "file", "params", "source"]),
+        ["Needs head_top, chin, shoulder, hip, wrist, foot seen (v=2) in the front view, in anatomical order.",
+         "Vision readings are cross-checked against the image silhouette; mismatches are refused.", "Scales clamp to 0.4..2.5."],
+        ["Occluded or missing joint.", "Hallucinated keypoints that disagree with the silhouette.", "Vision worker unavailable (fails closed)."],
+        {"name": "scout", "keypoints": {"front": {"head_top": [0.5, 0.05, 2], "chin": [0.5, 0.2, 2], "shoulder": [0.5, 0.25, 2],
+                                                   "hip": [0.5, 0.55, 2], "wrist": [0.4, 0.55, 2], "foot": [0.5, 0.95, 2]}}},
+        ["src/rigs/<name>.rig.json"], _vram("gemma")),
+    _op("place_motion_points", "After the rig exists and before animating: add joints/anchors bound to bones.",
+        obj({"rig": NAME, "points": arr(obj({"name": NAME, "bone": NAME, "position": VEC3, "axis": VEC3, "min_deg": num(-360, 360, -90),
+                                             "max_deg": num(-360, 360, 90), "kind": enum("joint", "anchor", "seat", "grip", default="joint")},
+                                            ["name", "bone", "position"]), 0, 64),
+             "auto": boolean(True), "refine_radius": num(0, 64, 2)}, ["rig"]),
+        _out({"rig": string(), "points": integer(0), "processed": integer(0), "refined": integer(0), "clamped": integer(0),
+              "revision": integer(0)}, ["rig", "points", "revision"]),
+        ["Every point is refined onto its bone box and clamped inside the rig bounds.", "Bumps the rig revision."],
+        ["Unknown rig or bone.", "Duplicate point names."], {"rig": "bob"}, ["src/rigs/<name>.rig.json"]),
+    _op("patch_rig", "To change an existing rig atomically (JSON patch or translate/mirror/update/add/remove/rename part).",
+        obj({"rig": NAME, "ops": arr(PATCH_OP, 1, 64), "expected_revision": integer(0), "tolerance": num(0, 1, 1e-6)}, ["rig", "ops"]),
+        _out({"rig": string(), "revision": integer(0), "touched": arr(string()), "residual": integer(0)}, ["rig", "revision", "touched", "residual"]),
+        ["All-or-nothing: any failing op writes nothing.", "Residual invariance: nothing outside the edited parts changes.", "expected_revision rejects stale edits."],
+        ["Stale revision.", "remove_part with children and no cascade.", "rename to an existing id.", "add_part with raw cubes."],
+        {"rig": "bob", "ops": [{"op": "update_part", "id": "head", "set": {"inflate": 0.25}}]}, ["src/rigs/<name>.rig.json"]),
+    _op("inspect_rig", "To read a compact outline of a rig before editing it (read-only).",
+        obj({"rig": NAME}, ["rig"]),
+        _out({"rig": string(), "revision": integer(0), "mesh_mode": string(), "bounds": {"type": "array"}, "parts": arr({"type": "object"}),
+              "motion_points": arr({"type": "object"}), "animations": arr({"type": "object"})},
+             ["rig", "revision", "mesh_mode", "bounds", "parts", "motion_points", "animations"]),
+        ["Never writes."], ["Unknown rig."], {"rig": "bob"}, []),
+    _op("build_organic_mesh", "For smooth organic shapes (creatures, rocks): a watertight surface-net mesh and merged cubes.",
+        obj({"rig": NAME, "cell": num(0, 16, 0), "sigma": num(0, 16, 0), "level": num(0.05, 0.95, 0.5), "detail_level": integer(0, 3, 1)}, ["rig"]),
+        _out({"rig": string(), "mesh": string(), "stats": {"type": "object"}, "params": {"type": "object"}}, ["rig", "mesh", "stats", "params"]),
+        ["The mesh must be watertight (Euler checked) with positive volume.", "Sets mesh_mode=organic."], ["Non-watertight field.", "detail_level outside 0..3."],
+        {"rig": "scout", "detail_level": 0}, ["src/rigs/<name>.rig.json", "src/rigs/<name>.mesh.json"]),
+    _op("triangulate_rig", "To turn multi-view 2D keypoints into 3D positions (optionally stored as motion points).",
+        obj({"keypoints": mapping(mapping(KP3), "{name: {front|right|top: [u, v, visibility]}}"), "rig": NAME,
+             "bounds": arr(VEC3, 2, 2), "priors": mapping(VEC3), "apply": boolean(False), "bones": _NAME_MAP,
+             "kinds": mapping(enum("joint", "anchor", "seat", "grip")), "refine_radius": num(0, 64, 2)}, ["keypoints"]),
+        _out({"positions": {"type": "object"}, "unresolved": arr(string())}, ["positions", "unresolved"]),
+        ["Visibility-weighted; unobserved axes use priors, otherwise the point is unresolved (never guessed)."],
+        ["Neither bounds nor rig.", "apply=true without rig."], {"rig": "bob", "keypoints": {"tip": {"front": [0.5, 0.5, 2], "right": [0.5, 0.5, 2]}}}, []),
+    _op("relax_and_snap_rig", "When parts interpenetrate, leave small gaps or float above y=0.",
+        obj({"rig": NAME, "method": enum("mtv", "xpbd", default="mtv"), "clip_tol": num(0, 8, 0.05), "gap_tol": num(0, 8, 0.5),
+             "ground_max": num(0, 64, 1), "iterations": integer(1, 200, 20)}, ["rig"]),
+        _out({"rig": string(), "revision": integer(0), "converged": boolean(), "overlaps_before": integer(0), "overlaps_after": integer(0)},
+             ["rig", "revision", "converged"]),
+        ["Bounded iterations (<=200).", "Parent-child nesting is not treated as interpenetration."], ["Does not converge: reported, not hidden."],
+        {"rig": "bob"}, ["src/rigs/<name>.rig.json"]),
+    _op("audit_spatial", "Before compiling or after a patch: contact graph, kinematic limits and an optional residual check (read-only).",
+        obj({"rig": NAME, "gap_threshold": num(0, 8, 0.01), "overlap_tolerance": num(0, 8, 0.01), "allow_overlap": arr({"type": "string", "maxLength": 80}, 0, 32),
+             "roots": arr(NAME, 0, 16), "kinematic": boolean(True), "poses": mapping(VEC3, "{bone: [rx, ry, rz] degrees}"), "limits": {"type": "object"},
+             "joint_tolerance": num(0, 8, 0.5), "baseline": NAME, "modified": arr({"type": "string", "maxLength": 64}, 0, 64),
+             "tolerance": num(0, 1, 1e-6)}, ["rig"]),
+        _out({"rig": string(), "contact": {"type": "object"}, "ok": boolean()}, ["rig", "contact", "ok"]),
+        ["Never writes.", "ok is the AND of contact, kinematic and residual checks."], ["Floating parts.", "Penetration between unrelated parts.", "Baseline drift outside `modified`."],
+        {"rig": "bob"}, []),
+    _op("slice_audit", "Before build_kit: layer continuity and clearance envelopes of a deployable kit (read-only).",
+        {**obj({"modules": arr(MODULE, 1, 64), "blocks": arr(BLOCK, 0, 256), "clearances": arr(CLEARANCE, 0, 64),
+                "world_cells": arr(CELL3, 0, 4096), "rows": arr({"type": "array", "items": {}, "minItems": 4, "maxItems": 5}, 1, 4096),
+                "required_prefixes": arr(string(32), 0, 8), "auto": boolean(True), "warn_split": boolean(True),
+                "render_axis": enum("x", "y", "z"), "layer": integer(-512, 512, 0)}),
+         "anyOf": [{"required": ["modules"]}, {"required": ["rows"]}]},
+        _out({"ok": boolean(), "continuity": {"type": "object"}, "clearances": arr({"type": "object"}), "cells": integer(0), "owners": integer(0)},
+             ["ok", "continuity", "clearances"]),
+        ["Never writes.", "Required-prefix modules (engine_core, deck) must have contiguous layers on every axis."],
+        ["Duplicate module ids.", "A cell overwritten by a later module.", "World-refused cells.", "Blocked headroom / propeller envelope."],
+        {"modules": [{"id": "engine_core", "rel": [0, 0, 0], "size": [2, 2, 2]}, {"id": "deck", "rel": [2, 0, 0], "size": [2, 2, 2]}]}, []),
+    _op("build_kit", "To turn an audited module layout into a rig (flush modules, contact graph, residual-checked).",
+        obj({"name": NAME, "modules": arr(MODULE, 1, 64), "blocks": arr(BLOCK, 0, 256), "clearances": arr(CLEARANCE, 0, 64),
+             "allow_overlap": arr({"type": "string", "maxLength": 80}, 0, 32), "baseline": NAME, "modified": arr(NAME, 0, 64),
+             "required_prefixes": arr(string(32), 0, 8), "scale": num(0.1, 64, 16), "world_cells": arr(CELL3, 0, 4096), "overwrite": boolean(False)},
+            ["name", "modules"]),
+        _out({"rig": string(), "file": string(), "modules": integer(1), "cells": integer(0), "clearances": integer(0), "warnings": arr(string())},
+             ["rig", "file", "modules"]),
+        ["Fails closed unless the slice audit passes, modules are flush (0 px gap), none overlap and all connect to the engine core/helm.",
+         "With a baseline, nothing outside `modified` changes."], ["Gap or overlap between modules.", "Disconnected module.", "Existing rig without overwrite or baseline."],
+        {"name": "ship", "modules": [{"id": "engine_core", "rel": [0, 0, 0], "size": [2, 2, 2]}, {"id": "deck", "rel": [2, 0, 0], "size": [2, 2, 2]}]},
+        ["src/rigs/<name>.rig.json"]),
+    _op("compile_animation", "After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json.",
+        obj({"rig": NAME, "animations": arr(obj({"name": NAME, "loop": boolean(True), "length": num(0.01, 60, 1),
+                                                  "tracks": arr(obj({"point": NAME, "keys": arr(obj({"t": num(0, 60), "deg": num(-360, 360)}, ["t", "deg"]), 1, 256)},
+                                                                    ["point", "keys"]), 1, 64)}, ["name", "tracks"]), 1, 16),
+             "identifier": NAME, "only": NAME, "eased": boolean(False)}, ["rig"]),
+        _out({"rig": string(), "file": string(), "animations": arr(string()), "warnings": arr(string()), "revision": integer(0)},
+             ["rig", "file", "animations", "revision"]),
+        ["Keys are clamped to each motion point's min/max degrees.", "No motion points: refused.", "Keys cannot exceed the animation length."],
+        ["Rig without motion points.", "`only` naming a missing animation.", "Tilted axes produce warnings."], {"rig": "bob"},
+        ["src/rigs/<name>.rig.json", "RP/animations/<name>.animation.json"]),
+    _op("compile_geo", "When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry.",
+        obj({"rig": NAME, "out": NAME, "kind": enum("entity", "block", default="entity"), "identifier": {"type": "string", "pattern": "^geometry[.][a-z0-9_.]{1,64}$"},
+             "max_cubes": integer(1, 2000, 400)}, ["rig"]),
+        _out({"rig": string(), "file": string(), "cubes": integer(1), "bounds": {"type": "object"}, "warnings": arr(string()),
+              "texture": arr(integer(1), 2, 2), "fingerprint": string()}, ["rig", "file", "cubes", "fingerprint"]),
+        ["Fails if geometry.validate or the kinematic audit fails.", "UVs never overlap; texture is a power of two <= 512."],
+        ["Block kind over 30 px.", "UV boxes that do not fit 512x512.", "Bad identifier."], {"rig": "bob", "kind": "entity"}, ["src/models/<name>.geo.json"]),
+    _op("paint_pbr", "After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face.",
+        obj({"rig": NAME, "model": NAME, "name": NAME, "seed": integer(0, 2 ** 31 - 1, 1), "materials": mapping(enum(*_MATS)),
+             "colors": mapping({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3}),
+             "details": boolean(True)}, ["rig"]),
+        _out({"rig": string(), "model": string(), "textures": arr(string(), 3, 3), "distinct_colors": integer(0), "materials": {"type": "object"},
+              "faces": integer(0)}, ["rig", "model", "textures", "distinct_colors", "faces"]),
+        ["Binary alpha; transparent pixels carry zero RGB and zero MERS.", "Deterministic for a given seed.", "Flat solid fills fail closed."],
+        ["Model not compiled yet.", "Unknown material.", "Face rect outside the texture."], {"rig": "bob", "seed": 7, "materials": {"arm_*": "skin"}},
+        ["RP/textures/entity/<name>.png", "RP/textures/entity/<name>_mers.png", "RP/textures/entity/<name>.texture_set.json"]),
+    _op("run_branch", "To run several ops in order as one all-or-nothing change (later steps see earlier pending files).",
+        obj({"steps": arr(obj({"op": enum(*STEP_OPS), "spec": {"type": "object"}}, ["op", "spec"]), 1, 16)}, ["steps"]),
+        _out({"steps": arr({"type": "object"}), "steps_run": integer(1)}, ["steps", "steps_run"]),
+        ["At most 16 steps; run_branch cannot nest.", "Nothing is written unless every step succeeds."],
+        ["A failing step rolls the whole branch back.", "Ordering: rig before motion points, compile_geo before paint_pbr."],
+        {"steps": [{"op": "create_rig", "spec": {"name": "imp", "template": "biped"}}, {"op": "inspect_rig", "spec": {"rig": "imp"}}]},
+        ["(union of the step writes)"]),
+]}
+
+# ---------------------------------------------------------------- local-model output schemas
+
+STEPS_SCHEMA = arr({"oneOf": [OPS[o].step_schema() for o in STEP_OPS]}, 1, 16,
+                   "Steps a local model may draft; every step is validated again by the harness.")
+AUDIT_PLAN = obj({"cause": string(600, minlen=1), "fixes": arr({"oneOf": [OPS[o].step_schema() for o in
+                  ("patch_rig", "relax_and_snap_rig", "place_motion_points", "compile_geo", "audit_spatial")]}, 0, 8)}, ["cause", "fixes"])
+LOOP_PLAN = obj({"root_cause": string(600, minlen=1), "actions": arr(string(300, minlen=1), 1, 5)}, ["root_cause", "actions"])
+LOCAL_MODEL_SCHEMAS: Dict[str, Dict[str, Any]] = {"studio_steps": STEPS_SCHEMA, "audit_plan": AUDIT_PLAN, "loop_plan": LOOP_PLAN}
+
+
+def all_contracts() -> List[Contract]:
+    return list(TOOLS.values()) + list(OPS.values())
+
+
+def input_schema(tool: str, op: Optional[str] = None) -> Dict[str, Any]:
+    if tool == "studio_build" and op is not None:
+        return OPS[op].inputs
+    return TOOLS[tool].inputs
+
+
+def contract_document(c: Contract) -> Dict[str, Any]:
+    doc = {"$schema": SCHEMA_URI, "$id": f"bedrock-forge-2/{'tools' if c.kind == 'tool' else 'studio_ops'}/{c.name}",
+           "title": c.name if c.kind == "tool" else f"studio_build:{c.name}"}
+    doc.update(c.to_dict())
+    return doc

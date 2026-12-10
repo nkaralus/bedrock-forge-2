@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/slice_audit",
+  "title": "studio_build:slice_audit",
+  "tool": "studio_build",
+  "op": "slice_audit",
+  "when": "Before build_kit: layer continuity and clearance envelopes of a deployable kit (read-only).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "modules": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            },
+            "rel": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "parent": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "snake_case ASCII, 1-32 chars"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "rel",
+            "size"
+          ],
+          "description": "Kit module in block-grid cells"
+        },
+        "minItems": 1,
+        "maxItems": 64
+      },
+      "blocks": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              {
+                "type": "string",
+                "maxLength": 64
+              }
+            ]
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x, y, z, 'block_id']"
+        },
+        "maxItems": 256
+      },
+      "clearances": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "headroom",
+                "chain_drop",
+                "propeller_swing"
+              ]
+            },
+            "anchor": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "radius": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 16
+            },
+            "region": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        "maxItems": 64
+      },
+      "world_cells": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -512,
+            "maximum": 512
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "maxItems": 4096
+      },
+      "rows": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {},
+          "minItems": 4,
+          "maxItems": 5
+        },
+        "minItems": 1,
+        "maxItems": 4096
+      },
+      "required_prefixes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "maxItems": 8
+      },
+      "auto": {
+        "type": "boolean",
+        "default": true
+      },
+      "warn_split": {
+        "type": "boolean",
+        "default": true
+      },
+      "render_axis": {
+        "type": "string",
+        "enum": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "layer": {
+        "type": "integer",
+        "minimum": -512,
+        "maximum": 512,
+        "default": 0
+      }
+    },
+    "additionalProperties": false,
+    "anyOf": [
+      {
+        "required": [
+          "modules"
+        ]
+      },
+      {
+        "required": [
+          "rows"
+        ]
+      }
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "continuity": {
+        "type": "object"
+      },
+      "clearances": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "cells": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "owners": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "ok",
+      "continuity",
+      "clearances",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Never writes.",
+    "Required-prefix modules (engine_core, deck) must have contiguous layers on every axis."
+  ],
+  "failure_traps": [
+    "Duplicate module ids.",
+    "A cell overwritten by a later module.",
+    "World-refused cells.",
+    "Blocked headroom / propeller envelope."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "slice_audit",
+      "spec": {
+        "modules": [
+          {
+            "id": "engine_core",
+            "rel": [
+              0,
+              0,
+              0
+            ],
+            "size": [
+              2,
+              2,
+              2
+            ]
+          },
+          {
+            "id": "deck",
+            "rel": [
+              2,
+              0,
+              0
+            ],
+            "size": [
+              2,
+              2,
+              2
+            ]
+          }
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}

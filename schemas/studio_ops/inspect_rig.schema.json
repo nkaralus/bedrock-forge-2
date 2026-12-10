@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/inspect_rig",
+  "title": "studio_build:inspect_rig",
+  "tool": "studio_build",
+  "op": "inspect_rig",
+  "when": "To read a compact outline of a rig before editing it (read-only).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "mesh_mode": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "bounds": {
+        "type": "array"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "motion_points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "animations": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "revision",
+      "mesh_mode",
+      "bounds",
+      "parts",
+      "motion_points",
+      "animations",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Never writes."
+  ],
+  "failure_traps": [
+    "Unknown rig."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "inspect_rig",
+      "spec": {
+        "rig": "bob"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}

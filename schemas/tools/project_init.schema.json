@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/tools/project_init",
+  "title": "project_init",
+  "tool": "project_init",
+  "op": null,
+  "when": "Once, at the start of a new add-on: create BP/RP manifests and src/models.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "snake_case ASCII, 2-32 chars"
+      },
+      "display_name": {
+        "type": "string",
+        "maxLength": 64,
+        "default": ""
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "created": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "root": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "required": [
+      "project",
+      "created",
+      "root"
+    ]
+  },
+  "invariants": [
+    "Refuses an existing project.",
+    "Manifests use stable APIs only and deterministic UUIDs."
+  ],
+  "failure_traps": [
+    "Name not snake_case 2-32 chars (GI_2).",
+    "Project already exists."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "project_init",
+    "arguments": {
+      "name": "demo_mob",
+      "display_name": "Demo Mob"
+    }
+  },
+  "writes": []
+}
