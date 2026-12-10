@@ -175,7 +175,10 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 | 2 | `forge_guide`, harness and strict visual gate in daily use; placeholders fail; idle VRAM 0 MB |
 | 3 | Measured runtime telemetry from a live world drives one automatic, verified optimisation |
 
-## Open decisions
-1. Which tool slot to spend on `studio_build` (recommended) versus folding ops into existing tools.
-2. Outbound telemetry transport from Bedrock scripts (3.2); pick before staging B9.
-3. Whether `review_staging` write needs a `rag2_server.py` restart (see 0.1).
+## Decisions (confirmed 2026-12-10)
+1. The 10th MCP slot is a unified `studio_build(op=...)` tool; 3D/rig/mesh/animation/PBR capabilities ship as `op` modes, not new tools.
+2. Phase 3 telemetry uses a ContentLog / dynamic-property collector: Bedrock scripts write stats, the Forge collects them onto `10.2.2.0/24`.
+
+## Open items
+- `batch_mine_and_stage` cannot be scoped to files (it takes the top-N per repo), so batches B1-B10 need a file/name filter in the extractor before they can be staged selectively.
+- `use_qwen=True` failed in the extractor MCP: `MED_LLAMA_SERVER` / `MED_QWEN_MODEL` are not set in its `.mcp.json` env.
