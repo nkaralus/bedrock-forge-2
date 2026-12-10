@@ -18,6 +18,7 @@
     "build_organic_mesh",
     "collect_telemetry",
     "compile_animation",
+    "compile_entity",
     "compile_geo",
     "create_rig",
     "extract_keypoints",

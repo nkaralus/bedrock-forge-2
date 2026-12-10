@@ -1941,6 +1941,101 @@
           "op",
           "spec"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "compile_entity"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "rig": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "identifier": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,31}$"
+              },
+              "display_name": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "health": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "default": 20
+              },
+              "movement": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 2,
+                "default": 0.2
+              },
+              "spawnable": {
+                "type": "boolean",
+                "default": true
+              },
+              "material": {
+                "type": "string",
+                "enum": [
+                  "entity",
+                  "entity_alphablend",
+                  "entity_alphatest",
+                  "entity_alphatest_change_color",
+                  "entity_alphatest_change_color_one_sided",
+                  "entity_alphatest_one_sided",
+                  "entity_beam",
+                  "entity_change_color",
+                  "entity_custom",
+                  "entity_emissive",
+                  "entity_emissive_alpha",
+                  "entity_emissive_alpha_one_sided",
+                  "entity_flat_color_line",
+                  "entity_lead_base",
+                  "entity_multitexture",
+                  "entity_multitexture_alpha_test",
+                  "entity_multitexture_color",
+                  "entity_nocull",
+                  "entity_static"
+                ],
+                "default": "entity_alphatest"
+              },
+              "egg_base": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "egg_overlay": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "rig"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
       }
     ]
   },

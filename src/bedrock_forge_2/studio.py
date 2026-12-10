@@ -10,12 +10,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, entity_wiring, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
-       "paint_pbr", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
+       "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
@@ -87,6 +87,15 @@ def texture_paths(stem: str) -> List[str]:
             f"RP/textures/entity/{stem}.texture_set.json"]
 
 
+LANG_PATH = "RP/texts/en_US.lang"
+LANGUAGES_PATH = "RP/texts/languages.json"
+
+
+def entity_paths(stem: str) -> List[str]:
+    stem = _name(stem, "name")
+    return [f"BP/entities/{stem}.json", f"RP/entity/{stem}.entity.json", LANG_PATH, LANGUAGES_PATH]
+
+
 def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     """Project-relative files an op may write (PathGuard-checked before the handler runs)."""
     if op not in OPS:
@@ -110,6 +119,8 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return [keypoints_path(spec.get("name"))]
     if op == "collect_telemetry":
         return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
+    if op == "compile_entity":
+        return entity_paths(spec.get("name") or spec.get("rig"))
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -535,6 +546,45 @@ def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                  p_set: json.dumps(paint.texture_set(stem), indent=2) + "\n"})
 
 
+def _compile_entity(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    rig_name = _name(spec.get("rig"), "rig")
+    stem = _name(spec.get("name") or rig_name, "name")
+    ident = entity_wiring.check_identifier(spec.get("identifier") or f"forge:{stem}")
+    model_rel = model_path(spec.get("model") or rig_name)
+    if not ws.exists(model_rel):
+        raise FileNotFoundError(f"{model_rel} does not exist; run compile_geo before compile_entity")
+    tex_rel = texture_paths(stem)[0]
+    if not ws.exists(tex_rel):
+        raise FileNotFoundError(f"{tex_rel} does not exist; run paint_pbr before compile_entity")
+    material = spec.get("material", entity_wiring.DEFAULT_MATERIAL)
+    mats = set(entity_wiring.KNOWN_MATERIALS)
+    if material not in mats:
+        raise ValueError(f"unknown material {material!r}; use one of {sorted(mats)}")
+    geo = json.loads(ws.read_text(model_rel))
+    extent = entity_wiring.model_extent(geo)
+    anims: Dict[str, str] = {}
+    if ws.exists(anim_path(rig_name)):
+        for full in json.loads(ws.read_text(anim_path(rig_name))).get("animations", {}):
+            anims[full.rsplit(".", 1)[-1]] = full
+    egg = None
+    if spec.get("spawnable", True):
+        egg = {"base_color": spec.get("egg_base", "#3a4a5e"), "overlay_color": spec.get("egg_overlay", "#9fd4ff")}
+        for v in egg.values():
+            if not entity_wiring.HEX_RE.fullmatch(v):
+                raise ValueError(f"spawn egg colors must be #rrggbb, got {v!r}")
+    bp = entity_wiring.build_behavior(ident, extent, int(spec.get("health", 20)), float(spec.get("movement", 0.2)), bool(spec.get("spawnable", True)))
+    client = entity_wiring.build_client(ident, entity_wiring.geometry_identifier(geo), f"textures/entity/{stem}", anims, material, egg)
+    display = spec.get("display_name") or entity_wiring.title(stem)
+    lang = entity_wiring.merge_lang(ws.read_text(LANG_PATH) if ws.exists(LANG_PATH) else "",
+                                    entity_wiring.lang_entries(ident, display, bool(spec.get("spawnable", True))))
+    bp_rel, client_rel = entity_paths(stem)[:2]
+    writes: Dict[str, Union[str, bytes]] = {bp_rel: json.dumps(bp, indent=2) + "\n", client_rel: json.dumps(client, indent=2) + "\n", LANG_PATH: lang}
+    if not ws.exists(LANGUAGES_PATH):
+        writes[LANGUAGES_PATH] = json.dumps(["en_US"]) + "\n"
+    return Plan({"rig": rig_name, "identifier": ident, "geometry": client["minecraft:client_entity"]["description"]["geometry"]["default"],
+                 "material": material, "animations": sorted(anims), "collision_box": extent}, writes)
+
+
 def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     """Run studio ops in order against one workspace. Later steps read earlier steps' pending files; nothing is
     written unless every step succeeds (the caller commits the merged overlay in one go)."""
@@ -555,7 +605,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "compile_geo": _compile, "paint_pbr": _paint, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 

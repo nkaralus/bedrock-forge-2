@@ -25,6 +25,7 @@
           "compile_animation",
           "compile_geo",
           "paint_pbr",
+          "compile_entity",
           "extract_keypoints",
           "budget_lod",
           "collect_telemetry",

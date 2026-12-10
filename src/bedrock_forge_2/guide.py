@@ -156,7 +156,7 @@ def validate_drafts(drafts: Any, root: Optional[Path]) -> Dict[str, Any]:
 
 
 DRAFT_OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
-             "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr")   # = contracts.STEP_OPS
+             "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity")   # = contracts.STEP_OPS
 
 SPEC_PROMPT = (
     "/no_think\nYou draft studio_build steps for a Minecraft Bedrock add-on. Reply with ONLY a JSON array. "

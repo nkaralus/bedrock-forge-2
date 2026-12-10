@@ -29,7 +29,8 @@
                 "build_kit",
                 "compile_animation",
                 "compile_geo",
-                "paint_pbr"
+                "paint_pbr",
+                "compile_entity"
               ]
             },
             "spec": {

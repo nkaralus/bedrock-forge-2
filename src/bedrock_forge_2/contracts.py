@@ -7,6 +7,8 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from .entity_wiring import KNOWN_MATERIALS as _KNOWN_MATERIALS
+
 SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
 LOCAL_MODELS = {"qwen": 5200, "deepseek": 9500, "gemma": 3800}   # approximate peak MiB with context, on a 12 GB card
 
@@ -123,7 +125,7 @@ CLEARANCE = obj({"kind": enum("headroom", "chain_drop", "propeller_swing"), "anc
                  "region": arr(CELL3, 2, 2)}, ["kind"])
 STEP_OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
             "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation",
-            "compile_geo", "paint_pbr")
+            "compile_geo", "paint_pbr", "compile_entity")
 
 PATCH_OP = {"oneOf": [
     obj({"op": enum("add", "replace", "test"), "path": {"type": "string", "pattern": "^/[A-Za-z0-9_/-]{0,200}$"},
@@ -275,7 +277,7 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
     _tool("studio_build", "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
           obj({"op": enum(*[o for o in ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig",
                                          "build_organic_mesh", "triangulate_rig", "relax_and_snap_rig", "audit_spatial",
-                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "extract_keypoints", "budget_lod",
+                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod",
                                          "collect_telemetry", "run_branch")]),
                "spec": {"type": "object", "description": "Op arguments; validated against that op's contract"},
                "project": PROJECT}, ["op", "spec", "project"]),
@@ -417,6 +419,20 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
          "backend=hf_image blends a diffusers image (HFImageEngine, serialised, opt-in) into the albedo only where opaque; it needs a prompt, never falls back silently."],
         ["Model not compiled yet.", "Unknown material.", "Face rect outside the texture.", "hf_image without the diffusers package or models folder: EngineError, nothing written."], {"rig": "bob", "seed": 7, "materials": {"arm_*": "skin"}},
         ["RP/textures/entity/<name>.png", "RP/textures/entity/<name>_mers.png", "RP/textures/entity/<name>.texture_set.json"]),
+    _op("compile_entity", "After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON).",
+        obj({"rig": NAME, "name": NAME, "model": NAME, "identifier": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,31}$"},
+             "display_name": string(64), "health": integer(1, 10000, 20), "movement": num(0.01, 2, 0.2), "spawnable": boolean(True),
+             "material": enum(*sorted(_KNOWN_MATERIALS), default="entity_alphatest"),
+             "egg_base": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "egg_overlay": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}}, ["rig"]),
+        _out({"rig": string(), "identifier": string(), "geometry": string(), "material": string(), "animations": arr(string()),
+              "collision_box": {"type": "object"}}, ["rig", "identifier", "geometry", "material"]),
+        ["Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].",
+         "Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.",
+         "Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.",
+         "Deterministic; the minecraft: namespace is refused."],
+        ["compile_geo not run (model missing).", "paint_pbr not run (texture missing).", "Identifier without a namespace or in the minecraft: namespace.", "Unknown material name.", "Spawn egg colors not #rrggbb."],
+        {"rig": "bob", "identifier": "forge:bob", "health": 20},
+        ["BP/entities/<name>.json", "RP/entity/<name>.entity.json", "RP/texts/en_US.lang", "RP/texts/languages.json (only when missing)"]),
     _op("extract_keypoints", "A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig.",
         {**obj({"name": NAME, "views": mapping(REL_PATH, "{front: project png}"), "keypoints": _KEYPOINT_VIEWS, "height_px": num(4, 128, 32),
                 "context": string(300, ""), "overwrite": boolean(False)}, ["name"]),

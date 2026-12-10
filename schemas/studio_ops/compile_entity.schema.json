@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_entity",
+  "title": "studio_build:compile_entity",
+  "tool": "studio_build",
+  "op": "compile_entity",
+  "when": "After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "model": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,31}$"
+      },
+      "display_name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "health": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "default": 20
+      },
+      "movement": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 2,
+        "default": 0.2
+      },
+      "spawnable": {
+        "type": "boolean",
+        "default": true
+      },
+      "material": {
+        "type": "string",
+        "enum": [
+          "entity",
+          "entity_alphablend",
+          "entity_alphatest",
+          "entity_alphatest_change_color",
+          "entity_alphatest_change_color_one_sided",
+          "entity_alphatest_one_sided",
+          "entity_beam",
+          "entity_change_color",
+          "entity_custom",
+          "entity_emissive",
+          "entity_emissive_alpha",
+          "entity_emissive_alpha_one_sided",
+          "entity_flat_color_line",
+          "entity_lead_base",
+          "entity_multitexture",
+          "entity_multitexture_alpha_test",
+          "entity_multitexture_color",
+          "entity_nocull",
+          "entity_static"
+        ],
+        "default": "entity_alphatest"
+      },
+      "egg_base": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "egg_overlay": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "rig"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "identifier": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "geometry": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "material": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "animations": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "collision_box": {
+        "type": "object"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "identifier",
+      "geometry",
+      "material",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].",
+    "Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.",
+    "Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.",
+    "Deterministic; the minecraft: namespace is refused."
+  ],
+  "failure_traps": [
+    "compile_geo not run (model missing).",
+    "paint_pbr not run (texture missing).",
+    "Identifier without a namespace or in the minecraft: namespace.",
+    "Unknown material name.",
+    "Spawn egg colors not #rrggbb."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_entity",
+      "spec": {
+        "rig": "bob",
+        "identifier": "forge:bob",
+        "health": 20
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "BP/entities/<name>.json",
+    "RP/entity/<name>.entity.json",
+    "RP/texts/en_US.lang",
+    "RP/texts/languages.json (only when missing)"
+  ]
+}

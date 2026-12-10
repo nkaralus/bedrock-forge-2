@@ -282,7 +282,7 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "compile_geo", "paint_pbr", "run_branch"],
+                          "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
                         "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "
@@ -290,7 +290,8 @@ def studio_build(
                         "remove overlaps, close gaps, ground. audit_spatial: contact + kinematic + residual (read-only). "
                         "slice_audit: kit slice/clearance audit (read-only). build_kit: audited deployable kit -> rig. "
                         "compile_animation: .animation.json from motion points. compile_geo: rig -> .geo.json. "
-                        "paint_pbr: shaded albedo + mers + texture_set. run_branch: ordered ops, all-or-nothing.")],
+                        "paint_pbr: shaded albedo + mers + texture_set. compile_entity: BP entity + RP client entity + en_US.lang from a compiled, painted rig. "
+                        "extract_keypoints / budget_lod / collect_telemetry: see docs/studio_build.md. run_branch: ordered ops, all-or-nothing.")],
     spec: Annotated[Dict[str, Any], Field(description="Op arguments. create_rig: {name, template: biped|quadruped|hull, "
                     "params} or {name, parts:[{id,parent,min,size,pivot?,subdivide?,taper?,inflate?,array?}]}. Most ops "
                     "take {rig: <name>} plus options; slice_audit/build_kit take {modules, blocks?, clearances?}; "

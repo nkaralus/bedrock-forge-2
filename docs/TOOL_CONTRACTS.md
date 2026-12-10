@@ -442,7 +442,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -498,6 +498,7 @@ _No parameters._
 | `compile_animation` | After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json. |
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
+| `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
 | `budget_lod` | Before shipping an in-game controller: how many ops per tick fit the time share, how many ticks a job needs, and which LOD tier a viewer gets (read-only). |
 | `collect_telemetry` | After an in-game session: normalise ContentLog / dynamic-property telemetry (tick ms, entity counts, AI state transitions, friction signals) into engine-telemetry-bus frames and exact statistics. |
@@ -1411,6 +1412,74 @@ At least one of: `modules`, `rows`.
       "materials": {
         "arm_*": "skin"
       }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_entity`
+
+**When:** After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `identifier` | string `^[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,31}$` |  |  |  |
+| `display_name` | string |  |  | len <= 64 |
+| `health` | integer |  | 20 | >= 1, <= 10000 |
+| `movement` | number |  | 0.2 | >= 0.01, <= 2 |
+| `spawnable` | boolean |  | true |  |
+| `material` | `entity` \| `entity_alphablend` \| `entity_alphatest` \| `entity_alphatest_change_color` \| `entity_alphatest_change_color_one_sided` \| `entity_alphatest_one_sided` \| `entity_beam` \| `entity_change_color` \| `entity_custom` \| `entity_emissive` \| `entity_emissive_alpha` \| `entity_emissive_alpha_one_sided` \| `entity_flat_color_line` \| `entity_lead_base` \| `entity_multitexture` \| `entity_multitexture_alpha_test` \| `entity_multitexture_color` \| `entity_nocull` \| `entity_static` |  | "entity_alphatest" |  |
+| `egg_base` | string `^#[0-9a-fA-F]{6}$` |  |  |  |
+| `egg_overlay` | string `^#[0-9a-fA-F]{6}$` |  |  |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `identifier` | string | yes |
+| `geometry` | string | yes |
+| `material` | string | yes |
+| `animations` | array[string] (0..*) |  |
+| `collision_box` | object |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].
+- Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.
+- Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.
+- Deterministic; the minecraft: namespace is refused.
+
+**Failure traps**
+
+- compile_geo not run (model missing).
+- paint_pbr not run (texture missing).
+- Identifier without a namespace or in the minecraft: namespace.
+- Unknown material name.
+- Spawn egg colors not #rrggbb.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `BP/entities/<name>.json`, `RP/entity/<name>.entity.json`, `RP/texts/en_US.lang`, `RP/texts/languages.json (only when missing)`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_entity",
+    "spec": {
+      "rig": "bob",
+      "identifier": "forge:bob",
+      "health": 20
     },
     "project": "demo_mob"
   }

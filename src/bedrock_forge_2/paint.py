@@ -250,10 +250,15 @@ def pack_mers(albedo: Image.Image, material: str = "auto") -> Image.Image:
     return out
 
 
+# metalness_emissive_roughness_subsurface (4-channel MERS) needs 1.21.30; the 3-channel metalness_emissive_roughness key keeps 1.16.100.
+TEXTURE_SET_FORMAT = "1.21.30"
+TEXTURE_SET_FORMAT_3CH = "1.16.100"
+
+
 def texture_set(name: str) -> Dict[str, Any]:
     if not isinstance(name, str) or not name or "/" in name or ".." in name:
         raise PaintError("texture name must be a plain file stem")
-    return {"format_version": "1.16.100", "minecraft:texture_set": {
+    return {"format_version": TEXTURE_SET_FORMAT, "minecraft:texture_set": {
         "color": name, "metalness_emissive_roughness_subsurface": f"{name}_mers"}}
 
 

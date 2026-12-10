@@ -2,7 +2,8 @@
 
 Checks: (a) readable display names in RP/texts/en_US.lang, (b) referenced textures exist on disk,
 (c) custom items declare a valid menu_category, (d) script module versions are stable and consistent
-with the manifest min_engine_version.
+with the manifest min_engine_version, (e) 4-channel MERS texture sets declare format_version >= 1.21.30, (f) client entities that use
+controller.render.default declare materials.default and only known materials.
 """
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from . import entity_wiring
 
 MENU_CATEGORIES = {"construction", "equipment", "items", "nature", "none"}
 MIN_SCRIPT_ENGINE = (1, 21, 0)
@@ -164,6 +167,52 @@ def check_script_versions(root: Path) -> List[str]:
     return errs
 
 
+MERS4_MIN_FORMAT = (1, 21, 30)
+
+
+def _ver(v: Any) -> Optional[Tuple[int, ...]]:
+    if isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v):
+        return tuple(int(x) for x in v.split("."))
+    return None
+
+
+def check_texture_sets(root: Path) -> List[str]:
+    errs: List[str] = []
+    tex = root / "RP" / "textures"
+    for p in sorted(tex.rglob("*.texture_set.json")) if tex.is_dir() else []:
+        d = _load(p)
+        ts = (d or {}).get("minecraft:texture_set")
+        if isinstance(ts, dict) and "metalness_emissive_roughness_subsurface" in ts:
+            v = _ver((d or {}).get("format_version"))
+            if v is None or v < MERS4_MIN_FORMAT:
+                errs.append(f"texture_set: {p.relative_to(root).as_posix()} uses metalness_emissive_roughness_subsurface with format_version "
+                            f"{(d or {}).get('format_version')!r}; it needs '1.21.30' or later")
+    return errs
+
+
+def check_client_entities(root: Path) -> List[str]:
+    errs: List[str] = []
+    ent_dir = root / "RP" / "entity"
+    mat_dir = root / "RP" / "materials"
+    custom = entity_wiring.material_names(p.read_text(encoding="utf-8", errors="replace") for p in sorted(mat_dir.rglob("*.material"))) \
+        if mat_dir.is_dir() else frozenset()
+    known = entity_wiring.KNOWN_MATERIALS | custom
+    for p in sorted(ent_dir.rglob("*.json")) if ent_dir.is_dir() else []:
+        rel = p.relative_to(root).as_posix()
+        desc = (((_load(p) or {}).get("minecraft:client_entity")) or {}).get("description")
+        if not isinstance(desc, dict):
+            continue
+        mats = desc.get("materials") if isinstance(desc.get("materials"), dict) else {}
+        controllers = [c if isinstance(c, str) else next(iter(c), "") for c in desc.get("render_controllers", []) if isinstance(c, (str, dict))]
+        if entity_wiring.RENDER_CONTROLLER in controllers and "default" not in mats:
+            errs.append(f"entity: {rel} uses {entity_wiring.RENDER_CONTROLLER} but declares no materials.default (it would render nothing)")
+        for key, name in mats.items():
+            if isinstance(name, str) and name not in known:
+                errs.append(f"entity: {rel} materials.{key} references unknown material {name!r}")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
-    return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root)
+    return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
+        + check_texture_sets(root) + check_client_entities(root)
