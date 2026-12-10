@@ -181,7 +181,7 @@ def test_every_grammar_is_well_formed_accepts_its_example_and_rejects_a_mutation
 @pytest.mark.parametrize("bad", [
     [{"op": "rm_rf", "spec": {}}],                                                         # unknown op
     [{"op": "create_rig", "spec": {"name": "A B", "template": "biped"}}],                  # name pattern
-    [{"op": "create_rig", "spec": {"name": "ab", "template": "dragon"}}],                  # enum
+    [{"op": "create_rig", "spec": {"name": "ab", "template": "spaceship"}}],                  # enum
     [{"op": "paint_pbr", "spec": {"rig": "a", "materials": {"x": "lava"}}}],               # nested enum
     [{"op": "patch_rig", "spec": {"rig": "a", "ops": [{"op": "translate", "ids": ["h"], "delta": [1, 2]}]}}],  # 2-vector
     [{"op": "create_rig", "spec": {"name": "ab", "template": "biped"}, "extra": 1}],       # extra key

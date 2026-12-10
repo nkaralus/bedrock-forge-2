@@ -378,8 +378,8 @@ def test_fences_and_validation_errors(project):
     assert sb(p, "create_rig", {"name": "bob", "template": "biped", "overwrite": True})["parts"] == 6
     with pytest.raises(Exception):
         server.studio_build("create_rig", {"name": "bob", "template": "biped"}, "no_such_project")
-    with pytest.raises(HarnessRejection, match="dragon"):                            # unknown template: refused before the handler
-        sb(p, "create_rig", {"name": "bad", "template": "dragon"})
+    with pytest.raises(HarnessRejection, match="spaceship"):                            # unknown template: refused before the handler
+        sb(p, "create_rig", {"name": "bad", "template": "spaceship"})
 
 
 def test_studio_ops_are_logged_on_the_bus(project):
