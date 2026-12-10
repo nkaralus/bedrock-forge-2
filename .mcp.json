@@ -7,8 +7,24 @@
         "-m",
         "bedrock_forge_2.server"
       ],
+      "cwd": "C:\\Users\\Nkara\\bedrock-forge-2",
       "env": {
         "BEDROCK_FORGE_AI_FAMILY": "claude_code"
+      }
+    },
+    "mcp-extractor-and-distiller": {
+      "type": "stdio",
+      "command": "C:\\Users\\Nkara\\mcp-extractor-and-distiller-\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-m",
+        "mcp_extractor_distiller.server"
+      ],
+      "cwd": "C:\\Users\\Nkara\\mcp-extractor-and-distiller-",
+      "env": {
+        "MED_RAG1": "http://127.0.0.1:8765",
+        "MED_RAG2": "http://127.0.0.1:8768",
+        "MED_LLAMA_SERVER": "C:\\Users\\Nkara\\bedrock-settlement-runtime\\tools\\llama_vk\\llama-server.exe",
+        "MED_QWEN_MODEL": "C:\\ai-models\\qwen\\Qwen_Qwen3-8B-Q4_K_M.gguf"
       }
     }
   }
