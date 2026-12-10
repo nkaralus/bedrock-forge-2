@@ -246,7 +246,10 @@ def visual_gate_check(
         art = concept.find_concept(root, stem)
 
         def ask(url: str) -> eyes.Verdict:
-            v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, question)
+            q_eff = question
+            if "dragon" in stem.lower() and "wing" not in question.lower():
+                q_eff = (question + " Check dragon silhouette: angled swept wings with thin membranes (reject solid plank wings), elongated snout/jaw/horns (reject humanoid smiley face), segmented neck/tail, and 4 clawed legs.").strip()
+            v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, q_eff)
             if art is None or not v.passed:
                 return v
             match, notes = concept.parse_compare(concept.compare_ask(url)(art, sheet, question))   # same worker: one load, one release

@@ -242,54 +242,70 @@ def _analyze_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 
 
 def _dragon_parts(scale_blocks: float = 30.0) -> list:
-    """30-bone articulated dragon rig scaled to `scale_blocks` * 16 geo units (480 units at 30 blocks)."""
+    """Multi-part sculpted dragon rig scaled to `scale_blocks` * 16 geo units (480 units at 30 blocks)."""
     s = (scale_blocks * 16.0) / 480.0
-    def p(pid: str, parent: Optional[str], mn: list, sz: list, piv: list) -> dict:
-        return {"id": pid, "parent": parent,
-                "min": [round(v * s, 2) for v in mn],
-                "size": [round(v * s, 2) for v in sz],
-                "pivot": [round(v * s, 2) for v in piv]}
+    def p(pid: str, parent: Optional[str], mn: list, sz: list, piv: list, rot: Optional[list] = None) -> dict:
+        d: Dict[str, Any] = {
+            "id": pid, "parent": parent,
+            "min": [round(v * s, 2) for v in mn],
+            "size": [round(v * s, 2) for v in sz],
+            "pivot": [round(v * s, 2) for v in piv],
+        }
+        if rot is not None:
+            d["rotation"] = rot
+        return d
     return [
-        p("pelvis", None, [-24, 48, 40], [48, 32, 48], [0, 64, 64]),
-        p("abdomen", "pelvis", [-26, 48, -10], [52, 34, 52], [0, 64, 40]),
-        p("chest", "abdomen", [-32, 46, -70], [64, 42, 62], [0, 66, -10]),
-        p("neck_1", "chest", [-16, 62, -110], [32, 28, 42], [0, 74, -70]),
-        p("neck_2", "neck_1", [-14, 78, -148], [28, 26, 40], [0, 88, -110]),
-        p("neck_3", "neck_2", [-12, 92, -182], [24, 24, 36], [0, 102, -148]),
-        p("head", "neck_3", [-18, 96, -226], [36, 28, 46], [0, 108, -182]),
-        p("jaw", "head", [-14, 84, -224], [28, 12, 42], [0, 96, -188]),
-        # Wings (240 geo-units each side -> 480 total wingspan)
-        p("wing_l_shoulder", "chest", [30, 78, -58], [22, 16, 22], [30, 84, -48]),
-        p("wing_l_elbow", "wing_l_shoulder", [50, 82, -56], [70, 12, 16], [52, 86, -48]),
-        p("wing_l_wrist", "wing_l_elbow", [118, 84, -54], [72, 10, 14], [120, 88, -48]),
-        p("wing_l_membrane_inner", "wing_l_elbow", [48, 80, -40], [72, 4, 86], [52, 82, -40]),
-        p("wing_l_membrane_outer", "wing_l_wrist", [120, 82, -40], [116, 4, 78], [120, 84, -40]),
-        p("wing_r_shoulder", "chest", [-52, 78, -58], [22, 16, 22], [-30, 84, -48]),
-        p("wing_r_elbow", "wing_r_shoulder", [-120, 82, -56], [70, 12, 16], [-52, 86, -48]),
-        p("wing_r_wrist", "wing_r_elbow", [-190, 84, -54], [72, 10, 14], [-120, 88, -48]),
-        p("wing_r_membrane_inner", "wing_r_elbow", [-120, 80, -40], [72, 4, 86], [-52, 82, -40]),
-        p("wing_r_membrane_outer", "wing_r_wrist", [-236, 82, -40], [116, 4, 78], [-120, 84, -40]),
-        # Front legs
-        p("front_leg_l", "chest", [22, 26, -54], [18, 28, 20], [30, 52, -44]),
-        p("front_shin_l", "front_leg_l", [23, 6, -52], [16, 22, 16], [30, 26, -44]),
-        p("front_claw_l", "front_shin_l", [20, 0, -64], [22, 8, 24], [30, 6, -48]),
-        p("front_leg_r", "chest", [-40, 26, -54], [18, 28, 20], [-30, 52, -44]),
-        p("front_shin_r", "front_leg_r", [-39, 6, -52], [16, 22, 16], [-30, 26, -44]),
-        p("front_claw_r", "front_shin_r", [-42, 0, -64], [22, 8, 24], [-30, 6, -48]),
-        # Back legs
-        p("back_thigh_l", "pelvis", [18, 26, 48], [20, 30, 24], [28, 54, 60]),
-        p("back_shin_l", "back_thigh_l", [20, 6, 52], [16, 22, 18], [28, 26, 60]),
-        p("back_claw_l", "back_shin_l", [17, 0, 40], [22, 8, 24], [28, 6, 56]),
-        p("back_thigh_r", "pelvis", [-38, 26, 48], [20, 30, 24], [-28, 54, 60]),
-        p("back_shin_r", "back_thigh_r", [-36, 6, 52], [16, 22, 18], [-28, 26, 60]),
-        p("back_claw_r", "back_shin_r", [-39, 0, 40], [22, 8, 24], [-28, 6, 56]),
-        # Tail (6 segments)
-        p("tail_1", "pelvis", [-18, 52, 86], [36, 26, 36], [0, 64, 86]),
-        p("tail_2", "tail_1", [-15, 54, 120], [30, 22, 36], [0, 64, 120]),
-        p("tail_3", "tail_2", [-12, 56, 154], [24, 18, 36], [0, 64, 154]),
-        p("tail_4", "tail_3", [-9, 58, 188], [18, 14, 34], [0, 64, 188]),
-        p("tail_5", "tail_4", [-6, 60, 220], [12, 10, 32], [0, 64, 220]),
-        p("tail_tip", "tail_5", [-8, 58, 250], [16, 14, 24], [0, 64, 250]),
+        # Tapered body & ventral keel
+        p("pelvis", None, [-20, 50, 40], [40, 28, 44], [0, 64, 62]),
+        p("abdomen", "pelvis", [-22, 48, -10], [44, 32, 52], [0, 64, 40]),
+        p("chest", "abdomen", [-28, 44, -72], [56, 40, 64], [0, 64, -10]),
+        p("spine_back", "chest", [-4, 84, -64], [8, 14, 52], [0, 84, -38]),
+        # 4-segment curved neck
+        p("neck_1", "chest", [-14, 64, -110], [28, 24, 40], [0, 76, -72], [-12, 0, 0]),
+        p("neck_2", "neck_1", [-12, 82, -146], [24, 22, 38], [0, 92, -110], [-10, 0, 0]),
+        p("neck_3", "neck_2", [-10, 98, -180], [20, 20, 36], [0, 108, -146], [-6, 0, 0]),
+        p("neck_4", "neck_3", [-9, 110, -210], [18, 18, 32], [0, 118, -180], [8, 0, 0]),
+        # Elongated sculpted dragon head, hinged jaw & swept horns (never a giant cube)
+        p("head", "neck_4", [-12, 112, -258], [24, 18, 48], [0, 120, -210]),
+        p("jaw", "head", [-10, 102, -254], [20, 9, 44], [0, 110, -214], [8, 0, 0]),
+        p("horn_l", "head", [8, 128, -222], [6, 8, 36], [10, 130, -216], [24, 16, 0]),
+        p("horn_r", "head", [-14, 128, -222], [6, 8, 36], [-10, 130, -216], [24, -16, 0]),
+        # Swept bat/wyvern wings: angled shoulder -> elbow -> wrist -> 3 finger spars + thin membranes (<= 2 units thick)
+        p("wing_l_shoulder", "chest", [26, 76, -58], [26, 12, 14], [28, 82, -52], [0, -18, -18]),
+        p("wing_l_elbow", "wing_l_shoulder", [50, 84, -64], [74, 10, 12], [52, 88, -58], [0, 14, 12]),
+        p("wing_l_wrist", "wing_l_elbow", [120, 88, -58], [70, 8, 10], [122, 92, -54], [0, -22, 8]),
+        p("wing_l_finger_1", "wing_l_wrist", [188, 90, -56], [54, 5, 6], [188, 92, -54], [0, -10, 4]),
+        p("wing_l_finger_2", "wing_l_wrist", [170, 88, -46], [56, 4, 5], [170, 90, -46], [0, -35, 2]),
+        p("wing_l_membrane_inner", "wing_l_elbow", [48, 82, -52], [74, 2, 84], [52, 83, -52]),
+        p("wing_l_membrane_outer", "wing_l_wrist", [122, 86, -50], [110, 2, 76], [122, 87, -50]),
+        p("wing_r_shoulder", "chest", [-52, 76, -58], [26, 12, 14], [-28, 82, -52], [0, 18, 18]),
+        p("wing_r_elbow", "wing_r_shoulder", [-124, 84, -64], [74, 10, 12], [-52, 88, -58], [0, -14, -12]),
+        p("wing_r_wrist", "wing_r_elbow", [-190, 88, -58], [70, 8, 10], [-122, 92, -54], [0, 22, -8]),
+        p("wing_r_finger_1", "wing_r_wrist", [-242, 90, -56], [54, 5, 6], [-188, 92, -54], [0, 10, -4]),
+        p("wing_r_finger_2", "wing_r_wrist", [-226, 88, -46], [56, 4, 5], [-170, 90, -46], [0, 35, -2]),
+        p("wing_r_membrane_inner", "wing_r_elbow", [-122, 82, -52], [74, 2, 84], [-52, 83, -52]),
+        p("wing_r_membrane_outer", "wing_r_wrist", [-232, 86, -50], [110, 2, 76], [-122, 87, -50]),
+        # 4 muscular clawed legs
+        p("front_leg_l", "chest", [20, 26, -54], [16, 28, 18], [28, 52, -45]),
+        p("front_shin_l", "front_leg_l", [21, 6, -52], [14, 22, 15], [28, 26, -45]),
+        p("front_claw_l", "front_shin_l", [18, 0, -64], [20, 7, 22], [28, 6, -48]),
+        p("front_leg_r", "chest", [-36, 26, -54], [16, 28, 18], [-28, 52, -45]),
+        p("front_shin_r", "front_leg_r", [-35, 6, -52], [14, 22, 15], [-28, 26, -45]),
+        p("front_claw_r", "front_shin_r", [-38, 0, -64], [20, 7, 22], [-28, 6, -48]),
+        p("back_thigh_l", "pelvis", [16, 26, 48], [18, 30, 22], [25, 54, 58]),
+        p("back_shin_l", "back_thigh_l", [18, 6, 52], [14, 22, 16], [25, 26, 58]),
+        p("back_claw_l", "back_shin_l", [15, 0, 40], [20, 7, 22], [25, 6, 54]),
+        p("back_thigh_r", "pelvis", [-34, 26, 48], [18, 30, 22], [-25, 54, 58]),
+        p("back_shin_r", "back_thigh_r", [-32, 6, 52], [14, 22, 16], [-25, 26, 58]),
+        p("back_claw_r", "back_shin_r", [-35, 0, 40], [20, 7, 22], [-25, 6, 54]),
+        # 6-segment whipping tail + tail fin
+        p("tail_1", "pelvis", [-15, 52, 84], [30, 24, 36], [0, 64, 84]),
+        p("tail_2", "tail_1", [-12, 54, 118], [24, 20, 36], [0, 64, 118]),
+        p("tail_3", "tail_2", [-10, 56, 152], [20, 16, 36], [0, 64, 152]),
+        p("tail_4", "tail_3", [-8, 58, 186], [16, 13, 34], [0, 64, 186]),
+        p("tail_5", "tail_4", [-6, 60, 218], [12, 10, 32], [0, 64, 218]),
+        p("tail_6", "tail_5", [-4, 61, 248], [8, 8, 28], [0, 64, 248]),
+        p("tail_fin", "tail_6", [-14, 62, 272], [28, 4, 22], [0, 64, 272]),
     ]
 
 
