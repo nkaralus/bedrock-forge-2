@@ -689,6 +689,61 @@ def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     out = rigmod.load_rig(doc)
     bedrock, warnings = animation.rig_to_bedrock_animations(out, spec.get("identifier"), spec.get("only"),
                                                            bool(spec.get("eased", False)))
+    part_ids = {p.id for p in out.parts}
+    if "wing_l_shoulder" in part_ids:
+        anim_id = spec.get("identifier") or out.name
+        anims = bedrock.setdefault("animations", {})
+        anims[f"animation.{anim_id}.idle"] = {
+            "loop": True, "animation_length": 2.0,
+            "bones": {
+                "chest": {"rotation": {"0.0": [0, 0, 0], "1.0": [3, 0, 0], "2.0": [0, 0, 0]}},
+                "neck_1": {"rotation": {"0.0": [-4, 0, 0], "1.0": [4, 0, 0], "2.0": [-4, 0, 0]}},
+                "head": {"rotation": {"0.0": [2, 0, 0], "1.0": [-4, 0, 0], "2.0": [2, 0, 0]}},
+                "jaw": {"rotation": {"0.0": [0, 0, 0], "1.0": [10, 0, 0], "2.0": [0, 0, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, -10], "1.0": [0, 0, 12], "2.0": [0, 0, -10]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, 10], "1.0": [0, 0, -12], "2.0": [0, 0, 10]}},
+                "tail_1": {"rotation": {"0.0": [0, -8, 0], "1.0": [0, 8, 0], "2.0": [0, -8, 0]}},
+                "tail_3": {"rotation": {"0.0": [0, 10, 0], "1.0": [0, -10, 0], "2.0": [0, 10, 0]}},
+            },
+        }
+        anims[f"animation.{anim_id}.walk"] = {
+            "loop": True, "animation_length": 1.2,
+            "bones": {
+                "front_leg_l": {"rotation": {"0.0": [-20, 0, 0], "0.6": [20, 0, 0], "1.2": [-20, 0, 0]}},
+                "front_leg_r": {"rotation": {"0.0": [20, 0, 0], "0.6": [-20, 0, 0], "1.2": [20, 0, 0]}},
+                "back_thigh_l": {"rotation": {"0.0": [20, 0, 0], "0.6": [-20, 0, 0], "1.2": [20, 0, 0]}},
+                "back_thigh_r": {"rotation": {"0.0": [-20, 0, 0], "0.6": [20, 0, 0], "1.2": [-20, 0, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, -16], "0.6": [0, 0, 6], "1.2": [0, 0, -16]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, 16], "0.6": [0, 0, -6], "1.2": [0, 0, 16]}},
+                "tail_1": {"rotation": {"0.0": [0, -12, 0], "0.6": [0, 12, 0], "1.2": [0, -12, 0]}},
+            },
+        }
+        anims[f"animation.{anim_id}.alert"] = {
+            "loop": True, "animation_length": 1.0,
+            "bones": {
+                "neck_1": {"rotation": {"0.0": [-14, 0, 0], "0.5": [-18, 0, 0], "1.0": [-14, 0, 0]}},
+                "jaw": {"rotation": {"0.0": [18, 0, 0], "0.5": [26, 0, 0], "1.0": [18, 0, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 22], "0.5": [0, 0, 28], "1.0": [0, 0, 22]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -22], "0.5": [0, 0, -28], "1.0": [0, 0, -22]}},
+            },
+        }
+        anims[f"animation.{anim_id}.attack"] = {
+            "loop": False, "animation_length": 0.6,
+            "bones": {
+                "neck_1": {"rotation": {"0.0": [-10, 0, 0], "0.3": [24, 0, 0], "0.6": [0, 0, 0]}},
+                "jaw": {"rotation": {"0.0": [32, 0, 0], "0.3": [0, 0, 0], "0.6": [8, 0, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 26], "0.3": [0, 0, -18], "0.6": [0, 0, 0]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -26], "0.3": [0, 0, 18], "0.6": [0, 0, 0]}},
+            },
+        }
+        anims[f"animation.{anim_id}.hurt"] = {
+            "loop": False, "animation_length": 0.4,
+            "bones": {
+                "chest": {"rotation": {"0.0": [-12, 0, 0], "0.4": [0, 0, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 20], "0.4": [0, 0, 0]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -20], "0.4": [0, 0, 0]}},
+            },
+        }
     rel = anim_path(out.name)
     return Plan({"rig": out.name, "file": rel, "animations": [a.name for a in out.animations], "warnings": warnings,
                  "revision": out.revision},

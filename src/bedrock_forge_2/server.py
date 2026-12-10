@@ -248,7 +248,7 @@ def visual_gate_check(
         def ask(url: str) -> eyes.Verdict:
             q_eff = question
             if "dragon" in stem.lower() and "wing" not in question.lower():
-                q_eff = (question + " Check dragon silhouette: angled swept wings with thin membranes (reject solid plank wings), elongated snout/jaw/horns (reject humanoid smiley face), segmented neck/tail, and 4 clawed legs.").strip()
+                q_eff = (question + " Check dragon silhouette and texture: angled swept wings with thin membranes (reject solid plank wings), elongated snout/jaw/horns (reject humanoid smiley face), segmented neck/tail, 4 clawed legs, and reject monochrome or uniform grey textures without distinct eye, horn/claw, membrane, and body-scale color separation.").strip()
             v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, q_eff)
             if art is None or not v.passed:
                 return v
