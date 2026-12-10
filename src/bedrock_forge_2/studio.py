@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, entity_wiring, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
@@ -44,6 +44,14 @@ class Workspace:
             v = self.overlay[rel]
             return v if isinstance(v, str) else v.decode("utf-8")
         return (self.root / rel).read_text(encoding="utf-8")
+
+    def list(self, folder: str, suffix: str) -> List[str]:
+        """Project-relative files under `folder` ending with `suffix`, including pending overlay files."""
+        names = {rel for rel in self.overlay if rel.startswith(folder + "/") and rel.endswith(suffix)}
+        d = self.root / folder
+        if d.is_dir():
+            names |= {p.relative_to(self.root).as_posix() for p in d.rglob("*") if p.is_file() and p.name.endswith(suffix)}
+        return sorted(names)
 
     def apply(self, writes: Dict[str, Union[str, bytes]]) -> None:
         self.overlay.update(writes)
@@ -96,6 +104,10 @@ def entity_paths(stem: str) -> List[str]:
     return [f"BP/entities/{stem}.json", f"RP/entity/{stem}.entity.json", LANG_PATH, LANGUAGES_PATH]
 
 
+MANUAL_PATHS = [test_manual.ITEM_FILE, test_manual.ICON_FILE, test_manual.ITEM_TEXTURE, test_manual.MANUAL_JS, test_manual.MANIFEST_JS,
+                test_manual.TELEMETRY_JS, test_manual.MAIN_JS, test_manual.PLAN_FILE, "BP/manifest.json"]
+
+
 def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     """Project-relative files an op may write (PathGuard-checked before the handler runs)."""
     if op not in OPS:
@@ -120,7 +132,7 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     if op == "collect_telemetry":
         return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
     if op == "compile_entity":
-        return entity_paths(spec.get("name") or spec.get("rig"))
+        return entity_paths(spec.get("name") or spec.get("rig")) + (MANUAL_PATHS if spec.get("manual", True) else [])
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -566,23 +578,71 @@ def _compile_entity(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     if ws.exists(anim_path(rig_name)):
         for full in json.loads(ws.read_text(anim_path(rig_name))).get("animations", {}):
             anims[full.rsplit(".", 1)[-1]] = full
-    egg = None
-    if spec.get("spawnable", True):
-        egg = {"base_color": spec.get("egg_base", "#3a4a5e"), "overlay_color": spec.get("egg_overlay", "#9fd4ff")}
-        for v in egg.values():
-            if not entity_wiring.HEX_RE.fullmatch(v):
-                raise ValueError(f"spawn egg colors must be #rrggbb, got {v!r}")
-    bp = entity_wiring.build_behavior(ident, extent, int(spec.get("health", 20)), float(spec.get("movement", 0.2)), bool(spec.get("spawnable", True)))
+    egg = {"base_color": spec.get("egg_base", "#3a4a5e"), "overlay_color": spec.get("egg_overlay", "#9fd4ff")}   # every entity gets a spawn egg
+    for v in egg.values():
+        if not entity_wiring.HEX_RE.fullmatch(v):
+            raise ValueError(f"spawn egg colors must be #rrggbb, got {v!r}")
+    bp = entity_wiring.build_behavior(ident, extent, int(spec.get("health", 20)), float(spec.get("movement", 0.2)))
     client = entity_wiring.build_client(ident, entity_wiring.geometry_identifier(geo), f"textures/entity/{stem}", anims, material, egg)
     display = spec.get("display_name") or entity_wiring.title(stem)
-    lang = entity_wiring.merge_lang(ws.read_text(LANG_PATH) if ws.exists(LANG_PATH) else "",
-                                    entity_wiring.lang_entries(ident, display, bool(spec.get("spawnable", True))))
+    lang = entity_wiring.merge_lang(ws.read_text(LANG_PATH) if ws.exists(LANG_PATH) else "", entity_wiring.lang_entries(ident, display))
     bp_rel, client_rel = entity_paths(stem)[:2]
     writes: Dict[str, Union[str, bytes]] = {bp_rel: json.dumps(bp, indent=2) + "\n", client_rel: json.dumps(client, indent=2) + "\n", LANG_PATH: lang}
     if not ws.exists(LANGUAGES_PATH):
         writes[LANGUAGES_PATH] = json.dumps(["en_US"]) + "\n"
-    return Plan({"rig": rig_name, "identifier": ident, "geometry": client["minecraft:client_entity"]["description"]["geometry"]["default"],
-                 "material": material, "animations": sorted(anims), "collision_box": extent}, writes)
+    result = {"rig": rig_name, "identifier": ident, "geometry": client["minecraft:client_entity"]["description"]["geometry"]["default"],
+              "material": material, "animations": sorted(anims), "collision_box": extent, "spawn_egg": egg}
+    if spec.get("manual", True):
+        result["test_manual"] = test_manual.item_identifier(_manual_ns(ws, ident))
+        writes.update(_manual_files(ws, spec, ident, display, anims, bp_rel, lang))
+    return Plan(result, writes)
+
+
+def _manual_ns(ws: "Workspace", ident: str) -> str:
+    if ws.exists(test_manual.ITEM_FILE):
+        return json.loads(ws.read_text(test_manual.ITEM_FILE))["minecraft:item"]["description"]["identifier"].split(":", 1)[0]
+    return ident.split(":", 1)[0]
+
+
+def _manual_files(ws: "Workspace", spec: Dict[str, Any], ident: str, display: str, anims: Dict[str, str], bp_rel: str, lang: str) -> Dict[str, Union[str, bytes]]:
+    """Test plan entry + regenerated test_manifest.js + manual item/scripts for the whole pack."""
+    from .entity_wiring import parse_lang_names
+    ns = _manual_ns(ws, ident)
+    plan_doc = json.loads(ws.read_text(test_manual.PLAN_FILE)) if ws.exists(test_manual.PLAN_FILE) else {}
+    entry = dict(plan_doc.get(ident) or test_manual.default_plan_entry(ident, display, anims))
+    if spec.get("test_summary"):
+        entry["summary"] = spec["test_summary"]
+    if spec.get("test_checklist"):
+        entry["checklist"] = list(spec["test_checklist"])[: test_manual.MAX_CHECKLIST]
+    if ident not in plan_doc and not spec.get("test_checklist"):
+        entry = test_manual.default_plan_entry(ident, display, anims)
+    plan_doc[ident] = entry
+    names = parse_lang_names(lang)
+    entities = []
+    for rel in sorted(set(ws.list("BP/entities", ".json")) | {bp_rel}):
+        doc = json.loads(ws.read_text(rel)) if rel != bp_rel else None
+        eid = ident if doc is None else (doc.get("minecraft:entity", {}).get("description", {}).get("identifier"))
+        if not eid:
+            continue
+        pe = plan_doc.get(eid) or {"summary": f"{eid}: custom mob.", "checklist": [f"Spawn {eid} and check it behaves"]}
+        entities.append({"id": eid, "name": names.get(f"entity.{eid}.name", eid), "summary": pe["summary"], "checklist": pe["checklist"]})
+    items, blocks = [], []
+    for kind, folder, key, out in (("item", "BP/items", "minecraft:item", items), ("block", "BP/blocks", "minecraft:block", blocks)):
+        for rel in ws.list(folder, ".json"):
+            if rel == test_manual.ITEM_FILE:
+                continue
+            iid = (json.loads(ws.read_text(rel)).get(key, {}).get("description", {}) or {}).get("identifier")
+            if iid:
+                out.append({"id": iid, "name": names.get(f"item.{iid}" if kind == "item" else f"tile.{iid}.name", iid)})
+    bp_manifest = json.loads(ws.read_text("BP/manifest.json"))
+    import uuid as _uuid
+    from .pack import NS
+    w = test_manual.manual_writes(
+        project=ws.root.name, ns=ns, read=lambda rel: lang if rel == LANG_PATH else (ws.read_text(rel) if ws.exists(rel) else None), entities=entities, items=items,
+        blocks=blocks, bp_manifest=bp_manifest, script_module_uuid=str(_uuid.uuid5(NS, f"{ws.root.name}:bp-script")),
+        display=bp_manifest["header"].get("description") or ws.root.name)
+    w[test_manual.PLAN_FILE] = json.dumps(plan_doc, indent=2, sort_keys=True) + "\n"
+    return w
 
 
 def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:

@@ -1987,10 +1987,6 @@
                 "maximum": 2,
                 "default": 0.2
               },
-              "spawnable": {
-                "type": "boolean",
-                "default": true
-              },
               "material": {
                 "type": "string",
                 "enum": [
@@ -2023,6 +2019,25 @@
               "egg_overlay": {
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "manual": {
+                "type": "boolean",
+                "default": true,
+                "description": "also generate/refresh the Forge Test Manual item, forge_manual.js and test_manifest.js"
+              },
+              "test_summary": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "test_checklist": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "maxItems": 8
               }
             },
             "additionalProperties": false,

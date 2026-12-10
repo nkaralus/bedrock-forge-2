@@ -56,7 +56,7 @@
   "invariants": [
     "Refuses an existing project.",
     "Manifests use stable APIs only and deterministic UUIDs.",
-    "telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry) and a stable @minecraft/server script module."
+    "telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable @minecraft/server 1.13.0 + @minecraft/server-ui 1.3.0 script module (entry scripts/main.js)."
   ],
   "failure_traps": [
     "Name not snake_case 2-32 chars (GI_2).",

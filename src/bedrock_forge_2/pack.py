@@ -45,30 +45,21 @@ def manifests(name: str, display: str, version: str = "0.1.0") -> Dict[str, Dict
     rp_m, bp_m = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-module", "bp-module"))
     return {
         "RP/manifest.json": {"format_version": 2, "header": {"name": f"{display} RP", "description": display,
-                             "uuid": rp_h, "version": v, "min_engine_version": [1, 21, 0]},
+                             "uuid": rp_h, "version": v, "min_engine_version": list(MANIFEST_ENGINE)},
                              "modules": [{"type": "resources", "uuid": rp_m, "version": v}]},
         "BP/manifest.json": {"format_version": 2, "header": {"name": f"{display} BP", "description": display,
-                             "uuid": bp_h, "version": v, "min_engine_version": [1, 21, 0]},
+                             "uuid": bp_h, "version": v, "min_engine_version": list(MANIFEST_ENGINE)},
                              "modules": [{"type": "data", "uuid": bp_m, "version": v}],
                              "dependencies": [{"uuid": rp_h, "version": v}]},
     }
 
 
 TELEMETRY_SCRIPT = "BP/scripts/forge_telemetry.js"
-TELEMETRY_SERVER_MODULE = "1.13.0"   # stable @minecraft/server matching min_engine_version 1.21.0
+MANIFEST_ENGINE = [1, 21, 30]   # PBR texture sets (metalness_emissive_roughness_subsurface) need 1.21.30
 
 
 def telemetry_template() -> str:
     return (Path(__file__).parent / "templates" / "forge_telemetry.js").read_text(encoding="utf-8")
-
-
-def add_telemetry_module(name: str, bp_manifest: Dict[str, Any]) -> Dict[str, Any]:
-    """BP manifest + a stable script module whose entry is the FORGE_TEL emitter."""
-    v = list(bp_manifest["header"]["version"])
-    bp_manifest["modules"].append({"type": "script", "language": "javascript", "uuid": str(uuid.uuid5(NS, f"{name}:bp-script")),
-                                   "entry": "scripts/forge_telemetry.js", "version": v})
-    bp_manifest.setdefault("dependencies", []).append({"module_name": "@minecraft/server", "version": TELEMETRY_SERVER_MODULE})
-    return bp_manifest
 
 
 def init_project(projects_root: Path, name: str, display: str = "", telemetry: bool = False) -> Path:
@@ -76,11 +67,17 @@ def init_project(projects_root: Path, name: str, display: str = "", telemetry: b
     if root.exists():
         raise FileExistsError(f"project {name!r} already exists")
     docs = manifests(name, display or name)
-    if telemetry:
-        add_telemetry_module(name, docs["BP/manifest.json"])
-        write_text(root, TELEMETRY_SCRIPT, telemetry_template())
+    extra: Dict[str, Any] = {}
+    if telemetry:   # emitter + Forge Test Manual (item, menu script, generated test manifest, icon, lang)
+        from . import test_manual
+        extra = test_manual.manual_writes(
+            project=name, ns=test_manual.DEFAULT_NS, read=lambda rel: None, entities=[], items=[], blocks=[], bp_manifest=docs["BP/manifest.json"],
+            script_module_uuid=str(uuid.uuid5(NS, f"{name}:bp-script")), display=display or name)
+        docs["BP/manifest.json"] = json.loads(extra.pop("BP/manifest.json"))
     for rel, data in docs.items():
         write_text(root, rel, json.dumps(data, indent=2))
+    for rel, data in extra.items():
+        (write_bytes if isinstance(data, bytes) else write_text)(root, rel, data)
     (root / "src" / "models").mkdir(parents=True)
     return root
 

@@ -3,7 +3,7 @@
 Checks: (a) readable display names in RP/texts/en_US.lang, (b) referenced textures exist on disk,
 (c) custom items declare a valid menu_category, (d) script module versions are stable and consistent
 with the manifest min_engine_version, (e) 4-channel MERS texture sets declare format_version >= 1.21.30, (f) client entities that use
-controller.render.default declare materials.default and only known materials.
+controller.render.default declare materials.default and only known materials, (g) every custom entity is spawnable with a spawn egg.
 """
 from __future__ import annotations
 
@@ -212,7 +212,33 @@ def check_client_entities(root: Path) -> List[str]:
     return errs
 
 
+def check_spawn_eggs(root: Path) -> List[str]:
+    """Every custom (non-minecraft:) entity must be is_spawnable true, have its spawn egg lang key and visible spawn_egg colors."""
+    errs: List[str] = []
+    lang = parse_lang(root / "RP" / "texts" / "en_US.lang")
+    clients: Dict[str, Dict[str, Any]] = {}
+    ent_dir = root / "RP" / "entity"
+    for p in sorted(ent_dir.rglob("*.json")) if ent_dir.is_dir() else []:
+        desc = (((_load(p) or {}).get("minecraft:client_entity")) or {}).get("description")
+        if isinstance(desc, dict) and isinstance(desc.get("identifier"), str):
+            clients[desc["identifier"]] = desc
+    for rel, d in _descs(root, "entities", "minecraft:entity"):
+        i = d["identifier"]
+        if i.startswith("minecraft:"):
+            continue
+        if d.get("is_spawnable") is not True:
+            errs.append(f"spawn egg: {rel} ({i}) must declare is_spawnable: true")
+        key = f"item.spawn_egg.entity.{i}.name"
+        if not lang.get(key):
+            errs.append(f"spawn egg: {i} has no {key} in RP/texts/en_US.lang")
+        egg = (clients.get(i) or {}).get("spawn_egg")
+        if i in clients and not (isinstance(egg, dict) and all(isinstance(egg.get(k), str) and entity_wiring.HEX_RE.fullmatch(egg[k])
+                                                                 for k in ("base_color", "overlay_color"))):
+            errs.append(f"spawn egg: client entity {i} needs spawn_egg base_color and overlay_color (#rrggbb)")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
-        + check_texture_sets(root) + check_client_entities(root)
+        + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root)

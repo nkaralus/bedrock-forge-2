@@ -46,7 +46,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 - Refuses an existing project.
 - Manifests use stable APIs only and deterministic UUIDs.
-- telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry) and a stable @minecraft/server script module.
+- telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable @minecraft/server 1.13.0 + @minecraft/server-ui 1.3.0 script module (entry scripts/main.js).
 
 **Failure traps**
 
@@ -1433,10 +1433,12 @@ At least one of: `modules`, `rows`.
 | `display_name` | string |  |  | len <= 64 |
 | `health` | integer |  | 20 | >= 1, <= 10000 |
 | `movement` | number |  | 0.2 | >= 0.01, <= 2 |
-| `spawnable` | boolean |  | true |  |
 | `material` | `entity` \| `entity_alphablend` \| `entity_alphatest` \| `entity_alphatest_change_color` \| `entity_alphatest_change_color_one_sided` \| `entity_alphatest_one_sided` \| `entity_beam` \| `entity_change_color` \| `entity_custom` \| `entity_emissive` \| `entity_emissive_alpha` \| `entity_emissive_alpha_one_sided` \| `entity_flat_color_line` \| `entity_lead_base` \| `entity_multitexture` \| `entity_multitexture_alpha_test` \| `entity_multitexture_color` \| `entity_nocull` \| `entity_static` |  | "entity_alphatest" |  |
 | `egg_base` | string `^#[0-9a-fA-F]{6}$` |  |  |  |
 | `egg_overlay` | string `^#[0-9a-fA-F]{6}$` |  |  |  |
+| `manual` | boolean |  | true | also generate/refresh the Forge Test Manual item, forge_manual.js and test_manifest.js |
+| `test_summary` | string |  |  | len <= 300 |
+| `test_checklist` | array[string] (1..8) |  |  |  |
 
 **Returns**
 
@@ -1448,6 +1450,8 @@ At least one of: `modules`, `rows`.
 | `material` | string | yes |
 | `animations` | array[string] (0..*) |  |
 | `collision_box` | object |  |
+| `spawn_egg` | object | yes |
+| `test_manual` | string |  |
 | `wrote` | array[string] (0..*) | yes |
 
 **Invariants**
@@ -1455,6 +1459,8 @@ At least one of: `modules`, `rows`.
 - Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].
 - Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.
 - Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.
+- Every entity is is_spawnable true with visible spawn_egg colors and item.spawn_egg.entity.<id>.name in en_US.lang (there is no opt-out).
+- manual=true (default) also writes the Forge Test Manual: BP/items/forge_test_manual.json, its icon and lang, BP/scripts/forge_manual.js, a regenerated BP/scripts/test_manifest.js (every entity/item/block with its checklist, kept in src/test_plan.json) and the script module + server-ui dependency in BP/manifest.json.
 - Deterministic; the minecraft: namespace is refused.
 
 **Failure traps**

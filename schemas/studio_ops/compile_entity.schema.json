@@ -43,10 +43,6 @@
         "maximum": 2,
         "default": 0.2
       },
-      "spawnable": {
-        "type": "boolean",
-        "default": true
-      },
       "material": {
         "type": "string",
         "enum": [
@@ -79,6 +75,25 @@
       "egg_overlay": {
         "type": "string",
         "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "manual": {
+        "type": "boolean",
+        "default": true,
+        "description": "also generate/refresh the Forge Test Manual item, forge_manual.js and test_manifest.js"
+      },
+      "test_summary": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "test_checklist": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "minItems": 1,
+        "maxItems": 8
       }
     },
     "additionalProperties": false,
@@ -115,6 +130,13 @@
       "collision_box": {
         "type": "object"
       },
+      "spawn_egg": {
+        "type": "object"
+      },
+      "test_manual": {
+        "type": "string",
+        "maxLength": 300
+      },
       "wrote": {
         "type": "array",
         "items": {
@@ -128,6 +150,7 @@
       "identifier",
       "geometry",
       "material",
+      "spawn_egg",
       "wrote"
     ]
   },
@@ -135,6 +158,8 @@
     "Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].",
     "Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.",
     "Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.",
+    "Every entity is is_spawnable true with visible spawn_egg colors and item.spawn_egg.entity.<id>.name in en_US.lang (there is no opt-out).",
+    "manual=true (default) also writes the Forge Test Manual: BP/items/forge_test_manual.json, its icon and lang, BP/scripts/forge_manual.js, a regenerated BP/scripts/test_manifest.js (every entity/item/block with its checklist, kept in src/test_plan.json) and the script module + server-ui dependency in BP/manifest.json.",
     "Deterministic; the minecraft: namespace is refused."
   ],
   "failure_traps": [

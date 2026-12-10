@@ -57,10 +57,10 @@ def geometry_identifier(geo: Dict[str, Any]) -> str:
     return ident
 
 
-def build_behavior(ident: str, extent: Dict[str, float], health: int, movement: float, spawnable: bool) -> Dict[str, Any]:
+def build_behavior(ident: str, extent: Dict[str, float], health: int, movement: float) -> Dict[str, Any]:
     stem = ident.split(":", 1)[1]
     return {"format_version": "1.21.0", "minecraft:entity": {
-        "description": {"identifier": ident, "is_spawnable": spawnable, "is_summonable": True, "is_experimental": False},
+        "description": {"identifier": ident, "is_spawnable": True, "is_summonable": True, "is_experimental": False},
         "components": {
             "minecraft:type_family": {"family": [stem, "mob"]},
             "minecraft:health": {"value": health, "max": health},
@@ -109,11 +109,18 @@ def merge_lang(existing: str, entries: Dict[str, str]) -> str:
     return "\n".join(out) + "\n"
 
 
-def lang_entries(ident: str, display: str, spawnable: bool) -> Dict[str, str]:
-    e = {f"entity.{ident}.name": display}
-    if spawnable:
-        e[f"item.spawn_egg.entity.{ident}.name"] = f"Spawn {display}"
-    return e
+def lang_entries(ident: str, display: str) -> Dict[str, str]:
+    """Display name plus the spawn egg name every custom entity must have."""
+    return {f"entity.{ident}.name": display, f"item.spawn_egg.entity.{ident}.name": f"Spawn {display}"}
+
+
+def parse_lang_names(text: str) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for line in text.splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
 
 
 def material_names(material_files: Iterable[str]) -> frozenset:

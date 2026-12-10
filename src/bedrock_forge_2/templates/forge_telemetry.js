@@ -81,22 +81,38 @@ function countEntities() {
   return n;
 }
 
+function measure(now, tick) {
+  const ticks = Math.max(1, tick - lastSampleTick);
+  const ms = lastSampleMs ? Math.min(10000, Math.max(0, (now - lastSampleMs) / ticks)) : 0;
+  return {
+    kind: "tick",
+    tick,
+    ms: Math.round(ms * 100) / 100,
+    entities: cfg.countEntities ? countEntities() : 0,
+    players: world.getAllPlayers().length,
+  };
+}
+
 function flush() {
   const now = Date.now();
   const tick = system.currentTick;
-  const ticks = Math.max(1, tick - lastSampleTick);
-  const ms = lastSampleMs ? Math.min(10000, Math.max(0, (now - lastSampleMs) / ticks)) : 0;
   const first = lastSampleMs === 0;
+  const tickRec = first ? null : measure(now, tick);
   lastSampleTick = tick;
   lastSampleMs = now;
   if (first) return; // first call only sets the baseline
-  const players = world.getAllPlayers().length;
-  const tickRec = { kind: "tick", tick, ms: Math.round(ms * 100) / 100, entities: cfg.countEntities ? countEntities() : 0, players };
   emit(tickRec);
-  if (ms > cfg.lagThresholdMs) enqueue({ kind: "friction", tick, signal: "lag_report", value: Math.round(ms) });
+  if (tickRec.ms > cfg.lagThresholdMs) enqueue({ kind: "friction", tick, signal: "lag_report", value: Math.round(tickRec.ms) });
   let budget = cfg.maxLinesPerFlush - 1;
   while (queue.length && budget-- > 0) emit(queue.shift());
   if (queue.length === 0 && dropped > 0) dropped = 0;
+}
+
+/** Emit one tick sample right now (manual "is telemetry alive?" check) and return it. Does not move the interval baseline. */
+export function emitHeartbeat() {
+  const rec = measure(Date.now(), system.currentTick);
+  emit(rec);
+  return { ...rec, running: started, queued: queue.length, dropped };
 }
 
 /** Start the emitter (idempotent). Pass partial options to override DEFAULTS. */

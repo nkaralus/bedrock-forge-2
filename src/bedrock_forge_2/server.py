@@ -113,7 +113,7 @@ def forge_find_pattern(
 def project_init(
     name: Annotated[str, Field(description="New project name, snake_case, 2-32 chars. Must not exist yet.")],
     display_name: Annotated[str, Field(description="Human-readable pack name; defaults to the project name.")] = "",
-    telemetry: Annotated[bool, Field(description="If true, add BP/scripts/forge_telemetry.js (FORGE_TEL emitter) and its stable @minecraft/server script module.")] = False,
+    telemetry: Annotated[bool, Field(description="If true, add the FORGE_TEL emitter (BP/scripts/forge_telemetry.js), the Forge Test Manual item with its menu script and generated test manifest, and the stable @minecraft/server and server-ui script module.")] = False,
 ) -> str:
     """Create a project with BP/RP manifests (stable APIs only, deterministic UUIDs) and a src/models folder.
 
@@ -123,10 +123,13 @@ def project_init(
     prof = os_profile.detect()
     prof.projects_root.mkdir(parents=True, exist_ok=True)
     frame = _bus.frame("project_init", "%ProjectRoot")
-    paths = (f"{name}/RP/manifest.json", f"{name}/BP/manifest.json") + ((f"{name}/{pack.TELEMETRY_SCRIPT}",) if telemetry else ())
+    from . import test_manual
+    manual_paths = (test_manual.ITEM_FILE, test_manual.ICON_FILE, test_manual.ITEM_TEXTURE, test_manual.MANUAL_JS, test_manual.MANIFEST_JS,
+                    test_manual.TELEMETRY_JS, test_manual.MAIN_JS, test_manual.LANG_FILE)
+    paths = (f"{name}/RP/manifest.json", f"{name}/BP/manifest.json") + (tuple(f"{name}/{p}" for p in manual_paths) if telemetry else ())
     root = _bus.run(frame, paths=paths, fs_op="create", fs_root=prof.projects_root,
                     handler=lambda: pack.init_project(prof.projects_root, name, display_name, telemetry))
-    return json.dumps({"project": name, "created": ["BP/manifest.json", "RP/manifest.json", "src/models/"] + ([pack.TELEMETRY_SCRIPT] if telemetry else []),
+    return json.dumps({"project": name, "created": ["BP/manifest.json", "RP/manifest.json", "src/models/"] + (list(manual_paths) if telemetry else []),
                        "root": str(root)})
 
 
