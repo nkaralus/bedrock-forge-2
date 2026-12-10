@@ -316,14 +316,22 @@ def template_parts(template: str, params: Optional[Dict[str, Any]] = None) -> Li
     if not (0.1 <= s <= 8):
         raise RigError("scale must be within 0.1..8")
     if template == "biped":
+        def g(key: str) -> float:
+            v = float(prm.get(key, 1.0))
+            if not 0.4 <= v <= 2.5:
+                raise RigError(f"{key} must be within 0.4..2.5")
+            return v
+        hs, ts, ls, as_ = g("head_scale"), g("torso_scale"), g("leg_scale"), g("arm_scale")
+        L, T, H, A = 12 * ls, 12 * ts, 8 * hs, 12 * as_
         k = lambda *v: [x * s for x in v]  # noqa: E731
+        top = L + T
         return [
-            _p("torso", None, k(-4, 12, -2), k(8, 12, 4), k(0, 12, 0)),
-            _p("head", "torso", k(-4, 24, -4), k(8, 8, 8), k(0, 24, 0)),
-            _p("arm_l", "torso", k(4, 12, -2), k(4, 12, 4), k(6, 22, 0)),
-            _p("arm_r", "torso", k(-8, 12, -2), k(4, 12, 4), k(-6, 22, 0), mirror_of="arm_l"),
-            _p("leg_l", "torso", k(0, 0, -2), k(4, 12, 4), k(2, 12, 0)),
-            _p("leg_r", "torso", k(-4, 0, -2), k(4, 12, 4), k(-2, 12, 0), mirror_of="leg_l"),
+            _p("torso", None, k(-4, L, -2), k(8, T, 4), k(0, L, 0)),
+            _p("head", "torso", k(-H / 2, top, -H / 2), k(H, H, H), k(0, top, 0)),
+            _p("arm_l", "torso", k(4, top - A, -2), k(4, A, 4), k(6, top - 2, 0)),
+            _p("arm_r", "torso", k(-8, top - A, -2), k(4, A, 4), k(-6, top - 2, 0), mirror_of="arm_l"),
+            _p("leg_l", "torso", k(0, 0, -2), k(4, L, 4), k(2, L, 0)),
+            _p("leg_r", "torso", k(-4, 0, -2), k(4, L, 4), k(-2, L, 0), mirror_of="leg_l"),
         ]
     if template == "quadruped":
         k = lambda *v: [x * s for x in v]  # noqa: E731

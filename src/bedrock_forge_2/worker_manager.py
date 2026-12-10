@@ -84,29 +84,47 @@ def discover_models(models_dir: Optional[Path] = None) -> Dict[str, ModelSpec]:
     return models
 
 
+# role -> (name substrings in preference order, substrings that disqualify a model)
+ROLE_PREFS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+    "vision": (("gemma",), ()),
+    "reasoning": (("deepseek", "r1"), ()),
+    "coder": (("qwen",), ("deepseek",)),
+    "router": (("qwen",), ("deepseek",)),
+}
+# Qwen is the workspace guide on :8082; DeepSeek is the on-demand reasoner on :8080; Gemma is the eyes on :8081.
+ROLE_PORTS["coder"] = 8082
+
+
 def match_model(role_or_model: str, inventory: Dict[str, ModelSpec]) -> Tuple[ModelSpec, int]:
     key = role_or_model.strip().lower()
     if not inventory:
         raise RuntimeError("no .gguf models found in models_dir")
-
-    # Exact or substring match on model name
+    if key in ROLE_PREFS:
+        wanted, banned = ROLE_PREFS[key]
+        for pat in wanted:
+            for name, spec in sorted(inventory.items(), key=lambda kv: kv[1].size_mb):
+                if pat in name.lower() and not any(b in name.lower() for b in banned) and (key == "vision" or not spec.mmproj):
+                    return spec, ROLE_PORTS[key]
+        raise ValueError(f"no model for role {role_or_model!r} in inventory: {sorted(inventory)}")
     for name, spec in inventory.items():
         if key == name.lower() or key in name.lower():
-            port = ROLE_PORTS["vision"] if spec.mmproj else ROLE_PORTS["coder"]
-            return spec, port
-
-    role_patterns: Dict[str, List[str]] = {
-        "vision": ["gemma"],
-        "reasoning": ["deepseek"],
-        "coder": ["qwen", "14b", "8b"],
-        "router": ["3b", "qwen"],
-    }
-    patterns = role_patterns.get(key, [key])
-    for pat in patterns:
-        for name, spec in inventory.items():
-            if pat in name.lower():
-                return spec, ROLE_PORTS.get(key, 8080)
+            return spec, ROLE_PORTS["vision"] if spec.mmproj else ROLE_PORTS["reasoning"]
     raise ValueError(f"no model matching {role_or_model!r} in inventory: {sorted(inventory)}")
+
+
+def vram_used_mb() -> Optional[int]:
+    """Total GPU memory in use (MiB) from nvidia-smi, or None when it cannot be read."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
+        return int(out[0]) if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def release_all() -> List[int]:
+    """Stop every worker this process started (any port). Safe to call repeatedly."""
+    return stop_other_workers(tuple(_ACTIVE_PROCS) or WORKER_PORTS)
 
 
 def _probe_health(port: int, timeout: float = 1.0) -> bool:

@@ -41,4 +41,6 @@ def test_forge_guide_injects_rag2_and_shuts_down_worker(monkeypatch: pytest.Monk
     assert len(data["patterns"]) == 1
     assert len(data["contracts"]) == 1
     assert "model_validate" in data["guidance"]
-    assert calls == ["start:coder", "stop:coder"]
+    assert calls[0] == "start:coder" and calls[-1] == "stop:coder"
+    assert [c.split(":")[0] for c in calls].count("start") == [c.split(":")[0] for c in calls].count("stop")
+    assert data["briefing"]["tokens"] <= 1500 and "drafted_specs" in data

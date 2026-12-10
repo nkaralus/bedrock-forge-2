@@ -189,3 +189,13 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - `use_qwen=True` failed in the extractor MCP: `MED_LLAMA_SERVER` / `MED_QWEN_MODEL` are not set in its `.mcp.json` env.
 
 **Animation (1.6) and Texture/PBR (1.7): done 2026-12-10** as `compile_animation` and `paint_pbr` ops; end-to-end biped gate (rig, mesh, animation, PBR, validate, render, Gemma gate, export, package) passed.
+
+## Phase 2 status (2026-12-10)
+- **2.1 done:** `forge_guide` mode `guide` scans the project, injects Bedrock rules by task, caps the briefing at 1,500 tokens (errors never truncated) and has Qwen (router, :8082) draft `studio_build` steps that code validates (allowlist, no raw cubes, in-memory dry run) before they are returned.
+- **2.2 done:** `harness.py` validates `{op, spec}` calls against the studio allowlist, never posts to `/api/rag/query`, and scrubs paths/emails/secrets.
+- **2.3 done:** loop detector (repeated rejections, repeated calls) surfaces in `forge_status`; lessons stage to `review_staging` with `source=usage_log`.
+- **2.4 partial:** the worker manager enforces one heavy model at a time with release-in-`finally`, and reports VRAM before/after; the job queue and RAM tripwire are not built.
+- **2.5 done:** `visual_gate_check(kind="entity")` runs deterministic checks first (articulation, textured, non-flat albedo, varied MERS, no floating parts), then Gemma with a four-criterion checklist (all must be yes). Models installed here: Gemma 4 **E2B** (not E4B).
+- **2.6 not started:** preflight/QA modules are mined and approved (RAG 2) but not rebuilt.
+- **Gate calibration (live, Gemma 4 E2B):** the vision model judges only TEXTURED / SHADED / GROUNDED from front + 3/4 crops of a texture-mapped sheet; articulation and floating parts are decided in code first. Textured biped PASS, flat render FAIL, single box FAIL. E2B cannot localise joints: `rig_from_reference` cross-checks head_top/foot against the image silhouette and refuses hallucinated readings, so supplying measured `keypoints` is the reliable path until a stronger vision model is installed.
+- **DeepSeek audit quality:** answers use only studio ops, but its arithmetic advice is weak (it proposed a Z shift for an X overlap); treat it as a second opinion and verify with `audit_spatial`.

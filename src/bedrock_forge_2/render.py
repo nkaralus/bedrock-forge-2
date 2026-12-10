@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -30,14 +30,51 @@ FACES: Tuple[Tuple[int, int, int, int], ...] = (
 )
 
 
+# face -> (origin, u-end, v-end) corner indices; corner i = x_bit*4 + y_bit*2 + z_bit (0 = min). Matches the Bedrock
+# box-UV unfold [east +X][north -Z][west -X][south +Z] with up/down above: u runs left-to-right, v top-to-bottom.
+UV_CORNERS: Dict[str, Tuple[int, int, int]] = {
+    "north": (6, 2, 4), "south": (3, 7, 1), "east": (7, 6, 5), "west": (2, 3, 0), "up": (7, 3, 6), "down": (4, 0, 5)}
+FACE_NAMES = {(0, 1, 3, 2): "west", (4, 6, 7, 5): "east", (0, 4, 5, 1): "down", (2, 3, 7, 6): "up",
+              (0, 2, 6, 4): "north", (1, 5, 7, 3): "south"}
+
+
+def _textured_face(sheet: Image.Image, tex: Image.Image, rect: Tuple[int, int, int, int],
+                   po: Tuple[float, float], pu: Tuple[float, float], pv: Tuple[float, float],
+                   poly: List[Tuple[float, float]]) -> bool:
+    """Paste the UV rect onto the parallelogram (po, pu, pv). False when the face is edge-on (caller fills flat)."""
+    fx, fy, fw, fh = rect
+    ex, ey = (pu[0] - po[0]) / fw, (pu[1] - po[1]) / fw       # screen step per texel in u
+    gx, gy = (pv[0] - po[0]) / fh, (pv[1] - po[1]) / fh       # screen step per texel in v
+    det = ex * gy - ey * gx
+    if abs(det) < 1e-6 or fw <= 0 or fh <= 0:
+        return False
+    x0, y0 = int(min(p[0] for p in poly)) - 1, int(min(p[1] for p in poly)) - 1
+    x1, y1 = int(max(p[0] for p in poly)) + 2, int(max(p[1] for p in poly)) + 2
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return False
+    # screen S = po + u*(ex,ey) + v*(gx,gy)  =>  (u, v) = inverse(S - po)
+    ia, ib, ic, id_ = gy / det, -gx / det, -ey / det, ex / det
+    c = fx + (ia * (x0 - po[0]) + ib * (y0 - po[1]))
+    f = fy + (ic * (x0 - po[0]) + id_ * (y0 - po[1]))
+    patch = tex.transform((w, h), Image.AFFINE, (ia, ib, c, ic, id_, f), resample=Image.NEAREST)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).polygon([(px - x0, py - y0) for px, py in poly], fill=255)
+    sheet.paste(patch.convert("RGB"), (x0, y0), mask)
+    return True
+
+
 def _color(name: str) -> Tuple[int, int, int]:
     h = hashlib.sha1(name.encode()).digest()
     return (80 + h[0] % 150, 80 + h[1] % 150, 80 + h[2] % 150)
 
 
-def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320) -> Dict[str, Any]:
+def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture: Optional[Image.Image] = None) -> Dict[str, Any]:
+    """With `texture` (RGBA albedo) every face is mapped through its box-UV, so reviewers see the real surface."""
     geo = geometry_of(model)
-    cubes: List[Tuple[str, Corners]] = [(n, pts) for n, _, pts in cube_world_corners(geo) if pts]
+    cube_rows = [(n, c, pts) for n, c, pts in cube_world_corners(geo) if pts]
+    cubes: List[Tuple[str, Corners]] = [(n, pts) for n, _, pts in cube_rows]
+    cube_meta = [c for _, c, _ in cube_rows]
     if not cubes:
         raise ValueError("nothing to render: model has no cubes")
     allb = [aabb_of_corners(pts) for _, pts in cubes]
@@ -58,15 +95,27 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320) -> Dict
         def px(sx: float, sy: float) -> Tuple[float, float]:
             return ox + pad + (sx - x0) * scale, oy + pad + top + (sy - y0) * scale
 
-        faces: List[Tuple[float, str, List[Tuple[float, float]]]] = []
-        for name, cs in cubes:
+        faces: List[Tuple[float, str, List[Tuple[float, float]], Any]] = []
+        for ci, (name, cs) in enumerate(cubes):
             pcs = [proj(*c) for c in cs]
             for f in FACES:
                 depth = sum(pcs[i][2] for i in f) / 4.0
                 poly = [px(pcs[i][0], pcs[i][1]) for i in f]
-                faces.append((depth, name, poly))
-        for _, name, poly in sorted(faces, key=lambda item: -item[0]):
-            d.polygon(poly, fill=_color(name), outline=(20, 20, 20))
+                faces.append((depth, name, poly, (cube_meta[ci], pcs, f)))
+        for _, name, poly, (cube, pcs, f) in sorted(faces, key=lambda item: -item[0]):
+            done = False
+            if texture is not None and "uv" in cube and isinstance(cube["uv"], list):
+                face = FACE_NAMES[f]
+                sx, sy, sz = (-(-float(v) // 1) for v in cube["size"])
+                from .paint import face_rects
+                rect = face_rects(int(cube["uv"][0]), int(cube["uv"][1]), int(sx), int(sy), int(sz))[face]
+                o, u_, v_ = UV_CORNERS[face]
+                done = _textured_face(sheet, texture, rect, px(pcs[o][0], pcs[o][1]), px(pcs[u_][0], pcs[u_][1]),
+                                      px(pcs[v_][0], pcs[v_][1]), poly)
+                if done:
+                    d.polygon(poly, outline=(20, 20, 20))
+            if not done:
+                d.polygon(poly, fill=_color(name), outline=(20, 20, 20))
         d.rectangle([ox, oy, ox + cell - 1, oy + cell - 1], outline=(0, 0, 0))
         d.text((ox + 6, oy + 4), f"[{idx + 1}] {title}", fill=(0, 0, 0), font=font)
         d.text((ox + 6, oy + cell - 14), f"W{ext['w']:g} H{ext['h']:g} D{ext['d']:g}  +X EAST +Y UP +Z SOUTH",

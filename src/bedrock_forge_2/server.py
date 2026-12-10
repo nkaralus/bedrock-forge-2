@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Annotated, Any, Dict, Literal
 
 from mcp.server.mcpserver import MCPServer
+from PIL import Image
 from pydantic import Field
 
-from . import distill_usage, eyes, fences, geometry, os_profile, pack, render, studio, textures, usage_log, worker_manager
+from . import distill_usage, eyes, guide, harness, quality, fences, geometry, os_profile, pack, render, studio, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 
@@ -74,7 +75,8 @@ def forge_status() -> str:
         "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
         "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
         "llama_server": str(llama_exe) if llama_exe else None, "models": models,
-        "recent_usage_summary": usage_log.recent_usage_summary(10)}))
+        "recent_usage_summary": usage_log.recent_usage_summary(10),
+        "loops": harness.detect_loops(usage_log.read_recent(50))}))
 
 
 @mcp.tool()
@@ -160,7 +162,12 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
         rep = geometry.validate(model, kind)
         if not rep.ok:
             raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
-        return render.render_sheet(model, root / ".forge2" / "renders" / f"{fp}.png")
+        tex_file = root / "RP" / "textures" / "entity" / f"{Path(model_file).name.split('.')[0]}.png"
+        tex = None
+        if tex_file.is_file():
+            with Image.open(tex_file) as im:
+                tex = im.convert("RGBA")
+        return render.render_sheet(model, root / ".forge2" / "renders" / f"{fp}.png", texture=tex)
 
     def commit(res: Dict[str, Any]) -> Dict[str, Any]:
         Ledger(root).record("render_rig_views", fp, "structural", f"{res['cubes']} cubes")
@@ -173,26 +180,38 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
 def visual_gate_check(
     project: Project, model_file: ModelFile,
     question: Annotated[str, Field(description="Extra review focus, e.g. 'hull taper and mast height'. May be empty.")] = "",
+    kind: Kind = "block",
 ) -> str:
-    """Send the rendered sheet to the vision reviewer and record a PASS at level 'visual' (needed to package).
+    """Strict quality gate: deterministic checks, then the vision reviewer; records a PASS at level 'visual' (needed to package).
 
-    WHEN TO USE: after render_rig_views on the current model version.
+    WHEN TO USE: after render_rig_views on the current model version. Use kind='entity' for mobs: they must be
+    articulated, textured with a shaded non-flat albedo plus a varied *_mers.png, and have no floating parts.
     DO NOT USE: without a render (it refuses), or when the vision server is down (it fails closed, no pass is
-    recorded and no structural substitute exists).
+    recorded and no structural substitute exists). Flat cubes, untextured or floating models FAIL before Gemma is asked.
     """
     root = _root(project)
-    fp = _project_fp(root, _load(root, model_file))
+    model = _load(root, model_file)
+    fp = _project_fp(root, model)
     Ledger(root).require("render_rig_views", fp)
     sheet = root / ".forge2" / "renders" / f"{fp}.png"
+    stem = Path(model_file).name.split(".")[0]
     frame = _bus.frame("visual_gate", "%VisualGate")
 
     def verify(v: eyes.Verdict) -> None:
         if not v.passed:
             raise ValueError(f"visual gate FAILED: {v.reason}")
+
     def _review() -> eyes.Verdict:
-        if get_reviewer is not _default_get_reviewer or _probe(f"{os_profile.detect().eyes_url}/health"):
+        why = quality.precheck(model, root, stem, kind)
+        if why:
+            return eyes.Verdict(False, "deterministic checks failed: " + "; ".join(why))
+        extra = quality.texture_preview(root, stem) if kind == "entity" else None
+        if get_reviewer is not _default_get_reviewer:
             return get_reviewer()(sheet, question)
-        return worker_manager.run_with_worker("vision", lambda url: eyes.http_reviewer(url)(sheet, question))
+        def ask(url: str) -> eyes.Verdict:
+            return eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, question)
+        eyes_url = os_profile.detect().eyes_url
+        return ask(eyes_url) if _probe(f"{eyes_url}/health") else worker_manager.run_with_worker("vision", ask)
 
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
@@ -245,10 +264,10 @@ def package_pack(project: Project,
 
 @mcp.tool()
 def studio_build(
-    op: Annotated[Literal["create_rig", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+    op: Annotated[Literal["create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
                           "compile_animation", "compile_geo", "paint_pbr", "run_branch"],
-                  Field(description="Studio operation. create_rig: parametric rig from a template or parts. "
+                  Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
                         "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "
                         "watertight mesh field. triangulate_rig: 3D points from view keypoints. relax_and_snap_rig: "
@@ -315,64 +334,66 @@ def _rag2_search(rag2_url: str, query: str, domain: str, limit: int = 3) -> list
 @mcp.tool()
 def forge_guide(
     task: Annotated[str, Field(description="Concrete task or goal you are about to execute.")],
-    repo_path: Annotated[str, Field(description="Optional project name or repo path to inspect (read-only).")] = "",
+    repo_path: Annotated[str, Field(description="Optional project name (under the projects root) to scan, read-only.")] = "",
     error_context: Annotated[str, Field(description="Optional gate, test, or build error output to diagnose.")] = "",
-    model_role: Annotated[str, Field(description="Local worker role ('coder', 'reasoning', 'router') or .gguf model name.")] = "coder",
+    model_role: Annotated[str, Field(description="Local worker for mode 'guide': 'router' (Qwen, default), 'coder', or a .gguf name. "
+                                     "Modes 'audit' and 'loop_break' always use the 'reasoning' model (DeepSeek).")] = "router",
     stage_lessons: Annotated[bool, Field(description="If true, stage repeated failure traps from ai_usage.jsonl into RAG 2 review_staging.")] = False,
+    mode: Annotated[Literal["guide", "audit", "loop_break"], Field(description="guide: scan project, inject Bedrock rules, "
+                    "draft validated studio_build specs (Qwen). audit: DeepSeek explains a spatial/kinematic/gate failure "
+                    "in error_context. loop_break: DeepSeek reads the usage log's loop flags and prescribes a different approach.")] = "guide",
 ) -> str:
-    """Wake a local reasoning/coding model to synthesize a concise execution plan from RAG 2 and workspace state, then shut it down to 0 MB VRAM.
+    """Local-model guidance, then shut the worker down to baseline VRAM. Qwen guides and drafts specs, DeepSeek audits and breaks loops.
 
-    WHEN TO USE: at the start of non-trivial tasks or after a gate/test failure.
-    DO NOT USE: to edit files or run commands (it is read-only guidance).
+    WHEN TO USE: guide at the start of non-trivial tasks; audit or loop_break after a gate/test failure or repeated rejections.
+    DO NOT USE: to edit files or run commands (it is read-only guidance; drafted specs are returned, never executed).
     """
     prof = os_profile.detect()
     frame = _bus.frame("forge_guide", "%PatternIndex")
 
+    def _chat_ask(role: str) -> Any:
+        def run(prompt: str) -> str:
+            def call(url: str) -> str:
+                body = {"messages": [{"role": "user", "content": harness.scrub(prompt)}], "temperature": 0, "max_tokens": 1600}
+                return harness.strip_think(harness.post_json(f"{url}/v1/chat/completions", body, 300)["choices"][0]["message"]["content"])
+            return worker_manager.run_with_worker(role, call)
+        return run
+
     def handler() -> Dict[str, Any]:
-        patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
-        contracts = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
-        ledger_info: Any = None
-        if repo_path:
-            cand = Path(repo_path)
-            if not cand.is_absolute():
-                cand = prof.projects_root / repo_path
-            led_file = cand / ".forge2" / "ledger.json"
-            if led_file.is_file():
-                ledger_info = json.loads(led_file.read_text(encoding="utf-8"))
-
-        usage_summary = usage_log.recent_usage_summary(10)
-        prompt = (
-            f"Task: {task}\n"
-            f"Repo/Project: {repo_path or 'unspecified'}\n"
-            f"Error Context: {error_context[:600] if error_context else 'none'}\n"
-            f"Recent AI Usage: {json.dumps(usage_summary)[:600]}\n"
-            f"RAG2 Patterns: {json.dumps(patterns)[:1000]}\n"
-            f"RAG2 Contracts: {json.dumps(contracts)[:700]}\n"
-            f"Ledger: {json.dumps(ledger_info)[:400]}\n\n"
-            "Give a tight, concrete execution plan: (1) exact Forge 2 tool call order, "
-            "(2) canonical file rules, and (3) failure traps or repeated AI loops to avoid."
-        )
-
-        def _ask(base_url: str) -> str:
-            body = json.dumps({
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0,
-                "max_tokens": 512,
-            }).encode()
-            req = urllib.request.Request(f"{base_url}/v1/chat/completions", body, {"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=120) as r:
-                return json.loads(r.read())["choices"][0]["message"]["content"].strip()
-
-        guidance = worker_manager.run_with_worker(model_role, _ask)
-        out: Dict[str, Any] = {
-            "model_role": model_role,
-            "patterns": patterns,
-            "contracts": contracts,
-            "recent_usage_summary": usage_summary,
-            "guidance": guidance,
-        }
-        if stage_lessons:
-            out["staged_lessons"] = distill_usage.stage_lessons_to_rag2(prof.rag2_url)
+        vram_before = worker_manager.vram_used_mb()
+        rows = usage_log.read_recent(50)
+        flags = harness.detect_loops(rows)
+        out: Dict[str, Any] = {"mode": mode, "loop_flags": flags}
+        try:
+            if mode == "guide":
+                patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
+                contracts = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
+                root = None
+                if repo_path:
+                    cand = Path(repo_path)
+                    root = cand if cand.is_absolute() else prof.projects_root / repo_path
+                state = guide.scan_project(root)
+                brief = guide.briefing(task, state, patterns, usage_log.recent_usage_summary(10), error_context)
+                ask = _chat_ask(model_role)
+                plan_prompt = ("/no_think\nBriefing: " + json.dumps(brief)[:3500] + "\nGive a tight execution plan: (1) exact "
+                               "tool call order, (2) rules that apply, (3) traps to avoid. Max 12 lines.")
+                out.update({"model_role": model_role, "briefing": brief, "patterns": patterns, "contracts": contracts,
+                            "recent_usage_summary": usage_log.recent_usage_summary(10), "guidance": ask(plan_prompt),
+                            "drafted_specs": guide.draft_specs(ask, task, brief, root)})
+            elif mode == "audit":
+                if not error_context:
+                    raise ValueError("audit mode needs error_context (the failing gate or test output)")
+                out["audit"] = harness.audit_failure(error_context, task, ask=_chat_ask("reasoning"))
+            else:
+                out["loop_break"] = harness.break_loop(flags, rows, ask=_chat_ask("reasoning"))
+            if stage_lessons:
+                cands = harness.lesson_candidates(flags, out.get("loop_break", ""))
+                loops = harness.stage_lessons(cands, prof.rag2_url)
+                usage = distill_usage.stage_lessons_to_rag2(prof.rag2_url)
+                out["staged_lessons"] = {"staged": usage["staged"] + loops["staged"], "errors": usage["errors"] + loops["errors"]}
+        finally:
+            worker_manager.release_all()
+            out["vram_mb"] = {"before": vram_before, "after": worker_manager.vram_used_mb()}
         return out
 
     return json.dumps(_bus.run(frame, handler=handler))

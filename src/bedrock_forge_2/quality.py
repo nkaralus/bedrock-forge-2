@@ -1,0 +1,69 @@
+"""Deterministic pre-checks that run BEFORE the vision model, so Gemma only judges what code cannot.
+Entity models must be articulated, textured with a non-flat albedo and a varied MERS map, with no floating parts."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List
+
+from PIL import Image
+
+from . import geometry, paint
+
+
+def _face_rects(model: Dict[str, Any]) -> List[Any]:
+    out = []
+    geo = model["minecraft:geometry"][0]
+    for bone in geo["bones"]:
+        for c in bone.get("cubes", []):
+            if "uv" in c:
+                sx, sy, sz = (-(-v // 1) for v in c["size"])
+                for face, r in paint.face_rects(int(c["uv"][0]), int(c["uv"][1]), int(sx), int(sy), int(sz)).items():
+                    out.append((bone["name"], face, r))
+    return out
+
+
+def precheck(model: Dict[str, Any], root: Path, stem: str, kind: str) -> List[str]:
+    """Reasons the gate must fail without asking the vision model. Empty list means the model may be reviewed."""
+    failures: List[str] = []
+    rep = geometry.validate(model, kind)
+    failures += [f"geometry: {e}" for e in rep.errors if "float" in e.lower() or "disconnected" in e.lower()]
+    if kind != "entity":
+        return failures
+    bones = model["minecraft:geometry"][0]["bones"]
+    pivots = {tuple(b.get("pivot", (0, 0, 0))) for b in bones}
+    if len(bones) < 3 or len(pivots) < 3:
+        failures.append(f"not articulated: {len(bones)} bone(s) / {len(pivots)} distinct pivot(s); need >= 3 of each")
+    tex = Path(root) / "RP" / "textures" / "entity"
+    albedo, mers = tex / f"{stem}.png", tex / f"{stem}_mers.png"
+    if not albedo.is_file():
+        failures.append(f"untextured: RP/textures/entity/{stem}.png is missing (run paint_pbr)")
+        return failures
+    if not mers.is_file() or not (tex / f"{stem}.texture_set.json").is_file():
+        failures.append(f"no PBR: {stem}_mers.png and {stem}.texture_set.json are required")
+    with Image.open(albedo) as im:
+        a = im.convert("RGBA")
+    try:
+        paint.assert_not_flat(a, _face_rects(model))
+    except paint.PaintError as e:
+        failures.append(f"flat or unshaded albedo: {e}")
+    if mers.is_file():
+        with Image.open(mers) as im:
+            m = im.convert("RGBA")
+        vals = {p for p in m.getdata() if p[3] or p[0] or p[1] or p[2]}
+        if len(vals) < 2:
+            failures.append("MERS map is uniform; metalness/roughness must vary across the surface")
+    return failures
+
+
+def texture_preview(root: Path, stem: str, scale: int = 8, max_side: int = 768) -> bytes:
+    """Albedo upscaled with nearest-neighbour on a grey backdrop so the vision model can judge shading."""
+    import io
+    with Image.open(Path(root) / "RP" / "textures" / "entity" / f"{stem}.png") as im:
+        a = im.convert("RGBA")
+    k = max(1, min(scale, max_side // max(a.size)))
+    big = a.resize((a.size[0] * k, a.size[1] * k), Image.NEAREST)
+    bg = Image.new("RGBA", big.size, (216, 218, 220, 255))
+    bg.alpha_composite(big)
+    buf = io.BytesIO()
+    bg.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()

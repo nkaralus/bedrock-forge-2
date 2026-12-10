@@ -10,10 +10,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, geometry, kit, organic, paint, rig as rigmod, solver, spatial
+from . import animation, fences, geometry, keypoints as kpmod, kit, organic, paint, rig as rigmod, solver, spatial
 from .gates import fingerprint
 
-OPS = ("create_rig", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
+OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
        "paint_pbr", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit"})
@@ -103,7 +103,7 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return [model_path(spec.get("out") or spec.get("rig"))]
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
-    name = spec.get("name") if op in ("create_rig", "build_kit") else spec.get("rig")
+    name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
     paths = [rig_path(name)]
     if op == "build_organic_mesh":
         paths.append(mesh_path(name))
@@ -129,6 +129,58 @@ def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"rig": rig.name, "file": rig_path(rig.name), "parts": len(rig.parts),
                  "bounds": rigmod.rig_bounds(rig), "contact_ok": contact["ok"], "floating": contact["floating"]},
                 {rig_path(rig.name): rigmod.dumps(rig)})
+
+
+# Injection point for tests and alternate vision backends: (views, names, context) -> (data|None, raw).
+KEYPOINT_ASK: Optional[kpmod.Ask] = None
+
+
+def _rig_from_reference(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Reference image(s) -> Gemma keypoints -> biped proportions -> create_rig. The vision call only reads; the
+    handler still returns a plan and writes nothing itself. Supplying `keypoints` skips the model entirely."""
+    name = _name(spec.get("name"), "name")
+    if spec.get("template", "biped") != "biped":
+        raise ValueError("rig_from_reference supports template=biped only")
+    names, views = kpmod.BIPED_NAMES, kpmod.VIEWS
+    if spec.get("keypoints") is not None:
+        kps = kpmod.parse_keypoints({"views": spec["keypoints"]}, names, views)
+        source = "supplied"
+    else:
+        refs = spec.get("views")
+        if not isinstance(refs, dict) or "front" not in refs:
+            raise ValueError("rig_from_reference needs views={front: <project-relative png>} or keypoints")
+        paths: Dict[str, str] = {}
+        for v, rel in refs.items():
+            fences.safe_rel(rel)
+            if not ws.root.joinpath(rel).is_file():
+                raise FileNotFoundError(f"reference image {rel!r} not found in the project")
+            paths[v] = str(ws.root / rel)
+        ask = KEYPOINT_ASK
+        if ask is None:
+            from . import worker_manager
+            def run(url: str) -> kpmod.Keypoints:
+                data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), kpmod.vision_ask(url))
+                if data is None:
+                    raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
+                return kpmod.parse_keypoints(data, names, views)
+            kps = worker_manager.run_with_worker("vision", run)
+        else:
+            data, raw, _ = kpmod.gemma_keypoints(paths, names, str(spec.get("context", "")), ask)
+            if data is None:
+                raise ValueError(f"vision model returned no parseable keypoints: {raw[:120]}")
+            kps = kpmod.parse_keypoints(data, names, views)
+        source = "vision"
+        try:
+            kpmod.check_against_silhouette(kps, kpmod.silhouette_span(paths["front"]))
+        except kpmod.KeypointError as e:
+            raise ValueError(str(e)) from e
+    try:
+        params = kpmod.biped_proportions(kps, float(spec.get("height_px", 32)))
+    except kpmod.KeypointError as e:
+        raise ValueError(str(e)) from e
+    plan = _create_rig(ws, {"name": name, "template": "biped", "params": params, "overwrite": spec.get("overwrite")})
+    plan.result.update({"params": params, "source": source})
+    return plan
 
 
 def _place_points(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
@@ -416,7 +468,7 @@ def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 
 
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
-    "create_rig": _create_rig, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
+    "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
     "compile_geo": _compile, "paint_pbr": _paint, "run_branch": _run_branch,
