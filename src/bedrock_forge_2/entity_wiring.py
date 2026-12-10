@@ -57,10 +57,53 @@ def geometry_identifier(geo: Dict[str, Any]) -> str:
     return ident
 
 
-def build_behavior(ident: str, extent: Dict[str, float], health: int, movement: float) -> Dict[str, Any]:
+AI_STATES = ("patrol", "alert", "attack", "damaged")           # values of the <ns>:state entity property (script-driven)
+STATE_ANIMS = ("alert", "attack", "hurt")                       # animations that need the controller
+CONTROLLER_DIR = "RP/animation_controllers"
+
+
+def state_property(ident: str) -> str:
+    return f"{ident.split(':', 1)[0]}:state"
+
+
+def needs_controller(anims: Dict[str, str]) -> bool:
+    return "idle" in anims and any(a in anims for a in STATE_ANIMS)
+
+
+def controller_id(stem: str) -> str:
+    return f"controller.animation.{stem}.main"
+
+
+def build_controller(stem: str, ident: str, anims: Dict[str, str]) -> Dict[str, Any]:
+    """idle <-> walk by movement speed; alert / attack / hurt by the replicated <ns>:state property (one-shot ones return to idle)."""
+    prop = f"q.property('{state_property(ident)}')"
+    moving = "q.modified_move_speed > 0.1"
+    want = {"alert": f"{prop} == 'alert'", "attack": f"{prop} == 'attack'", "hurt": f"{prop} == 'damaged'"}
+    present = [a for a in want if a in anims]
+
+    def go(*skip: str) -> List[Dict[str, str]]:
+        t = [{a: want[a]} for a in present if a not in skip]
+        if "walk" in anims:
+            t.append({"walk": moving})
+        return t
+    states: Dict[str, Any] = {"idle": {"animations": ["idle"], "transitions": go(), "blend_transition": 0.2}}
+    if "walk" in anims:
+        states["walk"] = {"animations": ["walk"], "transitions": [{a: want[a]} for a in present] + [{"idle": f"!({moving})"}], "blend_transition": 0.2}
+    if "alert" in present:
+        states["alert"] = {"animations": ["alert"], "transitions": [{a: want[a]} for a in present if a != "alert"] + [{"idle": f"{prop} != 'alert'"}], "blend_transition": 0.25}
+    for one_shot in ("attack", "hurt"):
+        if one_shot in present:
+            states[one_shot] = {"animations": [one_shot], "transitions": [{"idle": f"q.all_animations_finished || {prop} == 'patrol'"}], "blend_transition": 0.1}
+    return {"format_version": "1.10.0", "animation_controllers": {controller_id(stem): {"initial_state": "idle", "states": states}}}
+
+
+def build_behavior(ident: str, extent: Dict[str, float], health: int, movement: float, state_prop: bool = False) -> Dict[str, Any]:
     stem = ident.split(":", 1)[1]
+    desc: Dict[str, Any] = {"identifier": ident, "is_spawnable": True, "is_summonable": True, "is_experimental": False}
+    if state_prop:
+        desc["properties"] = {state_property(ident): {"type": "enum", "values": list(AI_STATES), "default": "patrol", "client_sync": True}}
     return {"format_version": "1.21.0", "minecraft:entity": {
-        "description": {"identifier": ident, "is_spawnable": True, "is_summonable": True, "is_experimental": False},
+        "description": desc,
         "components": {
             "minecraft:type_family": {"family": [stem, "mob"]},
             "minecraft:health": {"value": health, "max": health},
@@ -78,15 +121,18 @@ def build_behavior(ident: str, extent: Dict[str, float], health: int, movement: 
 
 
 def build_client(ident: str, geometry: str, texture_ref: str, animations: Dict[str, str], material: str,
-                 egg: Optional[Dict[str, str]]) -> Dict[str, Any]:
+                 egg: Optional[Dict[str, str]], controller: Optional[str] = None) -> Dict[str, Any]:
     desc: Dict[str, Any] = {"identifier": ident, "materials": {"default": material}, "textures": {"default": texture_ref},
                             "geometry": {"default": geometry}, "render_controllers": [RENDER_CONTROLLER]}
     if animations:
         desc["animations"] = dict(animations)
         animate: List[Any] = []
-        if "idle" in animations:
+        if controller:
+            desc["animations"]["main"] = controller
+            animate.append("main")
+        elif "idle" in animations:
             animate.append("idle")
-        if "walk" in animations:
+        if "walk" in animations and not controller:
             animate.append({"walk": "query.modified_move_speed > 0.1"})
         if animate:
             desc["scripts"] = {"animate": animate}

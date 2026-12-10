@@ -34,6 +34,9 @@ def default_animations(rig: rigmod.CanonicalRig) -> List[rigmod.Animation]:
     """walk (legs swing in opposition, arms counter-swing) and idle (slow arm sway) from the rig's joint points.
     No motion points -> []. If the preferred leg/arm drivers are missing, one fallback driver (the first joint)
     yields a single 'swing' animation."""
+    from . import character
+    if character.is_character(rig) and any(m.name == "thigh_l_joint" for m in rig.motion_points):
+        return character.animations(rig)
     joints = sorted((m for m in rig.motion_points if m.kind == "joint"), key=lambda m: m.name)
     if not joints:
         return []
@@ -73,6 +76,7 @@ def rig_to_bedrock_animations(rig: rigmod.CanonicalRig, identifier: Optional[str
     doc: Dict[str, Any] = {}
     for a in chosen:
         per_bone: Dict[str, Dict[str, List[float]]] = {}
+        per_pos: Dict[str, Dict[str, List[float]]] = {}
         for tr in a.tracks:
             mp = mps[tr.point]
             if mp.bone not in bones:
@@ -86,13 +90,13 @@ def rig_to_bedrock_animations(rig: rigmod.CanonicalRig, identifier: Optional[str
             unit = [x / n for x in mp.axis]
             for k in tr.keys:
                 deg = clamp_deg(rig, tr.point, k.deg)
-                cur = per_bone.setdefault(mp.bone, {}).setdefault(_fmt(k.t), [0.0, 0.0, 0.0])
+                cur = (per_pos if tr.channel == "position" else per_bone).setdefault(mp.bone, {}).setdefault(_fmt(k.t), [0.0, 0.0, 0.0])
                 for i in range(3):
                     cur[i] = round(cur[i] + unit[i] * deg, 4)
         bone_doc: Dict[str, Any] = {}
-        for bone, frames in per_bone.items():
-            order = sorted(frames, key=float)
-            rot = {t: ({"post": frames[t], "lerp_mode": "catmullrom"} if eased else frames[t]) for t in order}
-            bone_doc[bone] = {"rotation": rot}
+        for channel, table in (("rotation", per_bone), ("position", per_pos)):
+            for bone, frames in table.items():
+                order = sorted(frames, key=float)
+                bone_doc.setdefault(bone, {})[channel] = {t: ({"post": frames[t], "lerp_mode": "catmullrom"} if eased else frames[t]) for t in order}
         doc[f"animation.{ident}.{a.name}"] = {"loop": a.loop, "animation_length": a.length, "bones": bone_doc}
     return {"format_version": FORMAT_VERSION, "animations": doc}, warnings

@@ -293,7 +293,7 @@ def test_full_pipeline_rig_to_validated_rendered_model(project):
     out = sb(p, "compile_geo", {"rig": "bob", "kind": "entity"})
     assert out["file"] == "src/models/bob.geo.json" and out["cubes"] == 6
     rep = json.loads(server.model_validate(p, out["file"], "entity"))
-    assert rep["ok"], rep
+    assert not rep["ok"] and any("articulation: too few bones: 6" in e and "no secondary joints" in "".join(rep["errors"]) for e in rep["errors"]), rep   # Steve tier fails closed
     assert json.loads(server.render_rig_views(p, out["file"], "entity"))["cubes"] == 6
     assert json.loads(server.export_model(p, out["file"], "bob"))["exported"] == "RP/models/entity/bob.geo.json"
 
@@ -338,7 +338,7 @@ def test_patch_rig_add_part_and_mirror_stay_inside_residual_domain(project):
 
 def test_organic_flow_and_relax_and_triangulate_ops(project):
     p = "demo_ship"
-    sb(p, "create_rig", {"name": "bob", "template": "biped"})
+    sb(p, "create_rig", {"name": "bob", "template": "humanoid"})
     mesh = sb(p, "build_organic_mesh", {"rig": "bob", "detail_level": 1})
     assert mesh["stats"]["watertight"] and (project / mesh["mesh"]).is_file()
     comp = sb(p, "compile_geo", {"rig": "bob", "out": "bob_organic"})

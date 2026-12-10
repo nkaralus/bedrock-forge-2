@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, worker_manager
+from . import concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -147,6 +147,8 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
     def _validate() -> Dict[str, Any]:
         model = _load(root, model_file)
         rep = geometry.validate(model, kind)
+        if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
+            rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
         rep.errors.extend(textures.validate_pack_textures(root))
         return {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
 
@@ -211,21 +213,33 @@ def visual_gate_check(
         if not v.passed:
             raise ValueError(f"visual gate FAILED: {v.reason}")
 
+    critique: list = []
+
     def _review() -> eyes.Verdict:
         why = quality.precheck(model, root, stem, kind)
         if why:
             return eyes.Verdict(False, "deterministic checks failed: " + "; ".join(why))
         extra = quality.texture_preview(root, stem) if kind == "entity" else None
+        art = concept.find_concept(root, stem)
+
+        def ask(url: str) -> eyes.Verdict:
+            v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, question)
+            if art is None or not v.passed:
+                return v
+            match, notes = concept.parse_compare(concept.compare_ask(url)(art, sheet, question))   # same worker: one load, one release
+            critique.extend(notes)
+            if not match:
+                return eyes.Verdict(False, "concept mismatch: " + (" | ".join(f"{i + 1}. {n}" for i, n in enumerate(notes)) or "the model does not read as the concept"))
+            return v
         if get_reviewer is not _default_get_reviewer:
             return get_reviewer()(sheet, question)
-        def ask(url: str) -> eyes.Verdict:
-            return eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, question)
         eyes_url = os_profile.detect().eyes_url
         return ask(eyes_url) if _probe(f"{eyes_url}/health") else worker_manager.run_with_worker("vision", ask)
 
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
-    return json.dumps({"passed": True, "reason": v.reason, "fingerprint": fp})
+    return json.dumps({"passed": True, "reason": v.reason, "fingerprint": fp, "critique_notes": critique,
+                       "concept_compared": concept.find_concept(root, stem) is not None})
 
 
 @mcp.tool()
@@ -283,7 +297,7 @@ def package_pack(project: Project,
 @mcp.tool()
 @harnessed("studio_build")
 def studio_build(
-    op: Annotated[Literal["create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+    op: Annotated[Literal["generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
                           "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "

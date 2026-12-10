@@ -65,6 +65,30 @@ class HFImageEngine:
 
     def release(self) -> None:
         self._pipe = None
+        free_gpu()
+
+
+def free_gpu() -> None:
+    """Return the GPU to its baseline after an image generation: drop Python garbage, then the CUDA cache when torch is loaded."""
+    import gc
+    import sys
+    gc.collect()
+    torch = sys.modules.get("torch")   # never import torch just to clean up
+    if torch is not None and getattr(torch, "cuda", None) is not None:
+        try:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+        except Exception:  # noqa: BLE001 - cleanup must never mask the real result
+            pass
+
+
+def generate_concept_image(prompt: str, width: int, height: int, seed: int, backend: str = "sdxl", models_dir: Optional[Path] = None) -> Any:
+    """Concept-art entry: one image, and the GPU is released in finally: whatever happens (VRAM delta back to 0)."""
+    try:
+        return generate_detail(prompt, width, height, seed, backend, models_dir)
+    finally:
+        free_gpu()
 
 
 def generate_detail(prompt: str, width: int, height: int, seed: int, backend: str = "sdxl", models_dir: Optional[Path] = None) -> Any:

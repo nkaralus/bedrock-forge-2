@@ -47,6 +47,7 @@ class Part(BaseModel):
     inflate: float = 0.0
     taper: Optional[List[float]] = None  # [top_x, top_z] fraction of the base kept at the top (stepped frustum)
     mirror_of: Optional[str] = None
+    taper_to: Literal["top", "bottom"] = "top"  # which end the taper narrows: "top" (default, frustum) or "bottom" (limbs wide at the joint)
 
     @field_validator("id")
     @classmethod
@@ -144,6 +145,7 @@ class Track(BaseModel):
     model_config = ConfigDict(extra="forbid")
     point: str
     keys: List[Key]
+    channel: Literal["rotation", "position"] = "rotation"   # position: deg is px of translation along the point's axis
 
     @model_validator(mode="after")
     def _sorted(self) -> "Track":
@@ -246,6 +248,22 @@ def dump_rig_part(model: BaseModel) -> Dict[str, Any]:
 
 def dumps(rig: CanonicalRig) -> str:
     return json.dumps(dump_rig(rig), indent=2, sort_keys=True) + "\n"
+
+
+def part_layers(p: Part) -> List[Tuple[Vec3, Vec3]]:
+    """Boxes a part is made of: one box, or the stepped frustum layers when it has a taper (the shape build_model compiles)."""
+    lo, hi = box_of(p)
+    if not p.taper:
+        return [(lo, hi)]
+    ny = max(p.subdivide[1], 2)
+    cx, cz = p.min[0] + p.size[0] / 2, p.min[2] + p.size[2] / 2
+    out: List[Tuple[Vec3, Vec3]] = []
+    for j in range(ny):
+        f = (j + 0.5) / ny if p.taper_to == "top" else (ny - j - 0.5) / ny    # 0 at the wide end, 1 at the narrow end
+        wx, wz = p.size[0] * (1 - (1 - p.taper[0]) * f), p.size[2] * (1 - (1 - p.taper[1]) * f)
+        y0 = p.min[1] + j * p.size[1] / ny
+        out.append(([cx - wx / 2, y0, cz - wz / 2], [cx + wx / 2, y0 + p.size[1] / ny, cz + wz / 2]))
+    return out
 
 
 def box_of(p: Part) -> Tuple[Vec3, Vec3]:
@@ -356,7 +374,10 @@ def template_parts(template: str, params: Optional[Dict[str, Any]] = None) -> Li
             _p("cabin", "deck", [-beam / 4, h, -length / 8], [beam / 2, h / 2, length / 4]),
             _p("mast", "deck", [-beam / 8, h, length / 4], [beam / 4, mast, beam / 4], [0, h, length / 4 + beam / 8]),
         ]
-    raise RigError(f"unknown template {template!r}; use biped, quadruped, hull or explicit parts")
+    if template == "humanoid":
+        from . import character
+        return character.humanoid_parts(prm)
+    raise RigError(f"unknown template {template!r}; use humanoid, biped, quadruped, hull or explicit parts")
 
 
 def expand_arrays(parts: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -427,6 +448,10 @@ def place_motion_points(rig: CanonicalRig, points: Optional[Sequence[Dict[str, A
         for p in rig.parts:
             if p.parent:
                 wanted.append({"name": f"{p.id}_joint", "bone": p.id, "position": pivot_of(p), "kind": "joint"})
+    if auto:
+        from . import character
+        if character.is_character(rig):   # multi-axis points (yaw, roll, flare, bob) with joint-specific limits override the generic hinges
+            wanted += character.motion_points(rig)
     for spec in points or []:
         if not isinstance(spec, dict) or "name" not in spec or "bone" not in spec or "position" not in spec:
             raise RigError("each point needs name, bone, position")

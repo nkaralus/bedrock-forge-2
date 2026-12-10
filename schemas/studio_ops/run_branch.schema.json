@@ -16,6 +16,8 @@
             "op": {
               "type": "string",
               "enum": [
+                "generate_concept",
+                "analyze_concept",
                 "create_rig",
                 "rig_from_reference",
                 "place_motion_points",

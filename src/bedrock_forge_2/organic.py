@@ -37,7 +37,7 @@ def build_field(rig: rigmod.CanonicalRig, cell: float, sigma: float) -> Dict[str
     n = [int(math.ceil((hi[i] + pad - origin[i]) / cell)) + 1 for i in range(3)]
     if n[0] * n[1] * n[2] > MAX_GRID_POINTS:
         raise OrganicError(f"grid {n} exceeds {MAX_GRID_POINTS} points; increase cell")
-    boxes = [(p.min, [p.min[i] + p.size[i] for i in range(3)]) for p in rig.parts]
+    boxes = [layer for p in rig.parts for layer in rigmod.part_layers(p)]    # tapered parts contribute their stepped layers
     inv = 1.0 / (sigma * sigma)
     f = [[[0.0] * n[2] for _ in range(n[1])] for _ in range(n[0])]
     for i in range(n[0]):
@@ -193,14 +193,14 @@ def field_cubes(rig: rigmod.CanonicalRig, cell: float, sigma: float, level: floa
     """Occupied field voxels -> greedy-merged boxes grouped by the nearest part (bone name)."""
     field = build_field(rig, cell, sigma)
     f, n, o, h = field["f"], field["n"], field["origin"], field["cell"]
-    boxes = {p.id: rigmod.box_of(p) for p in rig.parts}
+    boxes = {p.id: rigmod.part_layers(p) for p in rig.parts}
     owner: Dict[Tuple[int, int, int], str] = {}
     for i in range(n[0]):
         for j in range(n[1]):
             for k in range(n[2]):
                 if f[i][j][k] >= level:
                     c = (o[0] + i * h, o[1] + j * h, o[2] + k * h)
-                    owner[(i, j, k)] = min(boxes, key=lambda pid: (_dist_outside(c, *boxes[pid]), pid))
+                    owner[(i, j, k)] = min(boxes, key=lambda pid: (min(_dist_outside(c, *b) for b in boxes[pid]), pid))
     done: set = set()
     out: Dict[str, List[Dict[str, List[float]]]] = {}
     total = 0

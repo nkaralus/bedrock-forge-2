@@ -11,6 +11,27 @@ from . import geometry, paint
 
 
 MIN_ENTITY_CUBES = 6
+MIN_ENTITY_BONES = 14      # a flat 6-bone Steve skeleton has no elbows, knees, neck or pelvis
+MIN_CHAIN_DEPTH = 4        # deepest parent chain, root = 1 (e.g. chest -> shoulder -> upper_arm -> forearm)
+
+
+def articulation_failures(bones: List[Dict[str, Any]]) -> List[str]:
+    """Steve-tier rigs fail closed: an entity needs >= MIN_ENTITY_BONES bones and secondary joints (a parent chain >= MIN_CHAIN_DEPTH)."""
+    parent = {b.get("name"): b.get("parent") for b in bones}
+    depth = 0
+    for name in parent:
+        d, cur, seen = 1, parent.get(name), set()
+        while cur is not None and cur in parent and cur not in seen:
+            seen.add(cur)
+            d, cur = d + 1, parent.get(cur)
+        depth = max(depth, d)
+    out: List[str] = []
+    if len(bones) < MIN_ENTITY_BONES:
+        out.append(f"too few bones: {len(bones)}; a character needs >= {MIN_ENTITY_BONES} articulated bones "
+                   "(pelvis, neck, jaw, upper arm / forearm / hand, thigh / shin / foot); use create_rig template=humanoid")
+    if depth < MIN_CHAIN_DEPTH:
+        out.append(f"no secondary joints: deepest bone chain is {depth}; elbows, knees and a neck need a chain of >= {MIN_CHAIN_DEPTH}")
+    return out
 
 
 def _face_rects(model: Dict[str, Any]) -> List[Any]:
@@ -33,6 +54,7 @@ def precheck(model: Dict[str, Any], root: Path, stem: str, kind: str) -> List[st
     if kind != "entity":
         return failures
     bones = model["minecraft:geometry"][0]["bones"]
+    failures += articulation_failures(bones)
     pivots = {tuple(b.get("pivot", (0, 0, 0))) for b in bones}
     if len(bones) < 3 or len(pivots) < 3:
         failures.append(f"not articulated: {len(bones)} bone(s) / {len(pivots)} distinct pivot(s); need >= 3 of each")

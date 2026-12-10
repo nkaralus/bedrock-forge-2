@@ -137,6 +137,18 @@
         "type": "string",
         "maxLength": 300
       },
+      "controller": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "state_property": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "wrote": {
         "type": "array",
         "items": {
@@ -157,6 +169,7 @@
   "invariants": [
     "Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].",
     "Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.",
+    "When idle plus any of alert / attack / hurt exist, an animation controller is generated at RP/animation_controllers/<name>.animation_controllers.json (idle, walk, alert, attack, hurt states; transitions on q.modified_move_speed and q.property('<ns>:state')), wired as animations.main + scripts.animate [\"main\"], and the BP entity declares the client-synced enum property <ns>:state (patrol, alert, attack, damaged).",
     "Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.",
     "Every entity is is_spawnable true with visible spawn_egg colors and item.spawn_egg.entity.<id>.name in en_US.lang (there is no opt-out).",
     "manual=true (default) also writes the Forge Test Manual: BP/items/forge_test_manual.json, its icon and lang, BP/scripts/forge_manual.js, a regenerated BP/scripts/test_manifest.js (every entity/item/block with its checklist, kept in src/test_plan.json) and the script module + server-ui dependency in BP/manifest.json.",
@@ -190,6 +203,7 @@
     "BP/entities/<name>.json",
     "RP/entity/<name>.entity.json",
     "RP/texts/en_US.lang",
+    "RP/animation_controllers/<name>.animation_controllers.json (when state animations exist)",
     "RP/texts/languages.json (only when missing)"
   ]
 }

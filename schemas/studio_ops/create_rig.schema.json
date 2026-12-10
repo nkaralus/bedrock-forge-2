@@ -16,6 +16,7 @@
       "template": {
         "type": "string",
         "enum": [
+          "humanoid",
           "biped",
           "quadruped",
           "hull"
@@ -53,6 +54,50 @@
             "minimum": 0.4,
             "maximum": 2.5,
             "default": 1
+          },
+          "shoulder_scale": {
+            "type": "number",
+            "minimum": 0.6,
+            "maximum": 2,
+            "default": 1
+          },
+          "bulk": {
+            "type": "number",
+            "minimum": 0.6,
+            "maximum": 1.8,
+            "default": 1
+          },
+          "taper_arm": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 1,
+            "default": 0.75
+          },
+          "taper_leg": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 1,
+            "default": 0.8
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pauldrons",
+                "spine_ridge",
+                "chest_core",
+                "crest",
+                "tail",
+                "claws",
+                "horns"
+              ]
+            },
+            "maxItems": 7
+          },
+          "asymmetric": {
+            "type": "boolean",
+            "default": false
           },
           "length": {
             "type": "number",
@@ -224,6 +269,11 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]{0,31}$",
         "description": "name of an extract_keypoints result; drives the biped proportions"
+      },
+      "from_concept": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "name of an analyze_concept result; builds the humanoid template from the concept breakdown (explicit params win)"
       }
     },
     "additionalProperties": false,
@@ -244,6 +294,11 @@
       {
         "required": [
           "from_keypoints"
+        ]
+      },
+      {
+        "required": [
+          "from_concept"
         ]
       }
     ]
@@ -315,7 +370,7 @@
       "op": "create_rig",
       "spec": {
         "name": "bob",
-        "template": "biped"
+        "template": "humanoid"
       },
       "project": "demo_mob"
     }

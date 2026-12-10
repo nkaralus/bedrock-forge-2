@@ -90,6 +90,11 @@
         "minimum": 0,
         "maximum": 1,
         "default": 0.5
+      },
+      "from_concept": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "name of an analyze_concept result: its material zones and palette paint the bones (explicit materials/colors win)"
       }
     },
     "additionalProperties": false,

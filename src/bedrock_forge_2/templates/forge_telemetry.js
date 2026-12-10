@@ -65,6 +65,15 @@ export function reportAiState(entity, state) {
   const to = ident(state, "s");
   const from = aiStates.get(id);
   aiStates.set(id, to);
+  if (entity.setProperty && typeof entity.typeId === "string") {
+    const colon = entity.typeId.indexOf(":");
+    const ns = colon > 0 ? entity.typeId.slice(0, colon) : "forge";
+    try {
+      entity.setProperty(`${ns}:state`, to);
+    } catch (e) {
+      // entity may not have the property registered
+    }
+  }
   if (from === undefined || from === to) return;
   enqueue({ kind: "ai_state", tick: system.currentTick, entity: ident(entity.typeId, "e"), from, to });
 }

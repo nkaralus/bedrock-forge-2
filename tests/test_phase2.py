@@ -97,7 +97,7 @@ def test_rig_from_reference_scales_the_template(project, monkeypatch):
 # ---------------------------------------------------------- strict visual gate
 
 def entity_project(project):
-    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "biped"}},
+    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "humanoid"}},
                                               {"op": "compile_geo", "spec": {"rig": "bob", "kind": "entity"}}]})
     return "src/models/bob.geo.json"
 

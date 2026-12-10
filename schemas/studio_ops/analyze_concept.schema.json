@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/analyze_concept",
+  "title": "studio_build:analyze_concept",
+  "tool": "studio_build",
+  "op": "analyze_concept",
+  "when": "After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "direction": {
+        "type": "object"
+      },
+      "context": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "vision",
+          "supplied"
+        ]
+      },
+      "proportions": {
+        "type": "object"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "tapers": {
+        "type": "object"
+      },
+      "materials": {
+        "type": "object"
+      },
+      "dropped": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "name",
+      "file",
+      "source",
+      "proportions",
+      "attachments",
+      "tapers",
+      "materials",
+      "dropped",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Numbers are clamped, unknown attachments and materials dropped and reported.",
+    "An empty reading is refused.",
+    "Writes src/concepts/<name>/direction.json only."
+  ],
+  "failure_traps": [
+    "No concept image and no supplied direction.",
+    "Vision reply not parseable JSON.",
+    "Direction exists without overwrite=true."
+  ],
+  "vram_budget": {
+    "peak_mb": 3800,
+    "workers": [
+      "gemma"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "analyze_concept",
+      "spec": {
+        "name": "warden",
+        "direction": {
+          "proportions": {
+            "shoulder_scale": 1.3
+          },
+          "attachments": [
+            "pauldrons",
+            "chest_core"
+          ]
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/concepts/<name>/direction.json"
+  ]
+}

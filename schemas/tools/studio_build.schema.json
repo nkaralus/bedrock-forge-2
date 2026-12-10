@@ -26,6 +26,8 @@
           "compile_geo",
           "paint_pbr",
           "compile_entity",
+          "generate_concept",
+          "analyze_concept",
           "extract_keypoints",
           "budget_lod",
           "collect_telemetry",

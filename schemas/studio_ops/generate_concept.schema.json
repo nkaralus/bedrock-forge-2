@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/generate_concept",
+  "title": "studio_build:generate_concept",
+  "tool": "studio_build",
+  "op": "generate_concept",
+  "when": "Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 200,
+        "default": ""
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "sdxl",
+          "sd15",
+          "flux"
+        ],
+        "default": "sdxl"
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647,
+        "default": 1
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 2048,
+        "default": 1024
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 2048,
+        "default": 512
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "subject"
+        ]
+      },
+      {
+        "required": [
+          "source"
+        ]
+      }
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "origin": {
+        "type": "string",
+        "enum": [
+          "hf_image",
+          "imported"
+        ]
+      },
+      "bytes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "name",
+      "file",
+      "origin",
+      "bytes",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Writes src/concepts/<name>/turnaround.png and meta.json only.",
+    "Generation releases the GPU afterwards (VRAM delta 0).",
+    "An imported source replaces generation."
+  ],
+  "failure_traps": [
+    "Neither subject nor source.",
+    "Concept exists without overwrite=true.",
+    "Image backend not installed: refused, nothing written (import a PNG instead)."
+  ],
+  "vram_budget": {
+    "peak_mb": 7000,
+    "workers": [
+      "sdxl"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "generate_concept",
+      "spec": {
+        "name": "warden",
+        "subject": "armoured stone warden with a glowing chest core"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/concepts/<name>/turnaround.png",
+    "src/concepts/<name>/meta.json"
+  ]
+}

@@ -442,7 +442,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -499,6 +499,8 @@ _No parameters._
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
+| `generate_concept` | Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept. |
+| `analyze_concept` | After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it. |
 | `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
 | `budget_lod` | Before shipping an in-game controller: how many ops per tick fit the time share, how many ticks a job needs, and which LOD tier a viewer gets (read-only). |
 | `collect_telemetry` | After an in-game session: normalise ContentLog / dynamic-property telemetry (tick ms, entity counts, AI state transitions, friction signals) into engine-telemetry-bus frames and exact statistics. |
@@ -513,13 +515,14 @@ _No parameters._
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
 | `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
-| `template` | `biped` \| `quadruped` \| `hull` |  |  |  |
+| `template` | `humanoid` \| `biped` \| `quadruped` \| `hull` |  |  |  |
 | `params` | object |  |  | Template parameters; unknown keys refused |
 | `parts` | array[object] (1..64) |  |  |  |
 | `overwrite` | boolean |  | false |  |
 | `from_keypoints` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an extract_keypoints result; drives the biped proportions |
+| `from_concept` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an analyze_concept result; builds the humanoid template from the concept breakdown (explicit params win) |
 
-At least one of: `template`, `parts`, `from_keypoints`.
+At least one of: `template`, `parts`, `from_keypoints`, `from_concept`.
 
 **Returns**
 
@@ -558,7 +561,7 @@ At least one of: `template`, `parts`, `from_keypoints`.
     "op": "create_rig",
     "spec": {
       "name": "bob",
-      "template": "biped"
+      "template": "humanoid"
     },
     "project": "demo_mob"
   }
@@ -1368,6 +1371,7 @@ At least one of: `modules`, `rows`.
 | `prompt` | string |  | "" | len <= 300 |
 | `image_backend` | `sdxl` \| `sd15` \| `flux` |  | "sdxl" |  |
 | `detail_weight` | number |  | 0.5 | >= 0, <= 1 |
+| `from_concept` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | name of an analyze_concept result: its material zones and palette paint the bones (explicit materials/colors win) |
 
 **Returns**
 
@@ -1452,12 +1456,15 @@ At least one of: `modules`, `rows`.
 | `collision_box` | object |  |
 | `spawn_egg` | object | yes |
 | `test_manual` | string |  |
+| `controller` | ['string', 'null'] |  |
+| `state_property` | ['string', 'null'] |  |
 | `wrote` | array[string] (0..*) | yes |
 
 **Invariants**
 
 - Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].
 - Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.
+- When idle plus any of alert / attack / hurt exist, an animation controller is generated at RP/animation_controllers/<name>.animation_controllers.json (idle, walk, alert, attack, hurt states; transitions on q.modified_move_speed and q.property('<ns>:state')), wired as animations.main + scripts.animate ["main"], and the BP entity declares the client-synced enum property <ns>:state (patrol, alert, attack, damaged).
 - Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.
 - Every entity is is_spawnable true with visible spawn_egg colors and item.spawn_egg.entity.<id>.name in en_US.lang (there is no opt-out).
 - manual=true (default) also writes the Forge Test Manual: BP/items/forge_test_manual.json, its icon and lang, BP/scripts/forge_manual.js, a regenerated BP/scripts/test_manifest.js (every entity/item/block with its checklist, kept in src/test_plan.json) and the script module + server-ui dependency in BP/manifest.json.
@@ -1473,7 +1480,7 @@ At least one of: `modules`, `rows`.
 
 **VRAM budget:** 0 MiB peak (CPU only)
 
-**Writes:** `BP/entities/<name>.json`, `RP/entity/<name>.entity.json`, `RP/texts/en_US.lang`, `RP/texts/languages.json (only when missing)`
+**Writes:** `BP/entities/<name>.json`, `RP/entity/<name>.entity.json`, `RP/texts/en_US.lang`, `RP/animation_controllers/<name>.animation_controllers.json (when state animations exist)`, `RP/texts/languages.json (only when missing)`
 
 **Example**
 
@@ -1486,6 +1493,134 @@ At least one of: `modules`, `rows`.
       "rig": "bob",
       "identifier": "forge:bob",
       "health": 20
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `generate_concept`
+
+**When:** Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `subject` | string |  | "" | len <= 200 |
+| `source` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `backend` | `sdxl` \| `sd15` \| `flux` |  | "sdxl" |  |
+| `seed` | integer |  | 1 | >= 0, <= 2147483647 |
+| `width` | integer |  | 1024 | >= 256, <= 2048 |
+| `height` | integer |  | 512 | >= 256, <= 2048 |
+| `overwrite` | boolean |  | false |  |
+
+At least one of: `subject`, `source`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `name` | string | yes |
+| `file` | string | yes |
+| `origin` | `hf_image` \| `imported` | yes |
+| `bytes` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Writes src/concepts/<name>/turnaround.png and meta.json only.
+- Generation releases the GPU afterwards (VRAM delta 0).
+- An imported source replaces generation.
+
+**Failure traps**
+
+- Neither subject nor source.
+- Concept exists without overwrite=true.
+- Image backend not installed: refused, nothing written (import a PNG instead).
+
+**VRAM budget:** 7000 MiB peak (sdxl)
+
+**Writes:** `src/concepts/<name>/turnaround.png`, `src/concepts/<name>/meta.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "generate_concept",
+    "spec": {
+      "name": "warden",
+      "subject": "armoured stone warden with a glowing chest core"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `analyze_concept`
+
+**When:** After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `direction` | object |  |  |  |
+| `context` | string |  | "" | len <= 300 |
+| `overwrite` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `name` | string | yes |
+| `file` | string | yes |
+| `source` | `vision` \| `supplied` | yes |
+| `proportions` | object | yes |
+| `attachments` | array[string] (0..*) | yes |
+| `tapers` | object | yes |
+| `materials` | object | yes |
+| `dropped` | array[string] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Numbers are clamped, unknown attachments and materials dropped and reported.
+- An empty reading is refused.
+- Writes src/concepts/<name>/direction.json only.
+
+**Failure traps**
+
+- No concept image and no supplied direction.
+- Vision reply not parseable JSON.
+- Direction exists without overwrite=true.
+
+**VRAM budget:** 3800 MiB peak (gemma)
+
+**Writes:** `src/concepts/<name>/direction.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "analyze_concept",
+    "spec": {
+      "name": "warden",
+      "direction": {
+        "proportions": {
+          "shoulder_scale": 1.3
+        },
+        "attachments": [
+          "pauldrons",
+          "chest_core"
+        ]
+      }
     },
     "project": "demo_mob"
   }

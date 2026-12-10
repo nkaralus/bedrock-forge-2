@@ -10,10 +10,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
-OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
+OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
        "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
@@ -125,6 +125,11 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
                 raise ValueError("run_branch steps must be {op, spec} objects and cannot nest run_branch")
             out += targets(st.get("op"), st.get("spec") or {})
         return sorted(set(out))
+    if op == "generate_concept":
+        c = concept.concept_paths(_name(spec.get("name"), "name"))
+        return [c["image"], c["meta"]]
+    if op == "analyze_concept":
+        return [concept.concept_paths(_name(spec.get("name"), "name"))["direction"]]
     if op == "compile_geo":
         return [model_path(spec.get("out") or spec.get("rig"))]
     if op == "extract_keypoints":
@@ -132,7 +137,7 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     if op == "collect_telemetry":
         return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
     if op == "compile_entity":
-        return entity_paths(spec.get("name") or spec.get("rig")) + (MANUAL_PATHS if spec.get("manual", True) else [])
+        return entity_paths(spec.get("name") or spec.get("rig")) + [f"{entity_wiring.CONTROLLER_DIR}/{_name(spec.get('name') or spec.get('rig'), 'name')}.animation_controllers.json"] + (MANUAL_PATHS if spec.get("manual", True) else [])
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -153,6 +158,82 @@ def read_rig(ws: "Workspace", name: str) -> rigmod.CanonicalRig:
 
 # ------------------------------------------------------------------ ops
 
+# Injection point for tests and alternate vision backends: (image path, context) -> (direction dict | None, raw).
+CONCEPT_ASK: Optional[Callable[[Path, str], Tuple[Optional[Dict[str, Any]], str]]] = None
+
+
+def _png_bytes(img: Any) -> bytes:
+    import io
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _generate_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Concept turnaround for a mob: generated with HFImageEngine (GPU released afterwards) or imported from a project PNG
+    (a user reference or an image made elsewhere). The image is the art direction for analyze_concept and the gate."""
+    name = _name(spec.get("name"), "name")
+    paths = concept.concept_paths(name)
+    if ws.exists(paths["image"]) and not spec.get("overwrite"):
+        raise ValueError(f"{paths['image']} already exists; pass overwrite=true")
+    if spec.get("source") is not None:
+        fences.safe_rel(spec["source"])
+        if not ws.root.joinpath(spec["source"]).is_file():
+            raise FileNotFoundError(f"concept source {spec['source']!r} not found in the project")
+        from PIL import Image
+        with Image.open(ws.root / spec["source"]) as im:
+            data, origin, prompt = _png_bytes(im), "imported", None
+    else:
+        subject = spec.get("subject")
+        if not isinstance(subject, str) or len(subject.strip()) < 3:
+            raise ValueError("generate_concept needs a subject description or a source image")
+        prompt = concept.turnaround_prompt(subject)
+        backend = spec.get("backend", "sdxl")
+        try:
+            img = image_engine.generate_concept_image(prompt, int(spec.get("width", 1024)), int(spec.get("height", 512)),
+                                                      int(spec.get("seed", 1)), backend)
+        except image_engine.EngineError as e:
+            raise ValueError(f"concept generation failed: {e}") from e
+        data, origin = _png_bytes(img), "hf_image"
+    meta = {"name": name, "origin": origin, "prompt": prompt, "backend": spec.get("backend") if origin == "hf_image" else None,
+            "seed": spec.get("seed", 1) if origin == "hf_image" else None, "source": spec.get("source")}
+    return Plan({"name": name, "file": paths["image"], "origin": origin, "bytes": len(data)},
+                {paths["image"]: data, paths["meta"]: json.dumps(meta, indent=2) + "\n"})
+
+
+def _analyze_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Gemma reads the concept turnaround into a validated direction (proportions, attachments, tapers, material zones, palette).
+    Supplying `direction` skips the model; either way the result passes concept.validate_direction before it is stored."""
+    name = _name(spec.get("name"), "name")
+    paths = concept.concept_paths(name)
+    if ws.exists(paths["direction"]) and not spec.get("overwrite"):
+        raise ValueError(f"{paths['direction']} already exists; pass overwrite=true")
+    if spec.get("direction") is not None:
+        raw_dir, source = spec["direction"], "supplied"
+    else:
+        if not ws.exists(paths["image"]):
+            raise FileNotFoundError(f"{paths['image']} does not exist; run studio_build op=generate_concept first")
+        image = ws.root / paths["image"]
+        ask = CONCEPT_ASK
+        context = str(spec.get("context", ""))
+        if ask is None:
+            from . import worker_manager
+            raw_dir, raw = worker_manager.run_with_worker("vision", lambda url: concept.concept_ask(url)(image, context))
+        else:
+            raw_dir, raw = ask(image, context)
+        if raw_dir is None:
+            raise ValueError(f"vision model returned no parseable direction: {str(raw)[:120]}")
+        source = "vision"
+    try:
+        d = concept.validate_direction(raw_dir)
+    except concept.ConceptError as e:
+        raise ValueError(str(e)) from e
+    doc = {"name": name, "source": source, **d}
+    return Plan({"name": name, "file": paths["direction"], "source": source, "proportions": d["proportions"], "attachments": d["attachments"],
+                 "tapers": d["tapers"], "materials": d["materials"], "dropped": d["dropped"]},
+                {paths["direction"]: json.dumps(doc, indent=2) + "\n"})
+
+
 def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     spec = dict(spec)
     ref = spec.pop("from_keypoints", None)
@@ -164,6 +245,15 @@ def _create_rig(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             raise ValueError("from_keypoints drives the biped template only")
         spec["template"] = "biped"
         spec["params"] = {**json.loads(ws.read_text(rel))["params"], **(spec.get("params") or {})}
+    cname = spec.pop("from_concept", None)
+    if cname is not None:   # Gemma's validated concept breakdown drives the humanoid template; explicit params win
+        rel = concept.concept_paths(_name(cname, "from_concept"))["direction"]
+        if not ws.exists(rel):
+            raise FileNotFoundError(f"{rel} does not exist; run studio_build op=analyze_concept first")
+        if spec.get("template", "humanoid") != "humanoid" or spec.get("parts"):
+            raise ValueError("from_concept drives the humanoid template only")
+        spec["template"] = "humanoid"
+        spec["params"] = {**concept.rig_params(json.loads(ws.read_text(rel))), **(spec.get("params") or {})}
     rig = rigmod.create_rig(spec)
     if ws.exists(rig_path(rig.name)) and not spec.get("overwrite"):
         raise ValueError(f"rig {rig.name!r} already exists; patch it or pass overwrite=true")
@@ -423,14 +513,8 @@ def build_model(rig: rigmod.CanonicalRig, spec: Dict[str, Any]) -> Dict[str, Any
         if rig.mesh_mode == "organic":
             specs = organic_cubes.get(p.id, [])
         elif p.taper:
-            ny = max(p.subdivide[1], 2)  # stepped frustum: each layer shrinks toward [top_x, top_z] of the base
-            cx, cz = p.min[0] + p.size[0] / 2, p.min[2] + p.size[2] / 2
-            specs = []
-            for j in range(ny):
-                f = (j + 0.5) / ny
-                wx, wz = p.size[0] * (1 - (1 - p.taper[0]) * f), p.size[2] * (1 - (1 - p.taper[1]) * f)
-                specs.append({"origin": [cx - wx / 2, p.min[1] + j * p.size[1] / ny, cz - wz / 2],
-                              "size": [wx, p.size[1] / ny, wz]})
+            # stepped frustum (taper_to top: layers shrink upward; taper_to bottom: limbs narrow toward the lower joint)
+            specs = [{"origin": list(lo), "size": [hi[i] - lo[i] for i in range(3)]} for lo, hi in rigmod.part_layers(p)]
         else:
             nx, ny, nz = p.subdivide
             sx, sy, sz = (p.size[0] / nx, p.size[1] / ny, p.size[2] / nz)
@@ -538,7 +622,14 @@ def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     if not ws.exists(rel):
         raise FileNotFoundError(f"{rel} does not exist; run compile_geo before paint_pbr")
     model = json.loads(ws.read_text(rel))
-    albedo, mers, rep = paint.paint_geo(model, spec.get("materials"), spec.get("colors"), int(spec.get("seed", 1)),
+    materials, colors = spec.get("materials"), spec.get("colors")
+    if spec.get("from_concept") is not None:   # the concept's material zones and palette; explicit materials/colors win
+        crel = concept.concept_paths(_name(spec["from_concept"], "from_concept"))["direction"]
+        if not ws.exists(crel):
+            raise FileNotFoundError(f"{crel} does not exist; run studio_build op=analyze_concept first")
+        cm, cc = concept.paint_spec(json.loads(ws.read_text(crel)))
+        materials, colors = {**cm, **(materials or {})}, {**cc, **(colors or {})}
+    albedo, mers, rep = paint.paint_geo(model, materials, colors, int(spec.get("seed", 1)),
                                         bool(spec.get("details", True)))
     if spec.get("backend", "procedural") == "hf_image":   # optional high-detail layer; fails closed, never falls back silently
         prompt = spec.get("prompt")
@@ -582,16 +673,21 @@ def _compile_entity(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     for v in egg.values():
         if not entity_wiring.HEX_RE.fullmatch(v):
             raise ValueError(f"spawn egg colors must be #rrggbb, got {v!r}")
-    bp = entity_wiring.build_behavior(ident, extent, int(spec.get("health", 20)), float(spec.get("movement", 0.2)))
-    client = entity_wiring.build_client(ident, entity_wiring.geometry_identifier(geo), f"textures/entity/{stem}", anims, material, egg)
+    ctrl = entity_wiring.needs_controller(anims)       # state animations -> animation controller + <ns>:state property
+    bp = entity_wiring.build_behavior(ident, extent, int(spec.get("health", 20)), float(spec.get("movement", 0.2)), state_prop=ctrl)
+    client = entity_wiring.build_client(ident, entity_wiring.geometry_identifier(geo), f"textures/entity/{stem}", anims, material, egg,
+                                        entity_wiring.controller_id(stem) if ctrl else None)
     display = spec.get("display_name") or entity_wiring.title(stem)
     lang = entity_wiring.merge_lang(ws.read_text(LANG_PATH) if ws.exists(LANG_PATH) else "", entity_wiring.lang_entries(ident, display))
     bp_rel, client_rel = entity_paths(stem)[:2]
     writes: Dict[str, Union[str, bytes]] = {bp_rel: json.dumps(bp, indent=2) + "\n", client_rel: json.dumps(client, indent=2) + "\n", LANG_PATH: lang}
+    if ctrl:
+        writes[f"{entity_wiring.CONTROLLER_DIR}/{stem}.animation_controllers.json"] = json.dumps(entity_wiring.build_controller(stem, ident, anims), indent=2) + "\n"
     if not ws.exists(LANGUAGES_PATH):
         writes[LANGUAGES_PATH] = json.dumps(["en_US"]) + "\n"
     result = {"rig": rig_name, "identifier": ident, "geometry": client["minecraft:client_entity"]["description"]["geometry"]["default"],
-              "material": material, "animations": sorted(anims), "collision_box": extent, "spawn_egg": egg}
+              "material": material, "animations": sorted(anims), "collision_box": extent, "spawn_egg": egg,
+              "controller": entity_wiring.controller_id(stem) if ctrl else None, "state_property": entity_wiring.state_property(ident) if ctrl else None}
     if spec.get("manual", True):
         result["test_manual"] = test_manual.item_identifier(_manual_ns(ws, ident))
         writes.update(_manual_files(ws, spec, ident, display, anims, bp_rel, lang))
@@ -665,7 +761,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 

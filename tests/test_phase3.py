@@ -276,7 +276,7 @@ def test_hf_engine_serialises_generate(tmp_path):
 
 
 def test_paint_pbr_hf_backend_is_opt_in_fail_closed_and_keeps_binary_alpha(project, monkeypatch):
-    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "biped"}},
+    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "humanoid"}},
                                               {"op": "compile_geo", "spec": {"rig": "bob", "kind": "entity"}}]})
     base = sb("demo_ship", "paint_pbr", {"rig": "bob", "seed": 3})
     assert "backend" not in base
@@ -313,8 +313,8 @@ def test_entity_gate_rejects_low_detail_before_asking_the_vision_model(project):
         {"op": "paint_pbr", "spec": {"rig": "stack"}}]})
     model = json.loads((project / "src" / "models" / "stack.geo.json").read_text())
     fails = quality.precheck(model, project, "stack", "entity")
-    assert any(f.startswith("low detail: 3 cube") for f in fails) and not any("articulated" in f or "flat" in f for f in fails)
-    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "biped"}},
+    assert any(f.startswith("low detail: 3 cube") for f in fails) and not any("flat" in f for f in fails)
+    sb("demo_ship", "run_branch", {"steps": [{"op": "create_rig", "spec": {"name": "bob", "template": "humanoid"}},
                                               {"op": "place_motion_points", "spec": {"rig": "bob"}}, {"op": "compile_geo", "spec": {"rig": "bob", "kind": "entity"}},
                                               {"op": "paint_pbr", "spec": {"rig": "bob"}}]})
     good = json.loads((project / "src" / "models" / "bob.geo.json").read_text())
@@ -324,7 +324,7 @@ def test_entity_gate_rejects_low_detail_before_asking_the_vision_model(project):
 # ------------------------------------------------------------------ contracts
 
 def test_new_ops_and_grammars_are_contracted():
-    assert len(C.OPS) == 19 and len(C.TOOLS) == 10
+    assert len(C.OPS) == 21 and len(C.TOOLS) == 10
     for op in ("extract_keypoints", "budget_lod", "collect_telemetry"):
         assert op in C.OPS and op in studio.OPS
     assert "telemetry_optimize" in C.TOOLS["forge_guide"].inputs["properties"]["mode"]["enum"]

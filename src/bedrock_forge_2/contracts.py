@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from .entity_wiring import KNOWN_MATERIALS as _KNOWN_MATERIALS
 
 SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
-LOCAL_MODELS = {"qwen": 5200, "deepseek": 9500, "gemma": 3800}   # approximate peak MiB with context, on a 12 GB card
+LOCAL_MODELS = {"qwen": 5200, "deepseek": 9500, "gemma": 3800, "sdxl": 7000}   # approximate peak MiB with context, on a 12 GB card
 
 # ---------------------------------------------------------------- reusable schema pieces
 
@@ -123,7 +123,7 @@ BLOCK = {"type": "array", "items": {"anyOf": [{"type": "integer", "minimum": -51
 CLEARANCE = obj({"kind": enum("headroom", "chain_drop", "propeller_swing"), "anchor": CELL3, "height": integer(1, 16),
                  "depth": integer(1, 32), "radius": integer(1, 16), "id": string(64), "allow": arr(string(64), 0, 16),
                  "region": arr(CELL3, 2, 2)}, ["kind"])
-STEP_OPS = ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+STEP_OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
             "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation",
             "compile_geo", "paint_pbr", "compile_entity")
 
@@ -277,7 +277,7 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
     _tool("studio_build", "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
           obj({"op": enum(*[o for o in ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig",
                                          "build_organic_mesh", "triangulate_rig", "relax_and_snap_rig", "audit_spatial",
-                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "extract_keypoints", "budget_lod",
+                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "generate_concept", "analyze_concept", "extract_keypoints", "budget_lod",
                                          "collect_telemetry", "run_branch")]),
                "spec": {"type": "object", "description": "Op arguments; validated against that op's contract"},
                "project": PROJECT}, ["op", "spec", "project"]),
@@ -292,22 +292,26 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
 
 _MATS = ("iron", "brass", "copper", "wood", "stone", "cloth", "skin", "rope", "glow")
 _TEMPLATE_PARAMS = obj({"scale": num(0.1, 8, 1), "head_scale": num(0.4, 2.5, 1), "torso_scale": num(0.4, 2.5, 1),
-                        "leg_scale": num(0.4, 2.5, 1), "arm_scale": num(0.4, 2.5, 1), "length": num(1, 512, 32),
+                        "leg_scale": num(0.4, 2.5, 1), "arm_scale": num(0.4, 2.5, 1), "shoulder_scale": num(0.6, 2, 1),
+                        "bulk": num(0.6, 1.8, 1), "taper_arm": num(0.4, 1, 0.75), "taper_leg": num(0.4, 1, 0.8),
+                        "attachments": arr(enum("pauldrons", "spine_ridge", "chest_core", "crest", "tail", "claws", "horns"), 0, 7),
+                        "asymmetric": boolean(False), "length": num(1, 512, 32),
                         "beam": num(1, 512, 12), "height": num(1, 512, 8)}, desc="Template parameters; unknown keys refused")
 _KEYPOINT_VIEWS = mapping(mapping(KP3), "{view: {joint: [x, y, visibility]}} views front|side|top")
 _NAME_MAP = mapping(NAME)
 
 OPS: Dict[str, Contract] = {c.name: c for c in [
     _op("create_rig", "Start a new rig from a template (biped, quadruped, hull) or explicit parametric parts.",
-        {**obj({"name": NAME, "template": enum("biped", "quadruped", "hull"), "params": _TEMPLATE_PARAMS,
+        {**obj({"name": NAME, "template": enum("humanoid", "biped", "quadruped", "hull"), "params": _TEMPLATE_PARAMS,
                 "parts": arr(PART, 1, 64), "overwrite": boolean(False),
-                "from_keypoints": {**NAME, "description": "name of an extract_keypoints result; drives the biped proportions"}}, ["name"]),
-         "anyOf": [{"required": ["template"]}, {"required": ["parts"]}, {"required": ["from_keypoints"]}]},
+                "from_keypoints": {**NAME, "description": "name of an extract_keypoints result; drives the biped proportions"},
+                "from_concept": {**NAME, "description": "name of an analyze_concept result; builds the humanoid template from the concept breakdown (explicit params win)"}}, ["name"]),
+         "anyOf": [{"required": ["template"]}, {"required": ["parts"]}, {"required": ["from_keypoints"]}, {"required": ["from_concept"]}]},
         _out({"rig": string(), "file": string(), "parts": integer(1), "bounds": {"type": "array"}, "contact_ok": boolean(),
               "floating": arr(string())}, ["rig", "file", "parts", "bounds", "contact_ok", "floating"]),
         ["Part ids unique, parents valid, no cycles, at least one part.", "Raw `cubes` keys are refused.", "Writes src/rigs/<name>.rig.json only."],
         ["Neither template nor parts.", "Existing rig without overwrite=true.", "Template params outside their bounds."],
-        {"name": "bob", "template": "biped"}, ["src/rigs/<name>.rig.json"]),
+        {"name": "bob", "template": "humanoid"}, ["src/rigs/<name>.rig.json"]),
     _op("rig_from_reference", "A reference image exists and the biped proportions should follow it (head, torso, leg, arm scales).",
         {**obj({"name": NAME, "template": enum("biped", default="biped"), "views": mapping(REL_PATH, "{front: project png}"),
                 "keypoints": _KEYPOINT_VIEWS, "height_px": num(4, 128, 32), "context": string(300, ""), "overwrite": boolean(False)},
@@ -412,7 +416,8 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
              "colors": mapping({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3}),
              "details": boolean(True), "backend": enum("procedural", "hf_image", default="procedural"),
              "prompt": string(300, ""), "image_backend": enum("sdxl", "sd15", "flux", default="sdxl"),
-             "detail_weight": num(0, 1, 0.5)}, ["rig"]),
+             "detail_weight": num(0, 1, 0.5),
+             "from_concept": {**NAME, "description": "name of an analyze_concept result: its material zones and palette paint the bones (explicit materials/colors win)"}}, ["rig"]),
         _out({"rig": string(), "model": string(), "textures": arr(string(), 3, 3), "distinct_colors": integer(0), "materials": {"type": "object"},
               "faces": integer(0)}, ["rig", "model", "textures", "distinct_colors", "faces"]),
         ["Binary alpha; transparent pixels carry zero RGB and zero MERS.", "Deterministic for a given seed.", "Flat solid fills fail closed.",
@@ -427,16 +432,33 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
              "manual": boolean(True, "also generate/refresh the Forge Test Manual item, forge_manual.js and test_manifest.js"),
              "test_summary": string(300), "test_checklist": arr(string(200, minlen=1), 1, 8)}, ["rig"]),
         _out({"rig": string(), "identifier": string(), "geometry": string(), "material": string(), "animations": arr(string()),
-              "collision_box": {"type": "object"}, "spawn_egg": {"type": "object"}, "test_manual": string()}, ["rig", "identifier", "geometry", "material", "spawn_egg"]),
+              "collision_box": {"type": "object"}, "spawn_egg": {"type": "object"}, "test_manual": string(),
+              "controller": {"type": ["string", "null"]}, "state_property": {"type": ["string", "null"]}}, ["rig", "identifier", "geometry", "material", "spawn_egg"]),
         ["Client entity always has materials.default (default entity_alphatest), geometry.default from the compiled model, textures.default from paint_pbr and render_controllers [controller.render.default].",
          "Animations are read from RP/animations/<rig>.animation.json; idle and walk are wired into scripts.animate.",
+         "When idle plus any of alert / attack / hurt exist, an animation controller is generated at RP/animation_controllers/<name>.animation_controllers.json (idle, walk, alert, attack, hurt states; transitions on q.modified_move_speed and q.property('<ns>:state')), wired as animations.main + scripts.animate [\"main\"], and the BP entity declares the client-synced enum property <ns>:state (patrol, alert, attack, damaged).",
          "Lang entries entity.<id>.name and item.spawn_egg.entity.<id>.name are merged into RP/texts/en_US.lang; other lines are kept.",
          "Every entity is is_spawnable true with visible spawn_egg colors and item.spawn_egg.entity.<id>.name in en_US.lang (there is no opt-out).",
          "manual=true (default) also writes the Forge Test Manual: BP/items/forge_test_manual.json, its icon and lang, BP/scripts/forge_manual.js, a regenerated BP/scripts/test_manifest.js (every entity/item/block with its checklist, kept in src/test_plan.json) and the script module + server-ui dependency in BP/manifest.json.",
          "Deterministic; the minecraft: namespace is refused."],
         ["compile_geo not run (model missing).", "paint_pbr not run (texture missing).", "Identifier without a namespace or in the minecraft: namespace.", "Unknown material name.", "Spawn egg colors not #rrggbb."],
         {"rig": "bob", "identifier": "forge:bob", "health": 20},
-        ["BP/entities/<name>.json", "RP/entity/<name>.entity.json", "RP/texts/en_US.lang", "RP/texts/languages.json (only when missing)"]),
+        ["BP/entities/<name>.json", "RP/entity/<name>.entity.json", "RP/texts/en_US.lang", "RP/animation_controllers/<name>.animation_controllers.json (when state animations exist)", "RP/texts/languages.json (only when missing)"]),
+    _op("generate_concept", "Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept.",
+        {**obj({"name": NAME, "subject": string(200, ""), "source": REL_PATH, "backend": enum("sdxl", "sd15", "flux", default="sdxl"),
+                "seed": integer(0, 2 ** 31 - 1, 1), "width": integer(256, 2048, 1024), "height": integer(256, 2048, 512), "overwrite": boolean(False)}, ["name"]),
+         "anyOf": [{"required": ["subject"]}, {"required": ["source"]}]},
+        _out({"name": string(), "file": string(), "origin": enum("hf_image", "imported"), "bytes": integer(1)}, ["name", "file", "origin", "bytes"]),
+        ["Writes src/concepts/<name>/turnaround.png and meta.json only.", "Generation releases the GPU afterwards (VRAM delta 0).", "An imported source replaces generation."],
+        ["Neither subject nor source.", "Concept exists without overwrite=true.", "Image backend not installed: refused, nothing written (import a PNG instead)."],
+        {"name": "warden", "subject": "armoured stone warden with a glowing chest core"}, ["src/concepts/<name>/turnaround.png", "src/concepts/<name>/meta.json"], _vram("sdxl")),
+    _op("analyze_concept", "After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it.",
+        obj({"name": NAME, "direction": {"type": "object"}, "context": string(300, ""), "overwrite": boolean(False)}, ["name"]),
+        _out({"name": string(), "file": string(), "source": enum("vision", "supplied"), "proportions": {"type": "object"}, "attachments": arr(string()),
+              "tapers": {"type": "object"}, "materials": {"type": "object"}, "dropped": arr(string())}, ["name", "file", "source", "proportions", "attachments", "tapers", "materials", "dropped"]),
+        ["Numbers are clamped, unknown attachments and materials dropped and reported.", "An empty reading is refused.", "Writes src/concepts/<name>/direction.json only."],
+        ["No concept image and no supplied direction.", "Vision reply not parseable JSON.", "Direction exists without overwrite=true."],
+        {"name": "warden", "direction": {"proportions": {"shoulder_scale": 1.3}, "attachments": ["pauldrons", "chest_core"]}}, ["src/concepts/<name>/direction.json"], _vram("gemma")),
     _op("extract_keypoints", "A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig.",
         {**obj({"name": NAME, "views": mapping(REL_PATH, "{front: project png}"), "keypoints": _KEYPOINT_VIEWS, "height_px": num(4, 128, 32),
                 "context": string(300, ""), "overwrite": boolean(False)}, ["name"]),
