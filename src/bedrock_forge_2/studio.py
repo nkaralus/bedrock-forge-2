@@ -1117,6 +1117,24 @@ def _carve_look_silhouette(rig: rigmod.CanonicalRig, look: str) -> rigmod.Canoni
             ):
                 if pid not in parts:
                     doc["parts"].append({"id": pid, "parent": "head", "min": p_min, "size": p_sz, "pivot": piv})
+        if "jaw" in parts:
+            jm, js = parts["jaw"]["min"], parts["jaw"]["size"]
+            if "chin_spike" not in parts:
+                doc["parts"].append({
+                    "id": "chin_spike", "parent": "jaw",
+                    "min": [jm[0] + js[0] * 0.35, jm[1] - 2.5, jm[2] + js[2] * 0.1],
+                    "size": [max(2.0, js[0] * 0.3), 3.0, max(2.0, js[2] * 0.3)],
+                    "pivot": parts["jaw"]["pivot"],
+                })
+        for b_id in ("chest", "abdomen"):
+            if b_id in parts and f"belly_{b_id}" not in parts:
+                bm, bs = parts[b_id]["min"], parts[b_id]["size"]
+                doc["parts"].append({
+                    "id": f"belly_{b_id}", "parent": b_id,
+                    "min": [bm[0] + bs[0] * 0.12, bm[1] - 2.0, bm[2] + bs[2] * 0.1],
+                    "size": [max(2.0, bs[0] * 0.76), 3.0, max(2.0, bs[2] * 0.8)],
+                    "pivot": parts[b_id]["pivot"],
+                })
         for h, rot in (("horn_l", [25.0, -18.0, 0.0]), ("horn_r", [25.0, 18.0, 0.0])):
             if h in parts:
                 parts[h]["taper"] = [0.45, 0.85]
