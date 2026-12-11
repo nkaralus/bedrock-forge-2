@@ -1039,7 +1039,7 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     for i in range(1, passes + 1):
         # 1. Mutate geometry / PBR / animation per pass
         if i <= 2:
-            _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i, 2)}))
+            _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i + 1, 3)}))
             geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
         elif i <= 4:
             if is_dragon:
@@ -1068,20 +1068,19 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         sheet_path = pass_dir / f"pass_{i}_sheet.png"
         render.render_sheet(model_obj, sheet_path, texture=tex)
 
-        # 3. Vision critique (Gemma 4 :8081 when available, shutting down in finally:)
+        # 3. Vision critique (Gemma 4 :8081 on ALL passes, shutting down in finally:)
         critique: Dict[str, Any] = {"pass": i, "cubes": geo_res.get("cubes", 0), "passed": True, "reason": "structural pass"}
-        if passes >= 4 and i in (4, 8):
-            try:
-                v = worker_manager.run_with_worker(
-                    "vision",
-                    lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
-                        sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
-                    ),
-                )
-                critique["passed"] = v.passed
-                critique["reason"] = v.reason
-            except Exception as exc:
-                critique["reason"] = f"offline_skip: {exc}"
+        try:
+            v = worker_manager.run_with_worker(
+                "vision",
+                lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
+                    sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
+                ),
+            )
+            critique["passed"] = v.passed
+            critique["reason"] = v.reason
+        except Exception as exc:
+            critique["reason"] = f"offline_skip: {exc}"
         _save_receipt(i, geo_res, anim_res.get("animations", []), critique)
 
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
