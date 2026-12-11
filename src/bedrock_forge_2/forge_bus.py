@@ -9,10 +9,27 @@ Subnets:
 from __future__ import annotations
 
 import json
+import os
+import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from subnetbus import AABB, Action, PathGuard, Registry, check_all
+
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/](.*)$")
+
+
+def resolve_host_path(path_str: str, platform: Optional[str] = None) -> str:
+    """Map Windows drive paths (e.g. C:\\...) to FORGE2_WIN_MOUNT (/mnt/win/...) when running on Linux."""
+    if (platform or sys.platform) != "linux":
+        return path_str
+    m = _WIN_DRIVE_RE.match(path_str.strip())
+    if not m:
+        return path_str
+    mount = os.environ.get("FORGE2_WIN_MOUNT", "/mnt/win").rstrip("/")
+    rel = m.group(1).replace("\\", "/")
+    return f"{mount}/{rel}" if rel else mount
 
 SUBNET_WORKERS = "10.2.1.0/24"
 SUBNET_TELEMETRY = "10.2.2.0/24"

@@ -69,13 +69,21 @@ def resolve_llama_server(prof: Optional[os_profile.OsProfile] = None) -> Optiona
 
 
 def discover_models(models_dir: Optional[Path] = None) -> Dict[str, ModelSpec]:
+    from .forge_bus import resolve_host_path
     roots: list[Path] = []
     if models_dir is not None:
         if models_dir.is_dir():
             roots.append(models_dir)
     else:
         p = os_profile.detect()
-        for cand in (resolve_models_dir(p), Path(p.home.anchor) / "models", p.home / "models"):
+        cands = [
+            resolve_models_dir(p),
+            Path(p.home.anchor) / "models",
+            p.home / "models",
+            Path(resolve_host_path(f"{p.home.anchor}models")),
+            Path(resolve_host_path(f"{p.home.anchor}ai-models")),
+        ]
+        for cand in cands:
             if cand is not None and cand.is_dir() and cand not in roots:
                 roots.append(cand)
     if not roots:

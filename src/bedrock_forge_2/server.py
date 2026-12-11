@@ -332,7 +332,7 @@ def package_pack(project: Project,
     mc_up = _mc_running()
 
     def _do_package() -> Path:
-        import shutil
+        import shutil, sys
         # 1. Ensure default pack_icon.png in BP and RP if missing
         for sub in ("BP", "RP"):
             icon = root / sub / "pack_icon.png"
@@ -344,8 +344,8 @@ def package_pack(project: Project,
         if dist_dir.is_dir():
             for old in dist_dir.glob(f"{project}-*.mcaddon"):
                 old.unlink(missing_ok=True)
-        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang & deploy to development_*_packs
-        com = os_profile.detect().com_mojang
+        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang & deploy to development_*_packs (win32 only)
+        com = os_profile.detect().com_mojang if sys.platform == "win32" else None
         if com and com.is_dir():
             uuids = set()
             for sub in ("BP", "RP"):

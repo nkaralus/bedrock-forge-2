@@ -30,6 +30,12 @@ def test_roles_pick_the_right_model_and_port(tmp_path):
         worker_manager.match_model("router", {k: v for k, v in inv.items() if "Qwen" not in k})
 
 
+def test_resolve_host_path_maps_windows_to_linux_mnt_win(monkeypatch):
+    from bedrock_forge_2 import forge_bus
+    monkeypatch.setenv("FORGE2_WIN_MOUNT", "/mnt/win")
+    assert forge_bus.resolve_host_path(r"C:\models\gemma-4-26B-A4B\mmproj-F16.gguf", platform="linux") == "/mnt/win/models/gemma-4-26B-A4B/mmproj-F16.gguf"
+
+
 def test_handoff_releases_previous_worker_and_always_stops(monkeypatch):
     log = []
     monkeypatch.setattr(worker_manager, "stop_other_workers", lambda *a, **k: log.append("released_others") or [])
