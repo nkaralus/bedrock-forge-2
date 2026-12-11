@@ -30,6 +30,7 @@
     "paint_pbr",
     "patch_rig",
     "place_motion_points",
+    "refine_detail_passes",
     "relax_and_snap_rig",
     "rig_from_reference",
     "run_branch",

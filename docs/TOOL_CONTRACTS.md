@@ -442,7 +442,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -501,6 +501,7 @@ _No parameters._
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
 | `compile_building` | Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual. |
+| `refine_detail_passes` | Run up to 8 progressive detail passes (structure, high-contrast PBR, hierarchical wave animations, and controller audit). |
 | `generate_concept` | Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept. |
 | `analyze_concept` | After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it. |
 | `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
@@ -1606,6 +1607,56 @@ At least one of: `modules`, `rows`.
     "spec": {
       "id": "forge_watchtower",
       "name": "Forge Watchtower"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `refine_detail_passes`
+
+**When:** Run up to 8 progressive detail passes (structure, high-contrast PBR, hierarchical wave animations, and controller audit).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `passes` | integer |  | 8 | >= 1, <= 16 |
+| `kind` | `entity` \| `block` |  | "entity" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `passes_completed` | integer | yes |
+| `cubes` | integer | yes |
+| `animations` | array[string] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Runs cumulative structural, PBR, animation, and controller audit passes.
+
+**Failure traps**
+
+- Missing rig.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<rig>.geo.json`, `RP/textures/entity/<rig>.png`, `RP/animations/<rig>.animation.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "refine_detail_passes",
+    "spec": {
+      "rig": "bob",
+      "passes": 8
     },
     "project": "demo_mob"
   }

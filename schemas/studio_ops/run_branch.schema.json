@@ -34,7 +34,8 @@
                 "paint_pbr",
                 "compile_entity",
                 "compile_item",
-                "compile_building"
+                "compile_building",
+                "refine_detail_passes"
               ]
             },
             "spec": {

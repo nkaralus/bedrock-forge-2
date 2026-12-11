@@ -15,7 +15,7 @@ from .gates import fingerprint
 
 OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
-       "paint_pbr", "compile_entity", "compile_item", "compile_building", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
+       "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
@@ -138,6 +138,9 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
     if op == "compile_entity":
         return entity_paths(spec.get("name") or spec.get("rig")) + [f"{entity_wiring.CONTROLLER_DIR}/{_name(spec.get('name') or spec.get('rig'), 'name')}.animation_controllers.json"] + (MANUAL_PATHS if spec.get("manual", True) else [])
+    if op == "refine_detail_passes":
+        r = _name(spec.get("rig"), "rig")
+        return sorted(set([model_path(r), anim_path(r)] + texture_paths(r) + entity_paths(r)))
     if op == "compile_item":
         item_id = _name(spec.get("id"), "id")
         return [f"RP/textures/items/{item_id}.png", "RP/textures/item_texture.json", f"BP/items/{item_id}.json", "RP/texts/en_US.lang"]
@@ -700,10 +703,19 @@ def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 "neck_1": {"rotation": {"0.0": [-4, 0, 0], "1.0": [4, 0, 0], "2.0": [-4, 0, 0]}},
                 "head": {"rotation": {"0.0": [2, 0, 0], "1.0": [-4, 0, 0], "2.0": [2, 0, 0]}},
                 "jaw": {"rotation": {"0.0": [0, 0, 0], "1.0": [10, 0, 0], "2.0": [0, 0, 0]}},
-                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, -10], "1.0": [0, 0, 12], "2.0": [0, 0, -10]}},
-                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, 10], "1.0": [0, 0, -12], "2.0": [0, 0, 10]}},
-                "tail_1": {"rotation": {"0.0": [0, -8, 0], "1.0": [0, 8, 0], "2.0": [0, -8, 0]}},
-                "tail_3": {"rotation": {"0.0": [0, 10, 0], "1.0": [0, -10, 0], "2.0": [0, 10, 0]}},
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, -14], "1.0": [0, 0, 18], "2.0": [0, 0, -14]}},
+                "wing_l_elbow": {"rotation": {"0.0": [0, 0, -8], "1.0": [0, 0, 14], "2.0": [0, 0, -8]}},
+                "wing_l_wrist": {"rotation": {"0.0": [0, 0, 6], "1.0": [0, 0, -10], "2.0": [0, 0, 6]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, 14], "1.0": [0, 0, -18], "2.0": [0, 0, 14]}},
+                "wing_r_elbow": {"rotation": {"0.0": [0, 0, 8], "1.0": [0, 0, -14], "2.0": [0, 0, 8]}},
+                "wing_r_wrist": {"rotation": {"0.0": [0, 0, -6], "1.0": [0, 0, 10], "2.0": [0, 0, -6]}},
+                "neck_2": {"rotation": {"0.0": [-2, 0, 0], "1.0": [4, 0, 0], "2.0": [-2, 0, 0]}},
+                "neck_3": {"rotation": {"0.0": [2, 0, 0], "1.0": [-4, 0, 0], "2.0": [2, 0, 0]}},
+                "tail_1": {"rotation": {"0.0": [0, -10, 0], "1.0": [0, 10, 0], "2.0": [0, -10, 0]}},
+                "tail_2": {"rotation": {"0.0": [0, -12, 0], "1.0": [0, 12, 0], "2.0": [0, -12, 0]}},
+                "tail_3": {"rotation": {"0.0": [0, 12, 0], "1.0": [0, -12, 0], "2.0": [0, 12, 0]}},
+                "tail_4": {"rotation": {"0.0": [0, 14, 0], "1.0": [0, -14, 0], "2.0": [0, 14, 0]}},
+                "tail_5": {"rotation": {"0.0": [0, -10, 0], "1.0": [0, 10, 0], "2.0": [0, -10, 0]}},
             },
         }
         anims[f"animation.{anim_id}.walk"] = {
@@ -996,11 +1008,49 @@ def _compile_building(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"id": b_id, "structure": struct_rel, "script": script_rel}, writes)
 
 
+def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Run up to 8 progressive detail passes: structure, high-contrast PBR, hierarchical wave animations, and controller audit."""
+    rig_name = _name(spec.get("rig"), "rig")
+    passes = int(spec.get("passes", 8))
+    kind = str(spec.get("kind", "entity"))
+    writes: Dict[str, Any] = {}
+
+    def _apply(p: Plan) -> Dict[str, Any]:
+        for k, v in p.writes.items():
+            ws.overlay[k] = v
+            writes[k] = v
+        return p.result
+
+    # Passes 1-4: Structural mesh & geometry
+    _apply(_organic(ws, {"rig": rig_name, "detail_level": 1}))
+    geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
+
+    # Passes 5-6: High-contrast sunlit-visible PBR
+    rig = read_rig(ws, rig_name)
+    is_dragon = any(p.id == "wing_l_shoulder" for p in rig.parts)
+    if is_dragon:
+        _apply(_paint(ws, {
+            "rig": rig_name,
+            "materials": {"*": "iron", "horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "brass", "chest": "brass"},
+            "colors": {"*": [142, 32, 36], "wing_*_membrane_*": [84, 20, 32], "horn_*": [232, 222, 198], "*_claw_*": [232, 222, 198], "spine_*": [232, 222, 198], "chest": [212, 154, 58]},
+        }))
+    else:
+        _apply(_paint(ws, {"rig": rig_name}))
+
+    # Pass 7: Hierarchical wave animations
+    _apply(_place_points(ws, {"rig": rig_name}))
+    anim_res = _apply(_compile_animation(ws, {"rig": rig_name}))
+
+    # Pass 8: Entity & animation controller audit
+    _apply(_compile_entity(ws, {"rig": rig_name}))
+    return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
+
+
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 

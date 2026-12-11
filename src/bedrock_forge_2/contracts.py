@@ -125,7 +125,7 @@ CLEARANCE = obj({"kind": enum("headroom", "chain_drop", "propeller_swing"), "anc
                  "region": arr(CELL3, 2, 2)}, ["kind"])
 STEP_OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
             "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation",
-            "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building")
+            "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes")
 
 PATCH_OP = {"oneOf": [
     obj({"op": enum("add", "replace", "test"), "path": {"type": "string", "pattern": "^/[A-Za-z0-9_/-]{0,200}$"},
@@ -277,7 +277,7 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
     _tool("studio_build", "To create, edit, audit, animate, compile or paint a rig through one of the studio ops; each op has its own contract.",
           obj({"op": enum(*[o for o in ("create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig",
                                          "build_organic_mesh", "triangulate_rig", "relax_and_snap_rig", "audit_spatial",
-                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "generate_concept", "analyze_concept", "extract_keypoints", "budget_lod",
+                                         "slice_audit", "build_kit", "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "generate_concept", "analyze_concept", "extract_keypoints", "budget_lod",
                                          "collect_telemetry", "run_branch")]),
                "spec": {"type": "object", "description": "Op arguments; validated against that op's contract"},
                "project": PROJECT}, ["op", "spec", "project"]),
@@ -462,6 +462,13 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
         ["Writes deterministic structure layout JSON and Bedrock Script API placement helper.", "Adds Spawn Test Building button in Forge Test Manual."],
         ["Invalid id or dimensions."], {"id": "forge_watchtower", "name": "Forge Watchtower"},
         ["src/structures/<id>.structure.json", "BP/scripts/structures/<id>.js"]),
+    _op("refine_detail_passes", "Run up to 8 progressive detail passes (structure, high-contrast PBR, hierarchical wave animations, and controller audit).",
+        obj({"rig": NAME, "passes": integer(1, 16, 8), "kind": enum("entity", "block", default="entity")}, ["rig"]),
+        _out({"rig": string(), "passes_completed": integer(1), "cubes": integer(0), "animations": arr(string()), "wrote": WROTE},
+             ["rig", "passes_completed", "cubes", "animations"]),
+        ["Runs cumulative structural, PBR, animation, and controller audit passes."],
+        ["Missing rig."], {"rig": "bob", "passes": 8},
+        ["src/models/<rig>.geo.json", "RP/textures/entity/<rig>.png", "RP/animations/<rig>.animation.json"]),
     _op("generate_concept", "Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept.",
         {**obj({"name": NAME, "subject": string(200, ""), "source": REL_PATH, "backend": enum("sdxl", "sd15", "flux", default="sdxl"),
                 "seed": integer(0, 2 ** 31 - 1, 1), "width": integer(256, 2048, 1024), "height": integer(256, 2048, 512), "overwrite": boolean(False)}, ["name"]),

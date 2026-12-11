@@ -28,6 +28,7 @@
           "compile_entity",
           "compile_item",
           "compile_building",
+          "refine_detail_passes",
           "generate_concept",
           "analyze_concept",
           "extract_keypoints",

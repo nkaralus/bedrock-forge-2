@@ -2380,6 +2380,48 @@
           "op",
           "spec"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "refine_detail_passes"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "rig": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16,
+                "default": 8
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "entity",
+                  "block"
+                ],
+                "default": "entity"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "rig"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
       }
     ]
   },
