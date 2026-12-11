@@ -34,6 +34,8 @@ def test_resolve_host_path_maps_windows_to_linux_mnt_win(monkeypatch):
     from bedrock_forge_2 import forge_bus
     monkeypatch.setenv("FORGE2_WIN_MOUNT", "/mnt/win")
     assert forge_bus.resolve_host_path(r"C:\models\gemma-4-26B-A4B\mmproj-F16.gguf", platform="linux") == "/mnt/win/models/gemma-4-26B-A4B/mmproj-F16.gguf"
+    monkeypatch.setenv("FORGE2_LLAMA_SERVER_BIN", __file__)
+    assert str(worker_manager.resolve_llama_server()) == __file__
 
 
 def test_handoff_releases_previous_worker_and_always_stops(monkeypatch):

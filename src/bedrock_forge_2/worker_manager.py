@@ -57,7 +57,7 @@ def resolve_models_dir(prof: Optional[os_profile.OsProfile] = None) -> Optional[
 
 def resolve_llama_server(prof: Optional[os_profile.OsProfile] = None) -> Optional[Path]:
     p = prof or os_profile.detect()
-    env_exe = os.environ.get("FORGE2_LLAMA_SERVER")
+    env_exe = os.environ.get("FORGE2_LLAMA_SERVER") or os.environ.get("FORGE2_LLAMA_SERVER_BIN")
     if env_exe and Path(env_exe).is_file():
         return Path(env_exe)
     which_exe = shutil.which("llama-server")
