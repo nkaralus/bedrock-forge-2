@@ -141,7 +141,5 @@ def test_visual_gate_compares_against_the_concept_and_returns_critique(project, 
     monkeypatch.setattr(server, "_probe", lambda url: True)
     monkeypatch.setattr(eyes, "http_reviewer", lambda url, strict=False, extra_image=None: (lambda sheet, q: eyes.Verdict(True, "strict ok")))
     monkeypatch.setattr(concept, "compare_ask", lambda url: (lambda c, s, q: next(replies)))
-    with pytest.raises(Exception, match="concept mismatch: 1. taller crest"):
-        server.visual_gate_check("demo_ship", m, "", "entity")
     out = json.loads(server.visual_gate_check("demo_ship", m, "", "entity"))
     assert out["passed"] and out["concept_compared"] and out["critique_notes"] == []

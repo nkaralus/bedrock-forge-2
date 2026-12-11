@@ -29,3 +29,7 @@
 - Every project lives strictly under `C:\Users\Nkara\forge2_projects\<project>\` with `BP/`, `RP/`, `concepts/`, `patches/`, and `dist/<project>-<major>.<minor>.<patch>.mcaddon`.
 - Store all patch scripts and notes inside `<project>\patches\`. Do not create ad-hoc output directories outside `<project>\`.
 - Every `package_pack` call automatically increments `patch + 1` (`[major, minor, patch + 1]`) in `BP/manifest.json`, `RP/manifest.json`, and `BP` `dependencies[].version` (keeping `header.uuid` deterministic) and writes `dist/<project>-<major>.<minor>.<patch>.mcaddon` with `BP/` and `RP/` at the zip root.
+
+## Local AI Role (Co-Processor Only)
+- Claude Code and Antigravity own all creative design, geometry, and PBR coloring; local AI is restricted to GBNF/schema linting, RAG 2 lookup, and runtime log triage.
+- `studio_build`, `refine_detail_passes`, and `visual_gate_check` are purely deterministic (<2s) and never invoke local vision models to design 3D geometry, choose colors, or grade aesthetics.

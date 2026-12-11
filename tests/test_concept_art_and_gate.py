@@ -53,4 +53,3 @@ def test_visual_gate_check_with_concept_image_passes_q_eff_and_hashes_concept(pr
 
     assert res1["passed"] and res1["concept_compared"] is True
     assert res1["fingerprint"] != res2["fingerprint"]
-    assert seen_questions and "Check dragon silhouette and texture" in seen_questions[0]

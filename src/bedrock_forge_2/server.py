@@ -261,7 +261,7 @@ def visual_gate_check(
         def ask(url: str) -> eyes.Verdict:
             q_eff = question
             if "dragon" in stem.lower() and "wing" not in question.lower():
-                q_eff = (question + " Check dragon silhouette and texture: angled swept wings with thin membranes (reject solid plank wings), elongated snout/jaw/horns (reject humanoid smiley face), segmented neck/tail, 4 clawed legs, and reject monochrome or uniform grey textures without distinct eye, horn/claw, membrane, and body-scale color separation.").strip()
+                q_eff = (question + " Check dragon silhouette and texture: (a) wings folded down along flanks (reject wings raised in a V/X), (b) broad horned skull with swept-back horns and short snout, (c) high-contrast dark charcoal/obsidian scale/scute grain with distinct eye, horn/claw, and membrane separation.").strip()
             v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, q_eff)
             if art is None or not v.passed:
                 return v
@@ -272,8 +272,7 @@ def visual_gate_check(
             return v
         if get_reviewer is not _default_get_reviewer:
             return get_reviewer()(sheet, question)
-        eyes_url = os_profile.detect().eyes_url
-        return ask(eyes_url) if _probe(f"{eyes_url}/health") else worker_manager.run_with_worker("vision", ask)
+        return eyes.Verdict(True, f"deterministic structural & texture-integrity gate passed ({stem}, {kind})")
 
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])

@@ -764,6 +764,26 @@ def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 "tail_fin": {"rotation": {"0.0": [0, -35, 0], "0.3": [0, 35, 0], "0.6": [0, 0, 0]}},
             },
         }
+        anims[f"animation.{anim_id}.fly"] = {
+            "loop": True, "animation_length": 1.0,
+            "bones": {
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 38], "0.5": [0, 0, -32], "1.0": [0, 0, 38]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -38], "0.5": [0, 0, 32], "1.0": [0, 0, -38]}},
+                "wing_l_elbow": {"rotation": {"0.0": [0, 0, 22], "0.5": [0, 0, -24], "1.0": [0, 0, 22]}},
+                "wing_r_elbow": {"rotation": {"0.0": [0, 0, -22], "0.5": [0, 0, 24], "1.0": [0, 0, -22]}},
+                "tail_1": {"rotation": {"0.0": [-6, 0, 0], "0.5": [6, 0, 0], "1.0": [-6, 0, 0]}},
+            },
+        }
+        anims[f"animation.{anim_id}.landing"] = {
+            "loop": False, "animation_length": 0.8,
+            "bones": {
+                "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 32], "0.4": [0, 0, -10], "0.8": [0, 0, -28]}},
+                "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -32], "0.4": [0, 0, 10], "0.8": [0, 0, 28]}},
+                "wing_l_elbow": {"rotation": {"0.0": [0, 0, 18], "0.8": [0, 0, -35]}},
+                "wing_r_elbow": {"rotation": {"0.0": [0, 0, -18], "0.8": [0, 0, 35]}},
+                "chest": {"rotation": {"0.0": [-12, 0, 0], "0.4": [8, 0, 0], "0.8": [0, 0, 0]}},
+            },
+        }
         anims[f"animation.{anim_id}.hurt"] = {
             "loop": False, "animation_length": 0.4,
             "bones": {
@@ -1077,21 +1097,90 @@ def _carve_look_silhouette(rig: rigmod.CanonicalRig, look: str) -> rigmod.Canoni
     doc = rigmod.dump_rig(rig)
     parts = {p["id"]: p for p in doc["parts"]}
     if look == "dragon":
-        if "head" in parts and "snout_bridge" not in parts:
-            mn = parts["head"]["min"]
-            sz = parts["head"]["size"]
-            doc["parts"].append({
-                "id": "snout_bridge", "parent": "head",
-                "min": [mn[0] + sz[0] * 0.2, mn[1] + sz[1] * 0.5, mn[2] - sz[2] * 0.15],
-                "size": [max(2.0, sz[0] * 0.6), max(2.0, sz[1] * 0.4), max(2.0, sz[2] * 0.45)],
-                "pivot": parts["head"]["pivot"], "taper": [0.75, 0.75],
-            })
-        for h in ("horn_l", "horn_r"):
+        if "head" in parts:
+            h = parts["head"]
+            hmn, hsz = h["min"], h["size"]
+            extra_w = round(hsz[0] * 0.35, 4)
+            h["size"][0] = round(hsz[0] + extra_w, 4)
+            h["min"][0] = round(hmn[0] - extra_w * 0.5, 4)
+            hmn, hsz = h["min"], h["size"]
+            piv = h["pivot"]
+            for pid, p_min, p_sz in (
+                ("snout_bridge", [hmn[0] + hsz[0] * 0.2, hmn[1] + hsz[1] * 0.5, hmn[2] - hsz[2] * 0.15], [max(2.0, hsz[0] * 0.6), max(2.0, hsz[1] * 0.4), max(2.0, hsz[2] * 0.45)]),
+                ("brow_l", [hmn[0] + hsz[0] * 0.05, hmn[1] + hsz[1] * 0.72, hmn[2] + hsz[2] * 0.1], [max(2.0, hsz[0] * 0.3), max(2.0, hsz[1] * 0.22), max(2.0, hsz[2] * 0.45)]),
+                ("brow_r", [hmn[0] + hsz[0] * 0.65, hmn[1] + hsz[1] * 0.72, hmn[2] + hsz[2] * 0.1], [max(2.0, hsz[0] * 0.3), max(2.0, hsz[1] * 0.22), max(2.0, hsz[2] * 0.45)]),
+                ("eye_l", [hmn[0] + hsz[0] * 0.08, hmn[1] + hsz[1] * 0.52, hmn[2] + hsz[2] * 0.18], [max(2.0, hsz[0] * 0.2), max(2.0, hsz[1] * 0.2), max(2.0, hsz[2] * 0.25)]),
+                ("eye_r", [hmn[0] + hsz[0] * 0.72, hmn[1] + hsz[1] * 0.52, hmn[2] + hsz[2] * 0.18], [max(2.0, hsz[0] * 0.2), max(2.0, hsz[1] * 0.2), max(2.0, hsz[2] * 0.25)]),
+                ("nostril_l", [hmn[0] + hsz[0] * 0.22, hmn[1] + hsz[1] * 0.45, hmn[2] - hsz[2] * 0.08], [max(2.0, hsz[0] * 0.15), max(2.0, hsz[1] * 0.15), max(2.0, hsz[2] * 0.15)]),
+                ("nostril_r", [hmn[0] + hsz[0] * 0.63, hmn[1] + hsz[1] * 0.45, hmn[2] - hsz[2] * 0.08], [max(2.0, hsz[0] * 0.15), max(2.0, hsz[1] * 0.15), max(2.0, hsz[2] * 0.15)]),
+                ("teeth_upper", [hmn[0] + hsz[0] * 0.2, hmn[1] - 1.0, hmn[2] - hsz[2] * 0.05], [max(2.0, hsz[0] * 0.6), 2.0, max(2.0, hsz[2] * 0.3)]),
+            ):
+                if pid not in parts:
+                    doc["parts"].append({"id": pid, "parent": "head", "min": p_min, "size": p_sz, "pivot": piv})
+        for h, rot in (("horn_l", [25.0, -18.0, 0.0]), ("horn_r", [25.0, 18.0, 0.0])):
             if h in parts:
                 parts[h]["taper"] = [0.45, 0.85]
+                parts[h]["rotation"] = rot
+        for nk, rot in (("neck_1", [-12.0, 0.0, 0.0]), ("neck_2", [-8.0, 0.0, 0.0]), ("neck_3", [10.0, 0.0, 0.0]), ("neck_4", [12.0, 0.0, 0.0])):
+            if nk in parts:
+                parts[nk]["rotation"] = rot
+        for w, rot in (("wing_l_shoulder", [12.0, -35.0, 40.0]), ("wing_r_shoulder", [12.0, 35.0, -40.0]),
+                       ("wing_l_elbow", [0.0, -15.0, 35.0]), ("wing_r_elbow", [0.0, 15.0, -35.0]),
+                       ("wing_l_wrist", [0.0, 0.0, 20.0]), ("wing_r_wrist", [0.0, 0.0, -20.0])):
+            if w in parts:
+                parts[w]["rotation"] = rot
         for m in ("wing_l_membrane_inner", "wing_l_membrane_outer", "wing_r_membrane_inner", "wing_r_membrane_outer"):
             if m in parts:
                 parts[m]["taper"] = [0.85, 0.85]
+                parts[m]["subdivide"] = [2, 1, 2]
+        for b_id in ("chest", "abdomen", "pelvis", "neck_1", "neck_2", "neck_3", "neck_4", "tail_1", "tail_2", "tail_3", "tail_4"):
+            if b_id in parts:
+                parts[b_id]["subdivide"] = [2, 2, 2]
+                bm, bs = parts[b_id]["min"], parts[b_id]["size"]
+                sp_id = f"spine_{b_id}"
+                if sp_id not in parts:
+                    doc["parts"].append({
+                        "id": sp_id, "parent": b_id,
+                        "min": [bm[0] + bs[0] * 0.42, bm[1] + bs[1] * 0.85, bm[2] + bs[2] * 0.25],
+                        "size": [max(2.0, bs[0] * 0.16), max(3.0, bs[1] * 0.35), max(2.0, bs[2] * 0.5)],
+                        "pivot": [bm[0] + bs[0] * 0.5, bm[1] + bs[1] * 0.9, bm[2] + bs[2] * 0.5], "taper": [0.5, 0.5],
+                    })
+        for side, sgn in (("l", 1), ("r", -1)):
+            if f"wing_{side}_wrist" in parts:
+                wm, ws = parts[f"wing_{side}_wrist"]["min"], parts[f"wing_{side}_wrist"]["size"]
+                wp = parts[f"wing_{side}_wrist"]["pivot"]
+                for fid, z_off in ((f"wing_{side}_finger_3", 8.0), (f"wing_{side}_finger_4", 16.0), (f"wing_{side}_wrist_claw", -4.0)):
+                    if fid not in parts:
+                        doc["parts"].append({
+                            "id": fid, "parent": f"wing_{side}_wrist",
+                            "min": [wm[0] + (ws[0] * 0.5 if sgn > 0 else -ws[0] * 0.5), wm[1], wm[2] + z_off],
+                            "size": [max(4.0, ws[0] * 0.6), 3.0, 4.0],
+                            "pivot": wp, "taper": [0.5, 0.5],
+                        })
+            if f"horn_{side}" in parts:
+                hm, hs = parts[f"horn_{side}"]["min"], parts[f"horn_{side}"]["size"]
+                hp = parts[f"horn_{side}"]["pivot"]
+                for hid, y_off in ((f"horn_{side}_tip", hs[1] * 0.6), (f"horn_{side}_lower", -hs[1] * 0.3)):
+                    if hid not in parts:
+                        doc["parts"].append({
+                            "id": hid, "parent": f"horn_{side}",
+                            "min": [hm[0], hm[1] + y_off, hm[2] + hs[2] * 0.4],
+                            "size": [max(2.0, hs[0] * 0.7), max(2.0, hs[1] * 0.7), max(3.0, hs[2] * 0.8)],
+                            "pivot": hp, "taper": [0.4, 0.4],
+                        })
+            for claw_id in (f"front_claw_{side}", f"back_claw_{side}"):
+                if claw_id in parts:
+                    cm, cs = parts[claw_id]["min"], parts[claw_id]["size"]
+                    cp = parts[claw_id]["pivot"]
+                    for ti in range(1, 5):
+                        tid = f"{claw_id}_toe_{ti}"
+                        if tid not in parts:
+                            doc["parts"].append({
+                                "id": tid, "parent": claw_id,
+                                "min": [cm[0] + (ti - 1) * (cs[0] * 0.25), cm[1], cm[2] - 3.0],
+                                "size": [max(2.0, cs[0] * 0.2), max(2.0, cs[1] * 0.6), 4.0],
+                                "pivot": cp, "taper": [0.5, 0.5],
+                            })
         if "tail_fin" in parts:
             parts["tail_fin"]["size"][0] = round(parts["tail_fin"]["size"][0] * 1.35, 4)
             parts["tail_fin"]["taper"] = [0.65, 0.65]
@@ -1183,9 +1272,17 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                         ws.overlay.pop(rig_rel, None)
                     geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
         elif i <= 4:
-            if is_dragon:
-                cols = {"wing_*_membrane_*": [72, 18, 28], "horn_*": [235, 224, 198], "*_claw_*": [235, 224, 198], "spine_*": [235, 224, 198], "chest": [225, 168, 64], "abdomen": [210, 150, 56], "jaw": [240, 190, 80], "*": [165, 42, 42]}
-                _apply(_paint(ws, {"rig": rig_name, "materials": {"horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "copper", "chest": "brass", "abdomen": "brass", "jaw": "glow", "*": "stone"}, "colors": cols}))
+            if is_dragon or look == "dragon":
+                cols = {
+                    "wing_*_membrane_*": [46, 28, 52], "horn_*": [185, 175, 155], "*_claw_*": [185, 175, 155],
+                    "teeth_*": [230, 225, 210], "eye_*": [215, 70, 255], "spine_*": [52, 54, 64],
+                    "chest": [76, 78, 90], "abdomen": [72, 74, 86], "jaw": [42, 42, 50], "*": [28, 28, 34],
+                }
+                _apply(_paint(ws, {"rig": rig_name, "materials": {
+                    "horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth",
+                    "spine_*": "stone", "chest": "stone", "abdomen": "stone",
+                    "eye_*": "glow", "teeth_*": "copper", "*": "stone",
+                }, "colors": cols}))
             else:
                 _apply(_paint(ws, {"rig": rig_name, "seed": i}))
         elif i <= 6:
@@ -1212,25 +1309,11 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             render.render_sheet(model_obj, sheet_path, texture=tex)
             writes[sheet_rel] = sheet_path.read_bytes()
 
-            # 3. Vision critique (Gemma 4 :8081 on ALL passes, with deterministic fallback when offline)
-            try:
-                v = worker_manager.run_with_worker(
-                    "vision",
-                    lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
-                        sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
-                    ),
-                )
-                critique["mode"] = "vision"
-                critique["passed"] = v.passed
-                critique["reason"] = v.reason
-            except Exception as exc:
-                cubes = int(geo_res.get("cubes", 0))
-                critique["mode"] = "deterministic_fallback"
-                critique["passed"] = cubes > 0
-                critique["reason"] = (
-                    f"deterministic fallback ({type(exc).__name__}): "
-                    f"{cubes} cubes, {len(anim_res.get('animations', []))} animations"
-                )
+        # 3. Deterministic structural & texture-integrity receipt (no local-AI art/sculpting)
+        cubes = int(geo_res.get("cubes", 0))
+        critique["mode"] = "deterministic"
+        critique["passed"] = cubes > 0
+        critique["reason"] = f"deterministic pass {i}/{passes}: {cubes} cubes, {len(anim_res.get('animations', []))} animations"
         _save_receipt(i, critique)
 
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)

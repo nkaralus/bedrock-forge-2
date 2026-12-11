@@ -94,6 +94,13 @@ def build_controller(stem: str, ident: str, anims: Dict[str, str]) -> Dict[str, 
     for one_shot in ("attack", "hurt"):
         if one_shot in present:
             states[one_shot] = {"animations": [one_shot], "transitions": [{"idle": f"q.all_animations_finished || {prop} == 'patrol'"}], "blend_transition": 0.1}
+    if "fly" in anims:
+        states["idle"]["transitions"].append({"fly": "!q.is_on_ground"})
+        states["fly"] = {"animations": ["fly"], "transitions": [{"landing": "q.is_on_ground"}] if "landing" in anims else [{"idle": "q.is_on_ground"}], "blend_transition": 0.2}
+    if "landing" in anims:
+        if "fly" not in anims:
+            states["idle"]["transitions"].append({"landing": "!q.is_on_ground"})
+        states["landing"] = {"animations": ["landing"], "transitions": [{"idle": "q.all_animations_finished && q.is_on_ground"}], "blend_transition": 0.15}
     return {"format_version": "1.10.0", "animation_controllers": {controller_id(stem): {"initial_state": "idle", "states": states}}}
 
 
