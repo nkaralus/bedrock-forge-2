@@ -69,10 +69,18 @@ def resolve_llama_server(prof: Optional[os_profile.OsProfile] = None) -> Optiona
 
 
 def discover_models(models_dir: Optional[Path] = None) -> Dict[str, ModelSpec]:
-    root = models_dir if models_dir is not None else resolve_models_dir()
-    if root is None or not root.is_dir():
+    roots: list[Path] = []
+    if models_dir is not None:
+        if models_dir.is_dir():
+            roots.append(models_dir)
+    else:
+        p = os_profile.detect()
+        for cand in (resolve_models_dir(p), Path(p.home.anchor) / "models", p.home / "models"):
+            if cand is not None and cand.is_dir() and cand not in roots:
+                roots.append(cand)
+    if not roots:
         return {}
-    all_gguf = sorted(root.rglob("*.gguf"))
+    all_gguf = sorted(f for r in roots for f in r.rglob("*.gguf"))
     mmprojs = [f for f in all_gguf if f.name.lower().startswith("mmproj")]
     models: Dict[str, ModelSpec] = {}
     for f in all_gguf:
@@ -86,9 +94,9 @@ def discover_models(models_dir: Optional[Path] = None) -> Dict[str, ModelSpec]:
 
 # role -> (name substrings in preference order, substrings that disqualify a model)
 ROLE_PREFS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
-    "vision": (("gemma",), ()),
+    "vision": (("26b", "gemma"), ()),
     "reasoning": (("deepseek", "r1"), ()),
-    "coder": (("qwen",), ("deepseek",)),
+    "coder": (("deepseek", "14b", "qwen"), ()),
     "router": (("qwen",), ("deepseek",)),
 }
 # Qwen is the workspace guide on :8082; DeepSeek is the on-demand reasoner on :8080; Gemma is the eyes on :8081.
@@ -168,6 +176,8 @@ def start_worker(
         raise FileNotFoundError("llama-server executable not found; set FORGE2_LLAMA_SERVER")
 
     cmd = [str(exe), "-m", str(spec.path), "--port", str(port), "-ngl", "99", "-c", "8192"]
+    if "26b" in spec.name.lower():
+        cmd.extend(["-ot", ".ffn_.*_exps.=CPU"])
     if spec.mmproj is not None:
         cmd.extend(["--mmproj", str(spec.mmproj)])
 
@@ -194,12 +204,16 @@ def run_with_worker(
     models_dir: Optional[Path] = None,
     llama_exe: Optional[Path] = None,
 ) -> T:
+    from .forge_bus import FORGE_BUS
     inventory = discover_models(models_dir)
     spec, port = match_model(role_or_model, inventory)
+    bus_worker = "%Gemma26B" if port == 8081 else ("%DeepSeek14B" if "deepseek" in spec.name.lower() else "%Qwen8B")
     stop_other_workers(WORKER_PORTS, keep_port=None)
-    start_worker(spec, port, llama_exe=llama_exe)
+    FORGE_BUS.acquire_worker(bus_worker)
     try:
+        start_worker(spec, port, llama_exe=llama_exe)
         return fn(f"http://127.0.0.1:{port}")
     finally:
         if not keep_alive:
             stop_worker(port)
+        FORGE_BUS.release_worker(bus_worker)

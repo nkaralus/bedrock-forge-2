@@ -23,7 +23,7 @@ def test_roles_pick_the_right_model_and_port(tmp_path):
     (tmp_path / "g" / "mmproj-google_gemma.gguf").write_bytes(b"0" * 1024)
     inv = worker_manager.discover_models(tmp_path)
     assert worker_manager.match_model("router", inv)[0].name.startswith("Qwen") and worker_manager.match_model("router", inv)[1] == 8082
-    assert worker_manager.match_model("coder", inv)[0].name.startswith("Qwen")
+    assert worker_manager.match_model("coder", inv)[0].name.startswith("DeepSeek")
     assert worker_manager.match_model("reasoning", inv)[0].name.startswith("DeepSeek")
     assert worker_manager.match_model("vision", inv)[1] == 8081
     with pytest.raises(ValueError):
