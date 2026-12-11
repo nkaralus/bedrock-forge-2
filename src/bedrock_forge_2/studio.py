@@ -247,7 +247,8 @@ def _analyze_concept(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 def _dragon_parts(scale_blocks: float = 30.0) -> list:
     """Multi-part sculpted dragon rig scaled to `scale_blocks` * 16 geo units (480 units at 30 blocks)."""
     s = (scale_blocks * 16.0) / 480.0
-    def p(pid: str, parent: Optional[str], mn: list, sz: list, piv: list, rot: Optional[list] = None) -> dict:
+    def p(pid: str, parent: Optional[str], mn: list, sz: list, piv: list, rot: Optional[list] = None,
+          subdivide: Optional[list] = None, taper: Optional[float] = None) -> dict:
         d: Dict[str, Any] = {
             "id": pid, "parent": parent,
             "min": [round(v * s, 2) for v in mn],
@@ -256,38 +257,43 @@ def _dragon_parts(scale_blocks: float = 30.0) -> list:
         }
         if rot is not None:
             d["rotation"] = rot
+        if subdivide is not None:
+            d["subdivide"] = subdivide
+        if taper is not None:
+            t_val = round(1.0 - float(taper), 2)
+            d["taper"] = [t_val, t_val]
         return d
     return [
         # Tapered body & ventral keel
         p("pelvis", None, [-20, 50, 40], [40, 28, 44], [0, 64, 62]),
-        p("abdomen", "pelvis", [-22, 48, -10], [44, 32, 52], [0, 64, 40]),
+        p("abdomen", "pelvis", [-22, 48, -10], [44, 32, 54], [0, 64, 40]),
         p("chest", "abdomen", [-28, 44, -72], [56, 40, 64], [0, 64, -10]),
-        p("spine_back", "chest", [-4, 84, -64], [8, 14, 52], [0, 84, -38]),
-        # 4-segment curved neck
-        p("neck_1", "chest", [-14, 64, -110], [28, 24, 40], [0, 76, -72], [-12, 0, 0]),
-        p("neck_2", "neck_1", [-12, 82, -146], [24, 22, 38], [0, 92, -110], [-10, 0, 0]),
-        p("neck_3", "neck_2", [-10, 98, -180], [20, 20, 36], [0, 108, -146], [-6, 0, 0]),
-        p("neck_4", "neck_3", [-9, 110, -210], [18, 18, 32], [0, 118, -180], [8, 0, 0]),
-        # Elongated sculpted dragon head, hinged jaw & swept horns (never a giant cube)
-        p("head", "neck_4", [-12, 112, -258], [24, 18, 48], [0, 120, -210]),
-        p("jaw", "head", [-10, 102, -254], [20, 9, 44], [0, 110, -214], [8, 0, 0]),
-        p("horn_l", "head", [8, 128, -222], [6, 8, 36], [10, 130, -216], [24, 16, 0]),
-        p("horn_r", "head", [-14, 128, -222], [6, 8, 36], [-10, 130, -216], [24, -16, 0]),
-        # Swept bat/wyvern wings: angled shoulder -> elbow -> wrist -> 3 finger spars + thin membranes (<= 2 units thick)
-        p("wing_l_shoulder", "chest", [26, 76, -58], [26, 12, 14], [28, 82, -52], [0, -18, -18]),
-        p("wing_l_elbow", "wing_l_shoulder", [50, 84, -64], [74, 10, 12], [52, 88, -58], [0, 14, 12]),
-        p("wing_l_wrist", "wing_l_elbow", [120, 88, -58], [70, 8, 10], [122, 92, -54], [0, -22, 8]),
-        p("wing_l_finger_1", "wing_l_wrist", [188, 90, -56], [54, 5, 6], [188, 92, -54], [0, -10, 4]),
-        p("wing_l_finger_2", "wing_l_wrist", [170, 88, -46], [56, 4, 5], [170, 90, -46], [0, -35, 2]),
-        p("wing_l_membrane_inner", "wing_l_elbow", [48, 82, -52], [74, 2, 84], [52, 83, -52]),
-        p("wing_l_membrane_outer", "wing_l_wrist", [122, 86, -50], [110, 2, 76], [122, 87, -50]),
-        p("wing_r_shoulder", "chest", [-52, 76, -58], [26, 12, 14], [-28, 82, -52], [0, 18, 18]),
-        p("wing_r_elbow", "wing_r_shoulder", [-124, 84, -64], [74, 10, 12], [-52, 88, -58], [0, -14, -12]),
-        p("wing_r_wrist", "wing_r_elbow", [-190, 88, -58], [70, 8, 10], [-122, 92, -54], [0, 22, -8]),
-        p("wing_r_finger_1", "wing_r_wrist", [-242, 90, -56], [54, 5, 6], [-188, 92, -54], [0, 10, -4]),
-        p("wing_r_finger_2", "wing_r_wrist", [-226, 88, -46], [56, 4, 5], [-170, 90, -46], [0, 35, -2]),
-        p("wing_r_membrane_inner", "wing_r_elbow", [-122, 82, -52], [74, 2, 84], [-52, 83, -52]),
-        p("wing_r_membrane_outer", "wing_r_wrist", [-232, 86, -50], [110, 2, 76], [-122, 87, -50]),
+        p("spine_back", "chest", [-4, 84, -64], [8, 18, 56], [0, 84, -38], subdivide=[1, 1, 4]),
+        # 4-segment high-arched neck (positioned directly along curve so zero floating AABBs)
+        p("neck_1", "chest", [-14, 68, -110], [28, 26, 46], [0, 76, -72], subdivide=[1, 1, 2], taper=0.15),
+        p("neck_2", "neck_1", [-12, 86, -146], [24, 24, 42], [0, 96, -110], subdivide=[1, 1, 2], taper=0.15),
+        p("neck_3", "neck_2", [-10, 102, -180], [20, 22, 40], [0, 112, -146], subdivide=[1, 1, 2], taper=0.15),
+        p("neck_4", "neck_3", [-9, 116, -212], [18, 20, 38], [0, 124, -180], subdivide=[1, 1, 2], taper=0.1),
+        # Elongated sculpted dragon head, hinged jaw & swept horns
+        p("head", "neck_4", [-11, 118, -274], [22, 18, 66], [0, 126, -212], subdivide=[1, 1, 2], taper=0.3),
+        p("jaw", "head", [-9, 108, -268], [18, 12, 58], [0, 118, -216], subdivide=[1, 1, 2], taper=0.25),
+        p("horn_l", "head", [7, 134, -228], [6, 12, 44], [10, 136, -218], subdivide=[1, 1, 2], taper=0.45),
+        p("horn_r", "head", [-13, 134, -228], [6, 12, 44], [-10, 136, -218], subdivide=[1, 1, 2], taper=0.45),
+        # Swept bat/wyvern wings: angled shoulder -> elbow -> wrist -> 2 finger spars + thin membranes (2 units thick)
+        p("wing_l_shoulder", "chest", [26, 76, -58], [28, 12, 14], [28, 82, -52]),
+        p("wing_l_elbow", "wing_l_shoulder", [50, 82, -62], [74, 10, 12], [52, 86, -56]),
+        p("wing_l_wrist", "wing_l_elbow", [120, 86, -58], [70, 8, 10], [122, 90, -54]),
+        p("wing_l_finger_1", "wing_l_wrist", [186, 88, -56], [56, 5, 6], [188, 90, -54]),
+        p("wing_l_finger_2", "wing_l_wrist", [170, 86, -50], [56, 4, 8], [170, 88, -48]),
+        p("wing_l_membrane_inner", "wing_l_elbow", [48, 84, -52], [74, 2, 84], [52, 85, -52]),
+        p("wing_l_membrane_outer", "wing_l_wrist", [120, 88, -50], [112, 2, 76], [122, 89, -50]),
+        p("wing_r_shoulder", "chest", [-54, 76, -58], [28, 12, 14], [-28, 82, -52]),
+        p("wing_r_elbow", "wing_r_shoulder", [-124, 82, -62], [74, 10, 12], [-52, 86, -56]),
+        p("wing_r_wrist", "wing_r_elbow", [-190, 86, -58], [70, 8, 10], [-122, 90, -54]),
+        p("wing_r_finger_1", "wing_r_wrist", [-242, 88, -56], [56, 5, 6], [-188, 90, -54]),
+        p("wing_r_finger_2", "wing_r_wrist", [-226, 86, -50], [56, 4, 8], [-170, 88, -48]),
+        p("wing_r_membrane_inner", "wing_r_elbow", [-122, 84, -52], [74, 2, 84], [-52, 85, -52]),
+        p("wing_r_membrane_outer", "wing_r_wrist", [-232, 88, -50], [112, 2, 76], [-122, 89, -50]),
         # 4 muscular clawed legs
         p("front_leg_l", "chest", [20, 26, -54], [16, 28, 18], [28, 52, -45]),
         p("front_shin_l", "front_leg_l", [21, 6, -52], [14, 22, 15], [28, 26, -45]),
@@ -302,7 +308,7 @@ def _dragon_parts(scale_blocks: float = 30.0) -> list:
         p("back_shin_r", "back_thigh_r", [-32, 6, 52], [14, 22, 16], [-25, 26, 58]),
         p("back_claw_r", "back_shin_r", [-35, 0, 40], [20, 7, 22], [-25, 6, 54]),
         # 6-segment whipping tail + tail fin
-        p("tail_1", "pelvis", [-15, 52, 84], [30, 24, 36], [0, 64, 84]),
+        p("tail_1", "pelvis", [-15, 52, 80], [30, 24, 40], [0, 64, 82]),
         p("tail_2", "tail_1", [-12, 54, 118], [24, 20, 36], [0, 64, 118]),
         p("tail_3", "tail_2", [-10, 56, 152], [20, 16, 36], [0, 64, 152]),
         p("tail_4", "tail_3", [-8, 58, 186], [16, 13, 34], [0, 64, 186]),
@@ -1039,7 +1045,11 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     for i in range(1, passes + 1):
         # 1. Mutate geometry / PBR / animation per pass
         if i <= 2:
-            _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i + 1, 3)}))
+            if is_dragon:
+                if i == 1:
+                    _apply(_create_rig(ws, {"name": rig_name, "archetype": "dragon", "scale_blocks": 30, "overwrite": True}))
+            else:
+                _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i + 1, 3)}))
             geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
         elif i <= 4:
             if is_dragon:
