@@ -26,6 +26,25 @@
           "block"
         ],
         "default": "entity"
+      },
+      "look": {
+        "type": "string",
+        "enum": [
+          "dragon",
+          "warden",
+          "auto"
+        ],
+        "default": "auto"
+      },
+      "personality": {
+        "type": "string",
+        "enum": [
+          "apex_predator",
+          "blind_hunter",
+          "sentinel",
+          "neutral"
+        ],
+        "default": "neutral"
       }
     },
     "additionalProperties": false,

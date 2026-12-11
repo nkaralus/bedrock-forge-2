@@ -324,7 +324,7 @@ def test_entity_gate_rejects_low_detail_before_asking_the_vision_model(project):
 # ------------------------------------------------------------------ contracts
 
 def test_new_ops_and_grammars_are_contracted():
-    assert len(C.OPS) == 24 and len(C.TOOLS) == 10
+    assert len(C.OPS) == 25 and len(C.TOOLS) == 10
     for op in ("extract_keypoints", "budget_lod", "collect_telemetry"):
         assert op in C.OPS and op in studio.OPS
     assert "telemetry_optimize" in C.TOOLS["forge_guide"].inputs["properties"]["mode"]["enum"]

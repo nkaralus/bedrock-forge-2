@@ -31,6 +31,15 @@
           "entity"
         ],
         "default": "block"
+      },
+      "concept_image": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
       }
     },
     "additionalProperties": false,

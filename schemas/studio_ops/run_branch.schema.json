@@ -35,7 +35,8 @@
                 "compile_entity",
                 "compile_item",
                 "compile_building",
-                "refine_detail_passes"
+                "refine_detail_passes",
+                "concept_art"
               ]
             },
             "spec": {

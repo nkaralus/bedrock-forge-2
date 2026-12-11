@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/concept_art",
+  "title": "studio_build:concept_art",
+  "tool": "studio_build",
+  "op": "concept_art",
+  "when": "Generate or import a multi-view concept reference PNG into src/concepts/<name>/turnaround.png.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 200,
+        "default": ""
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "sdxl",
+          "sd15",
+          "flux"
+        ],
+        "default": "sdxl"
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647,
+        "default": 1
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 2048,
+        "default": 1024
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 2048,
+        "default": 512
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "subject"
+        ]
+      },
+      {
+        "required": [
+          "source"
+        ]
+      }
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "meta": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "origin": {
+        "type": "string",
+        "enum": [
+          "imported",
+          "hf_image"
+        ]
+      },
+      "backend": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "name",
+      "file",
+      "origin",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Writes only under src/concepts/<name>/ via PathGuard + bus commit/rollback.",
+    "Fails closed when offline without a source PNG."
+  ],
+  "failure_traps": [
+    "Missing both subject and source.",
+    "Path traversal in source."
+  ],
+  "vram_budget": {
+    "peak_mb": 7000,
+    "workers": [
+      "sdxl"
+    ],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "concept_art",
+      "spec": {
+        "name": "warden_art",
+        "subject": "armoured stone warden with a glowing chest core"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/concepts/<name>/turnaround.png",
+    "src/concepts/<name>/meta.json"
+  ]
+}

@@ -13,7 +13,7 @@ from typing import Union
 from . import animation, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
-OPS = ("generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
+OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
        "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
@@ -125,7 +125,7 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
                 raise ValueError("run_branch steps must be {op, spec} objects and cannot nest run_branch")
             out += targets(st.get("op"), st.get("spec") or {})
         return sorted(set(out))
-    if op == "generate_concept":
+    if op in ("generate_concept", "concept_art"):
         c = concept.concept_paths(_name(spec.get("name"), "name"))
         return [c["image"], c["meta"]]
     if op == "analyze_concept":
@@ -284,14 +284,14 @@ def _dragon_parts(scale_blocks: float = 30.0) -> list:
         p("wing_l_elbow", "wing_l_shoulder", [50, 82, -62], [74, 10, 12], [52, 86, -56]),
         p("wing_l_wrist", "wing_l_elbow", [120, 86, -58], [70, 8, 10], [122, 90, -54]),
         p("wing_l_finger_1", "wing_l_wrist", [186, 88, -56], [56, 5, 6], [188, 90, -54]),
-        p("wing_l_finger_2", "wing_l_wrist", [170, 86, -50], [56, 4, 8], [170, 88, -48]),
+        p("wing_l_finger_2", "wing_l_wrist", [170, 84, -50], [56, 4, 8], [170, 86, -48]),
         p("wing_l_membrane_inner", "wing_l_elbow", [48, 84, -52], [74, 2, 84], [52, 85, -52]),
         p("wing_l_membrane_outer", "wing_l_wrist", [120, 88, -50], [112, 2, 76], [122, 89, -50]),
         p("wing_r_shoulder", "chest", [-54, 76, -58], [28, 12, 14], [-28, 82, -52]),
         p("wing_r_elbow", "wing_r_shoulder", [-124, 82, -62], [74, 10, 12], [-52, 86, -56]),
         p("wing_r_wrist", "wing_r_elbow", [-190, 86, -58], [70, 8, 10], [-122, 90, -54]),
         p("wing_r_finger_1", "wing_r_wrist", [-242, 88, -56], [56, 5, 6], [-188, 90, -54]),
-        p("wing_r_finger_2", "wing_r_wrist", [-226, 86, -50], [56, 4, 8], [-170, 88, -48]),
+        p("wing_r_finger_2", "wing_r_wrist", [-226, 84, -50], [56, 4, 8], [-170, 86, -48]),
         p("wing_r_membrane_inner", "wing_r_elbow", [-122, 84, -52], [74, 2, 84], [-52, 85, -52]),
         p("wing_r_membrane_outer", "wing_r_wrist", [-232, 88, -50], [112, 2, 76], [-122, 89, -50]),
         # 4 muscular clawed legs
@@ -761,6 +761,7 @@ def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 "jaw": {"rotation": {"0.0": [32, 0, 0], "0.3": [0, 0, 0], "0.6": [8, 0, 0]}},
                 "wing_l_shoulder": {"rotation": {"0.0": [0, 0, 26], "0.3": [0, 0, -18], "0.6": [0, 0, 0]}},
                 "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -26], "0.3": [0, 0, 18], "0.6": [0, 0, 0]}},
+                "tail_fin": {"rotation": {"0.0": [0, -35, 0], "0.3": [0, 35, 0], "0.6": [0, 0, 0]}},
             },
         }
         anims[f"animation.{anim_id}.hurt"] = {
@@ -771,9 +772,55 @@ def _compile_animation(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 "wing_r_shoulder": {"rotation": {"0.0": [0, 0, -20], "0.4": [0, 0, 0]}},
             },
         }
+    anim_id = spec.get("identifier") or out.name
+    personality = str(spec.get("personality", "neutral"))
+    if personality == "apex_predator":
+        idle_b = bedrock.setdefault("animations", {}).setdefault(f"animation.{anim_id}.idle", {"loop": True, "animation_length": 2.0, "bones": {}}).setdefault("bones", {})
+        if "head" in part_ids:
+            idle_b["head"] = {"rotation": {"0.0": [2, 0, -12], "0.5": [4, 0, 14], "1.0": [-4, 0, -10], "1.5": [-2, 0, 12], "2.0": [2, 0, -12]}}
+        if "tail_fin" in part_ids:
+            idle_b["tail_fin"] = {"rotation": {"0.0": [0, -18, 0], "0.5": [0, 22, 0], "1.0": [0, -22, 0], "1.5": [0, 18, 0], "2.0": [0, -18, 0]}}
+    elif personality == "blind_hunter":
+        idle_b = bedrock.setdefault("animations", {}).setdefault(f"animation.{anim_id}.idle", {"loop": True, "animation_length": 2.0, "bones": {}}).setdefault("bones", {})
+        if "head" in part_ids:
+            idle_b["head"] = {"rotation": {"0.0": [-14, 0, 0], "0.4": [-24, 6, 0], "0.8": [-12, -6, 0], "1.4": [-22, 4, 0], "2.0": [-14, 0, 0]}}
+        if "antler_l" in part_ids:
+            idle_b["antler_l"] = {"rotation": {"0.0": [0, 0, -8], "0.5": [0, 0, 12], "1.0": [0, 0, -6], "1.5": [0, 0, 10], "2.0": [0, 0, -8]}}
+        if "antler_r" in part_ids:
+            idle_b["antler_r"] = {"rotation": {"0.0": [0, 0, 10], "0.5": [0, 0, -12], "1.0": [0, 0, 8], "1.5": [0, 0, -10], "2.0": [0, 0, 10]}}
+        if "chest" in part_ids:
+            idle_b["chest"] = {"rotation": {"0.0": [0, 0, 0], "0.2": [4, 0, 0], "0.4": [0, 0, 0], "0.6": [5, 0, 0], "1.0": [0, 0, 0], "2.0": [0, 0, 0]}}
+        if "soul_core" in part_ids:
+            idle_b["soul_core"] = {"rotation": {"0.0": [0, 0, 0], "0.2": [0, 0, 8], "0.4": [0, 0, 0], "0.6": [0, 0, -8], "1.0": [0, 0, 0], "2.0": [0, 0, 0]}}
+
+    atk_entry = bedrock.get("animations", {}).get(f"animation.{anim_id}.attack")
+    if atk_entry is not None:
+        atk_bones = atk_entry.setdefault("bones", {})
+        if personality == "blind_hunter":
+            if "chest" in part_ids:
+                atk_bones["chest"] = {"rotation": {"0.0": [-12, 0, 0], "0.3": [18, 0, 0], "0.6": [0, 0, 0]}}
+            if "soul_core" in part_ids:
+                atk_bones["soul_core"] = {"rotation": {"0.0": [0, 0, -15], "0.3": [0, 0, 20], "0.6": [0, 0, 0]}}
+            for side, sgn in (("l", -1), ("r", 1)):
+                if f"upper_arm_{side}" in part_ids:
+                    atk_bones[f"upper_arm_{side}"] = {"rotation": {"0.0": [-110, 0, 12 * sgn], "0.3": [45, 0, 0], "0.6": [0, 0, 0]}}
+                if f"forearm_{side}" in part_ids:
+                    atk_bones[f"forearm_{side}"] = {"rotation": {"0.0": [-35, 0, 0], "0.3": [-15, 0, 0], "0.6": [0, 0, 0]}}
+        for mp in out.motion_points:
+            if mp.kind == "attack" and mp.bone not in atk_bones:
+                lo, hi = mp.min_deg, mp.max_deg
+                w = round(max(lo, min(hi, -30.0)), 4)
+                s = round(max(lo, min(hi, 35.0)), 4)
+                ax = mp.axis
+                atk_bones[mp.bone] = {"rotation": {
+                    "0.0": [round(w * c, 4) for c in ax],
+                    "0.3": [round(s * c, 4) for c in ax],
+                    "0.6": [0.0, 0.0, 0.0],
+                }}
     rel = anim_path(out.name)
-    return Plan({"rig": out.name, "file": rel, "animations": [a.name for a in out.animations], "warnings": warnings,
-                 "revision": out.revision},
+    return Plan({"rig": out.name, "file": rel,
+                 "animations": [k.rsplit(".", 1)[-1] for k in bedrock.get("animations", {})],
+                 "warnings": warnings, "revision": out.revision},
                 {rig_path(out.name): rigmod.dumps(out), rel: json.dumps(bedrock, indent=2) + "\n"})
 
 
@@ -1023,17 +1070,75 @@ def _compile_building(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"id": b_id, "structure": struct_rel, "script": script_rel}, writes)
 
 
+def _carve_look_silhouette(rig: rigmod.CanonicalRig, look: str) -> rigmod.CanonicalRig:
+    """Apply deterministic silhouette carving for 'dragon' or 'warden' looks."""
+    if look not in ("dragon", "warden"):
+        return rig
+    doc = rigmod.dump_rig(rig)
+    parts = {p["id"]: p for p in doc["parts"]}
+    if look == "dragon":
+        if "head" in parts and "snout_bridge" not in parts:
+            mn = parts["head"]["min"]
+            sz = parts["head"]["size"]
+            doc["parts"].append({
+                "id": "snout_bridge", "parent": "head",
+                "min": [mn[0] + sz[0] * 0.2, mn[1] + sz[1] * 0.5, mn[2] - sz[2] * 0.15],
+                "size": [max(2.0, sz[0] * 0.6), max(2.0, sz[1] * 0.4), max(2.0, sz[2] * 0.45)],
+                "pivot": parts["head"]["pivot"], "taper": [0.75, 0.75],
+            })
+        for h in ("horn_l", "horn_r"):
+            if h in parts:
+                parts[h]["taper"] = [0.45, 0.85]
+        for m in ("wing_l_membrane_inner", "wing_l_membrane_outer", "wing_r_membrane_inner", "wing_r_membrane_outer"):
+            if m in parts:
+                parts[m]["taper"] = [0.85, 0.85]
+        if "tail_fin" in parts:
+            parts["tail_fin"]["size"][0] = round(parts["tail_fin"]["size"][0] * 1.35, 4)
+            parts["tail_fin"]["taper"] = [0.65, 0.65]
+    elif look == "warden":
+        for s in ("shoulder_l", "shoulder_r"):
+            if s in parts:
+                parts[s]["size"][0] = round(parts[s]["size"][0] * 2.2, 4)
+                parts[s]["size"][1] = round(parts[s]["size"][1] * 1.4, 4)
+        for f in ("forearm_l", "forearm_r"):
+            if f in parts:
+                parts[f]["size"][1] = round(parts[f]["size"][1] * 1.35, 4)
+        if "chest" in parts and "soul_core" not in parts:
+            cmn, csz = parts["chest"]["min"], parts["chest"]["size"]
+            doc["parts"].append({
+                "id": "soul_core", "parent": "chest",
+                "min": [cmn[0] + csz[0] * 0.3, cmn[1] + csz[1] * 0.25, cmn[2] - 0.5],
+                "size": [max(2.0, csz[0] * 0.4), max(2.0, csz[1] * 0.45), max(2.0, csz[2] * 0.35)],
+                "pivot": parts["chest"]["pivot"],
+            })
+        if "head" in parts:
+            hmn, hsz = parts["head"]["min"], parts["head"]["size"]
+            for side, x_off in (("l", -hsz[0] * 0.4), ("r", hsz[0] * 0.8)):
+                aid = f"antler_{side}"
+                if aid not in parts:
+                    doc["parts"].append({
+                        "id": aid, "parent": "head",
+                        "min": [hmn[0] + x_off, hmn[1] + hsz[1] * 0.6, hmn[2] + hsz[2] * 0.2],
+                        "size": [max(2.0, hsz[0] * 0.6), max(3.0, hsz[1] * 0.8), max(2.0, hsz[2] * 0.3)],
+                        "pivot": parts["head"]["pivot"], "taper": [0.6, 0.8],
+                    })
+    doc["revision"] = rig.revision + 1
+    return rigmod.load_rig(doc)
+
+
 def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     """Run N genuine render -> Gemma 4 vision critique -> geometry/PBR/animation mutation cycles with receipts."""
+    import io
+    import tempfile
+    from pathlib import Path
     from PIL import Image
     from . import eyes, render, worker_manager
 
     rig_name = _name(spec.get("rig"), "rig")
     passes = int(spec.get("passes", 8))
     kind = str(spec.get("kind", "entity"))
+    personality = str(spec.get("personality", "neutral"))
     writes: Dict[str, Any] = {}
-    pass_dir = ws.root / "src" / "passes" / rig_name
-    pass_dir.mkdir(parents=True, exist_ok=True)
 
     def _apply(p: Plan) -> Dict[str, Any]:
         for k, v in p.writes.items():
@@ -1041,25 +1146,42 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             writes[k] = v
         return p.result
 
-    def _save_receipt(i: int, geo_res: Dict[str, Any], anim_names: list, critique: Dict[str, Any]) -> None:
+    def _save_receipt(i: int, critique: Dict[str, Any]) -> None:
         crit_rel = f"src/passes/{rig_name}/pass_{i}_critique.json"
         writes[crit_rel] = json.dumps(critique, indent=2) + "\n"
-        (ws.root / crit_rel).write_text(writes[crit_rel], encoding="utf-8")
 
     geo_res: Dict[str, Any] = {"cubes": 0}
     anim_res: Dict[str, Any] = {"animations": []}
     rig = read_rig(ws, rig_name)
     is_dragon = any(p.id == "wing_l_shoulder" for p in rig.parts)
+    look = str(spec.get("look", "auto"))
+    if look == "auto":
+        look = "dragon" if is_dragon else ("warden" if any(p.id in ("core", "pauldron_l") for p in rig.parts) else "auto")
 
     for i in range(1, passes + 1):
         # 1. Mutate geometry / PBR / animation per pass
         if i <= 2:
-            if is_dragon:
+            if is_dragon or look == "dragon":
                 if i == 1:
                     _apply(_create_rig(ws, {"name": rig_name, "archetype": "dragon", "scale_blocks": 30, "overwrite": True}))
+                    carved = _carve_look_silhouette(read_rig(ws, rig_name), "dragon")
+                    _apply(Plan({"rig": rig_name}, {rig_path(rig_name): rigmod.dumps(carved)}))
+                geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
             else:
-                _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i + 1, 3)}))
-            geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
+                if i == 1 and look == "warden":
+                    carved = _carve_look_silhouette(read_rig(ws, rig_name), "warden")
+                    _apply(Plan({"rig": rig_name}, {rig_path(rig_name): rigmod.dumps(carved)}))
+                rig_rel = rig_path(rig_name)
+                prev_rig = ws.overlay.get(rig_rel)
+                try:
+                    _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i + 1, 3)}))
+                    geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
+                except (organic.OrganicError, ValueError):
+                    if prev_rig is not None:
+                        ws.overlay[rig_rel] = prev_rig
+                    else:
+                        ws.overlay.pop(rig_rel, None)
+                    geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
         elif i <= 4:
             if is_dragon:
                 cols = {"wing_*_membrane_*": [72, 18, 28], "horn_*": [235, 224, 198], "*_claw_*": [235, 224, 198], "spine_*": [235, 224, 198], "chest": [225, 168, 64], "abdomen": [210, 150, 56], "jaw": [240, 190, 80], "*": [165, 42, 42]}
@@ -1068,39 +1190,48 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                 _apply(_paint(ws, {"rig": rig_name, "seed": i}))
         elif i <= 6:
             _apply(_place_points(ws, {"rig": rig_name}))
-            anim_res = _apply(_compile_animation(ws, {"rig": rig_name}))
+            anim_res = _apply(_compile_animation(ws, {"rig": rig_name, "personality": personality}))
         else:
             _apply(_compile_entity(ws, {"rig": rig_name}))
 
-        # 2. Render pass_{i}_sheet.png
+        # 2. Render pass_{i}_sheet.png into a temp file, then stage bytes for bus commit
         model_rel = model_path(rig_name)
         model_raw = ws.overlay.get(model_rel) or ws.read_text(model_rel)
         model_obj = json.loads(model_raw)
         tex_rel = f"RP/textures/entity/{rig_name}.png"
         tex = None
         if tex_rel in ws.overlay:
-            import io
             tex = Image.open(io.BytesIO(ws.overlay[tex_rel])).convert("RGBA")
         elif ws.exists(tex_rel):
             with Image.open(ws.root / tex_rel) as im:
                 tex = im.convert("RGBA")
-        sheet_path = pass_dir / f"pass_{i}_sheet.png"
-        render.render_sheet(model_obj, sheet_path, texture=tex)
-
-        # 3. Vision critique (Gemma 4 :8081 on ALL passes, shutting down in finally:)
+        sheet_rel = f"src/passes/{rig_name}/pass_{i}_sheet.png"
         critique: Dict[str, Any] = {"pass": i, "cubes": geo_res.get("cubes", 0), "passed": True, "reason": "structural pass"}
-        try:
-            v = worker_manager.run_with_worker(
-                "vision",
-                lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
-                    sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
-                ),
-            )
-            critique["passed"] = v.passed
-            critique["reason"] = v.reason
-        except Exception as exc:
-            critique["reason"] = f"offline_skip: {exc}"
-        _save_receipt(i, geo_res, anim_res.get("animations", []), critique)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            sheet_path = Path(tmp_dir) / f"pass_{i}_sheet.png"
+            render.render_sheet(model_obj, sheet_path, texture=tex)
+            writes[sheet_rel] = sheet_path.read_bytes()
+
+            # 3. Vision critique (Gemma 4 :8081 on ALL passes, with deterministic fallback when offline)
+            try:
+                v = worker_manager.run_with_worker(
+                    "vision",
+                    lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
+                        sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
+                    ),
+                )
+                critique["mode"] = "vision"
+                critique["passed"] = v.passed
+                critique["reason"] = v.reason
+            except Exception as exc:
+                cubes = int(geo_res.get("cubes", 0))
+                critique["mode"] = "deterministic_fallback"
+                critique["passed"] = cubes > 0
+                critique["reason"] = (
+                    f"deterministic fallback ({type(exc).__name__}): "
+                    f"{cubes} cubes, {len(anim_res.get('animations', []))} animations"
+                )
+        _save_receipt(i, critique)
 
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
 
@@ -1109,7 +1240,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
-    "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }
 

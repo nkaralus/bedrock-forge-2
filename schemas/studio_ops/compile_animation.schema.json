@@ -101,6 +101,16 @@
       "eased": {
         "type": "boolean",
         "default": false
+      },
+      "personality": {
+        "type": "string",
+        "enum": [
+          "apex_predator",
+          "blind_hunter",
+          "sentinel",
+          "neutral"
+        ],
+        "default": "neutral"
       }
     },
     "additionalProperties": false,

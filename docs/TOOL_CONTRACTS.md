@@ -175,6 +175,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
 | `question` | string |  | "" | len <= 300 |
 | `kind` | `block` \| `entity` |  | "block" |  |
+| `concept_image` | ['string', 'null'] |  |  | ASCII project-relative path; no drive letters, no '..' |
 
 **Returns**
 
@@ -442,7 +443,7 @@ _No parameters._
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -502,6 +503,7 @@ _No parameters._
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
 | `compile_building` | Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual. |
 | `refine_detail_passes` | Run up to 8 progressive detail passes (structure, high-contrast PBR, hierarchical wave animations, and controller audit). |
+| `concept_art` | Generate or import a multi-view concept reference PNG into src/concepts/<name>/turnaround.png. |
 | `generate_concept` | Before designing a mob with no user reference: a front / side / three-quarter turnaround on a neutral background (HFImageEngine), or import a project PNG as the concept. |
 | `analyze_concept` | After generate_concept: Gemma reads the turnaround into structured direction (proportions, attachments, tapers, material zones, palette); code validates it. |
 | `extract_keypoints` | A reference image should drive biped proportions: Gemma reads head/shoulder/hip/wrist/foot, code validates them, then create_rig(from_keypoints=name) builds the rig. |
@@ -902,7 +904,7 @@ At least one of: `views`, `keypoints`.
 | `priors` | map<string, vec3 `[x, y, z]`> |  |  |  |
 | `apply` | boolean |  | false |  |
 | `bones` | map<string, string `^[a-z][a-z0-9_]{0,31}$`> |  |  |  |
-| `kinds` | map<string, `joint` \| `anchor` \| `seat` \| `grip`> |  |  |  |
+| `kinds` | map<string, `joint` \| `anchor` \| `seat` \| `grip` \| `attack`> |  |  |  |
 | `refine_radius` | number |  | 2 | >= 0, <= 64 |
 
 **Returns**
@@ -1256,6 +1258,7 @@ At least one of: `modules`, `rows`.
 | `identifier` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
 | `only` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
 | `eased` | boolean |  | false |  |
+| `personality` | `apex_predator` \| `blind_hunter` \| `sentinel` \| `neutral` |  | "neutral" |  |
 
 **Returns**
 
@@ -1624,6 +1627,8 @@ At least one of: `modules`, `rows`.
 | `rig` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
 | `passes` | integer |  | 8 | >= 1, <= 16 |
 | `kind` | `entity` \| `block` |  | "entity" |  |
+| `look` | `dragon` \| `warden` \| `auto` |  | "auto" |  |
+| `personality` | `apex_predator` \| `blind_hunter` \| `sentinel` \| `neutral` |  | "neutral" |  |
 
 **Returns**
 
@@ -1657,6 +1662,66 @@ At least one of: `modules`, `rows`.
     "spec": {
       "rig": "bob",
       "passes": 8
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `concept_art`
+
+**When:** Generate or import a multi-view concept reference PNG into src/concepts/<name>/turnaround.png.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `subject` | string |  | "" | len <= 200 |
+| `source` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `backend` | `sdxl` \| `sd15` \| `flux` |  | "sdxl" |  |
+| `seed` | integer |  | 1 | >= 0, <= 2147483647 |
+| `width` | integer |  | 1024 | >= 256, <= 2048 |
+| `height` | integer |  | 512 | >= 256, <= 2048 |
+| `overwrite` | boolean |  | false |  |
+
+At least one of: `subject`, `source`.
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `name` | string | yes |
+| `file` | string | yes |
+| `meta` | string |  |
+| `origin` | `imported` \| `hf_image` | yes |
+| `backend` | string |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Writes only under src/concepts/<name>/ via PathGuard + bus commit/rollback.
+- Fails closed when offline without a source PNG.
+
+**Failure traps**
+
+- Missing both subject and source.
+- Path traversal in source.
+
+**VRAM budget:** 7000 MiB peak (sdxl)
+
+**Writes:** `src/concepts/<name>/turnaround.png`, `src/concepts/<name>/meta.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "concept_art",
+    "spec": {
+      "name": "warden_art",
+      "subject": "armoured stone warden with a glowing chest core"
     },
     "project": "demo_mob"
   }

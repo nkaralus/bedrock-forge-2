@@ -68,7 +68,8 @@
                 "joint",
                 "anchor",
                 "seat",
-                "grip"
+                "grip",
+                "attack"
               ],
               "default": "joint"
             }

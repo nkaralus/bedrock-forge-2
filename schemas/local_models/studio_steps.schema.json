@@ -619,7 +619,8 @@
                         "joint",
                         "anchor",
                         "seat",
-                        "grip"
+                        "grip",
+                        "attack"
                       ],
                       "default": "joint"
                     }
@@ -1223,7 +1224,8 @@
                     "joint",
                     "anchor",
                     "seat",
-                    "grip"
+                    "grip",
+                    "attack"
                   ]
                 }
               },
@@ -1969,6 +1971,16 @@
               "eased": {
                 "type": "boolean",
                 "default": false
+              },
+              "personality": {
+                "type": "string",
+                "enum": [
+                  "apex_predator",
+                  "blind_hunter",
+                  "sentinel",
+                  "neutral"
+                ],
+                "default": "neutral"
               }
             },
             "additionalProperties": false,
@@ -2409,11 +2421,112 @@
                   "block"
                 ],
                 "default": "entity"
+              },
+              "look": {
+                "type": "string",
+                "enum": [
+                  "dragon",
+                  "warden",
+                  "auto"
+                ],
+                "default": "auto"
+              },
+              "personality": {
+                "type": "string",
+                "enum": [
+                  "apex_predator",
+                  "blind_hunter",
+                  "sentinel",
+                  "neutral"
+                ],
+                "default": "neutral"
               }
             },
             "additionalProperties": false,
             "required": [
               "rig"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "concept_art"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 200,
+                "default": ""
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "backend": {
+                "type": "string",
+                "enum": [
+                  "sdxl",
+                  "sd15",
+                  "flux"
+                ],
+                "default": "sdxl"
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647,
+                "default": 1
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 256,
+                "maximum": 2048,
+                "default": 1024
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 256,
+                "maximum": 2048,
+                "default": 512
+              },
+              "overwrite": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "subject"
+                ]
+              },
+              {
+                "required": [
+                  "source"
+                ]
+              }
             ]
           }
         },

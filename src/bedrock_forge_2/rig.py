@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 Vec3 = List[float]
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_EXTENT = 512.0
-POINT_KINDS = ("joint", "anchor", "seat", "grip")
+POINT_KINDS = ("joint", "anchor", "seat", "grip", "attack")
 
 
 class RigError(ValueError):
@@ -106,7 +106,7 @@ class MotionPoint(BaseModel):
     axis: Vec3 = Field(default_factory=lambda: [1.0, 0.0, 0.0])
     min_deg: float = -90.0
     max_deg: float = 90.0
-    kind: Literal["joint", "anchor", "seat", "grip"] = "joint"
+    kind: Literal["joint", "anchor", "seat", "grip", "attack"] = "joint"
 
     @field_validator("name", "bone")
     @classmethod

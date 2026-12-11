@@ -215,6 +215,7 @@ def visual_gate_check(
     project: Project, model_file: ModelFile,
     question: Annotated[str, Field(description="Extra review focus, e.g. 'hull taper and mast height'. May be empty.")] = "",
     kind: Kind = "block",
+    concept_image: Annotated[Optional[str], Field(description="Optional project-relative concept PNG path for artistic POV critique.")] = None,
 ) -> str:
     """Strict quality gate: deterministic checks, then the vision reviewer; records a PASS at level 'visual' (needed to package).
 
@@ -230,6 +231,18 @@ def visual_gate_check(
     Ledger(root).require("render_rig_views", fp)
     sheet = root / ".forge2" / "renders" / f"{fp}.png"
     stem = Path(model_file).name.split(".")[0]
+    if concept_image is not None:
+        fences.safe_rel(concept_image)
+        art_override: Optional[Path] = root / concept_image
+        if not art_override.is_file():
+            raise FileNotFoundError(f"concept_image {concept_image!r} does not exist")
+    else:
+        art_override = None
+    art_for_fp = art_override if art_override is not None else concept.find_concept(root, stem)
+    gate_fp = (
+        fp if art_for_fp is None or not art_for_fp.is_file()
+        else hashlib.sha256(f"{fp}:{hashlib.sha256(art_for_fp.read_bytes()).hexdigest()}".encode("utf-8")).hexdigest()[:24]
+    )
     frame = _bus.frame("visual_gate", "%VisualGate")
 
     def verify(v: eyes.Verdict) -> None:
@@ -243,7 +256,7 @@ def visual_gate_check(
         if why:
             return eyes.Verdict(False, "deterministic checks failed: " + "; ".join(why))
         extra = quality.texture_preview(root, stem) if kind == "entity" else None
-        art = concept.find_concept(root, stem)
+        art = art_override if art_override is not None else concept.find_concept(root, stem)
 
         def ask(url: str) -> eyes.Verdict:
             q_eff = question
@@ -252,7 +265,7 @@ def visual_gate_check(
             v = eyes.http_reviewer(url, strict=kind == "entity", extra_image=extra)(sheet, q_eff)
             if art is None or not v.passed:
                 return v
-            match, notes = concept.parse_compare(concept.compare_ask(url)(art, sheet, question))   # same worker: one load, one release
+            match, notes = concept.parse_compare(concept.compare_ask(url)(art, sheet, q_eff))   # same worker: one load, one release
             critique.extend(notes)
             if not match:
                 return eyes.Verdict(False, "concept mismatch: " + (" | ".join(f"{i + 1}. {n}" for i, n in enumerate(notes)) or "the model does not read as the concept"))
@@ -264,8 +277,8 @@ def visual_gate_check(
 
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
-    return json.dumps({"passed": True, "reason": v.reason, "fingerprint": fp, "critique_notes": critique,
-                       "concept_compared": concept.find_concept(root, stem) is not None})
+    return json.dumps({"passed": True, "reason": v.reason, "fingerprint": gate_fp, "critique_notes": critique,
+                       "concept_compared": art_for_fp is not None})
 
 
 @mcp.tool()
@@ -389,7 +402,7 @@ def package_pack(project: Project,
 @mcp.tool()
 @harnessed("studio_build")
 def studio_build(
-    op: Annotated[Literal["generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
+    op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
                           "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "

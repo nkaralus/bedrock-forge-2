@@ -81,7 +81,8 @@
             "joint",
             "anchor",
             "seat",
-            "grip"
+            "grip",
+            "attack"
           ]
         }
       },

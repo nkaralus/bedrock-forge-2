@@ -23,6 +23,7 @@
     "compile_entity",
     "compile_geo",
     "compile_item",
+    "concept_art",
     "create_rig",
     "extract_keypoints",
     "generate_concept",
