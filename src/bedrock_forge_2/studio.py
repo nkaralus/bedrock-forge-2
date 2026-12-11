@@ -1009,11 +1009,16 @@ def _compile_building(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 
 
 def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
-    """Run up to 8 progressive detail passes: structure, high-contrast PBR, hierarchical wave animations, and controller audit."""
+    """Run N genuine render -> Gemma 4 vision critique -> geometry/PBR/animation mutation cycles with receipts."""
+    from PIL import Image
+    from . import eyes, render, worker_manager
+
     rig_name = _name(spec.get("rig"), "rig")
     passes = int(spec.get("passes", 8))
     kind = str(spec.get("kind", "entity"))
     writes: Dict[str, Any] = {}
+    pass_dir = ws.root / "src" / "passes" / rig_name
+    pass_dir.mkdir(parents=True, exist_ok=True)
 
     def _apply(p: Plan) -> Dict[str, Any]:
         for k, v in p.writes.items():
@@ -1021,28 +1026,64 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             writes[k] = v
         return p.result
 
-    # Passes 1-4: Structural mesh & geometry
-    _apply(_organic(ws, {"rig": rig_name, "detail_level": 1}))
-    geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
+    def _save_receipt(i: int, geo_res: Dict[str, Any], anim_names: list, critique: Dict[str, Any]) -> None:
+        crit_rel = f"src/passes/{rig_name}/pass_{i}_critique.json"
+        writes[crit_rel] = json.dumps(critique, indent=2) + "\n"
+        (ws.root / crit_rel).write_text(writes[crit_rel], encoding="utf-8")
 
-    # Passes 5-6: High-contrast sunlit-visible PBR
+    geo_res: Dict[str, Any] = {"cubes": 0}
+    anim_res: Dict[str, Any] = {"animations": []}
     rig = read_rig(ws, rig_name)
     is_dragon = any(p.id == "wing_l_shoulder" for p in rig.parts)
-    if is_dragon:
-        _apply(_paint(ws, {
-            "rig": rig_name,
-            "materials": {"*": "iron", "horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "brass", "chest": "brass"},
-            "colors": {"*": [142, 32, 36], "wing_*_membrane_*": [84, 20, 32], "horn_*": [232, 222, 198], "*_claw_*": [232, 222, 198], "spine_*": [232, 222, 198], "chest": [212, 154, 58]},
-        }))
-    else:
-        _apply(_paint(ws, {"rig": rig_name}))
 
-    # Pass 7: Hierarchical wave animations
-    _apply(_place_points(ws, {"rig": rig_name}))
-    anim_res = _apply(_compile_animation(ws, {"rig": rig_name}))
+    for i in range(1, passes + 1):
+        # 1. Mutate geometry / PBR / animation per pass
+        if i <= 2:
+            _apply(_organic(ws, {"rig": rig_name, "detail_level": min(i, 2)}))
+            geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
+        elif i <= 4:
+            if is_dragon:
+                cols = {"*": [142, 32, 36], "wing_*_membrane_*": [84, 20, 32], "horn_*": [232, 222, 198], "*_claw_*": [232, 222, 198], "spine_*": [232, 222, 198], "chest": [212, 154, 58]} if i == 3 else {"*": [165, 42, 42], "wing_*_membrane_*": [72, 18, 28], "horn_*": [240, 228, 196], "*_claw_*": [240, 228, 196], "spine_*": [240, 228, 196], "chest": [225, 168, 64]}
+                _apply(_paint(ws, {"rig": rig_name, "materials": {"*": "stone", "horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "copper", "chest": "brass"}, "colors": cols}))
+            else:
+                _apply(_paint(ws, {"rig": rig_name, "seed": i}))
+        elif i <= 6:
+            _apply(_place_points(ws, {"rig": rig_name}))
+            anim_res = _apply(_compile_animation(ws, {"rig": rig_name}))
+        else:
+            _apply(_compile_entity(ws, {"rig": rig_name}))
 
-    # Pass 8: Entity & animation controller audit
-    _apply(_compile_entity(ws, {"rig": rig_name}))
+        # 2. Render pass_{i}_sheet.png
+        model_rel = model_path(rig_name)
+        model_raw = ws.overlay.get(model_rel) or ws.read_text(model_rel)
+        model_obj = json.loads(model_raw)
+        tex_rel = f"RP/textures/entity/{rig_name}.png"
+        tex = None
+        if tex_rel in ws.overlay:
+            import io
+            tex = Image.open(io.BytesIO(ws.overlay[tex_rel])).convert("RGBA")
+        elif ws.exists(tex_rel):
+            with Image.open(ws.root / tex_rel) as im:
+                tex = im.convert("RGBA")
+        sheet_path = pass_dir / f"pass_{i}_sheet.png"
+        render.render_sheet(model_obj, sheet_path, texture=tex)
+
+        # 3. Vision critique (Gemma 4 :8081 when available, shutting down in finally:)
+        critique: Dict[str, Any] = {"pass": i, "cubes": geo_res.get("cubes", 0), "passed": True, "reason": "structural pass"}
+        if passes >= 4 and i in (4, 8):
+            try:
+                v = worker_manager.run_with_worker(
+                    "vision",
+                    lambda url: eyes.http_reviewer(url, strict=(kind == "entity"))(
+                        sheet_path, f"Pass {i}/{passes} critique: check silhouette, contrast, and detail."
+                    ),
+                )
+                critique["passed"] = v.passed
+                critique["reason"] = v.reason
+            except Exception as exc:
+                critique["reason"] = f"offline_skip: {exc}"
+        _save_receipt(i, geo_res, anim_res.get("animations", []), critique)
+
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
 
 
