@@ -24,3 +24,8 @@
 - Every `@mcp.tool()` carries `@harnessed("<name>")`: JSON Schema + vector + ASCII path + raw-`cubes` pre-gate, stage gates (`H_GATE`), one telemetry row per call (op, args hash, duration, code, VRAM delta), a LOOP WARNING at 2 repeated failures. Codes: `H_PARAM H_VECTOR H_PATH H_GATE H_OP`.
 - A new op needs its contract in `contracts.OPS`, then re-export and run `python tools/index_tool_contracts.py` (idempotent, RAG 2 domain `mcp_tool_contracts`). RAG 2 has no `/api/rag/query`; use `/api/rag2/search`.
 - Local models are grammar-constrained (`schemas/grammars/*.gbnf`): Qwen drafts use `studio_steps`, DeepSeek uses `audit_plan` / `loop_plan`.
+
+## Project Layout & Patching Standard
+- Every project lives strictly under `C:\Users\Nkara\forge2_projects\<project>\` with `BP/`, `RP/`, `concepts/`, `patches/`, and `dist/<project>-<major>.<minor>.<patch>.mcaddon`.
+- Store all patch scripts and notes inside `<project>\patches\`. Do not create ad-hoc output directories outside `<project>\`.
+- Every `package_pack` call automatically increments `patch + 1` (`[major, minor, patch + 1]`) in `BP/manifest.json`, `RP/manifest.json`, and `BP` `dependencies[].version` (keeping `header.uuid` deterministic) and writes `dist/<project>-<major>.<minor>.<patch>.mcaddon` with `BP/` and `RP/` at the zip root.

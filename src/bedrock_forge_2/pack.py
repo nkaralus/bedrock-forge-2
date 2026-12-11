@@ -79,6 +79,8 @@ def init_project(projects_root: Path, name: str, display: str = "", telemetry: b
     for rel, data in extra.items():
         (write_bytes if isinstance(data, bytes) else write_text)(root, rel, data)
     (root / "src" / "models").mkdir(parents=True)
+    (root / "concepts").mkdir(exist_ok=True)
+    (root / "patches").mkdir(exist_ok=True)
     return root
 
 
@@ -90,36 +92,45 @@ def export_model(root: Path, model: Dict[str, Any], name: str) -> str:
     return rel
 
 
-def _bump_manifest_patch(root: Path) -> None:
-    bps = [Path(root) / "BP" / "manifest.json", Path(root) / "RP" / "manifest.json"]
-    if not all(p.is_file() for p in bps):
-        return
-    docs = [json.loads(p.read_text(encoding="utf-8")) for p in bps]
-    v = list(docs[0]["header"]["version"])
-    v[2] += 1
-    for d in docs:
-        d["header"]["version"] = v
-        for m in d.get("modules", []):
-            if isinstance(m.get("version"), list):
-                m["version"] = v
-        for dep in d.get("dependencies", []):
-            if isinstance(dep.get("version"), list):
-                dep["version"] = v
-    for p, d in zip(bps, docs):
-        p.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
+def _bump_manifest_patch(root: Path) -> str:
+    bp_path = Path(root) / "BP" / "manifest.json"
+    rp_path = Path(root) / "RP" / "manifest.json"
+    if not (bp_path.is_file() and rp_path.is_file()):
+        return "0.1.0"
+    bp_doc = json.loads(bp_path.read_text(encoding="utf-8"))
+    rp_doc = json.loads(rp_path.read_text(encoding="utf-8"))
+
+    rp_v = list(rp_doc["header"]["version"])
+    rp_v[2] += 1
+    rp_doc["header"]["version"] = rp_v
+    for m in rp_doc.get("modules", []):
+        if isinstance(m.get("version"), list):
+            m["version"] = rp_v
+
+    bp_v = list(bp_doc["header"]["version"])
+    bp_v[2] += 1
+    bp_doc["header"]["version"] = bp_v
+    for m in bp_doc.get("modules", []):
+        if isinstance(m.get("version"), list):
+            m["version"] = bp_v
+    for dep in bp_doc.get("dependencies", []):
+        if isinstance(dep.get("version"), list):
+            dep["version"] = rp_v
+
+    bp_path.write_text(json.dumps(bp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    rp_path.write_text(json.dumps(rp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return ".".join(str(x) for x in rp_v)
 
 
 def package(root: Path, version: str) -> Path:
-    """Zip BP/ and RP/ into <name>.mcaddon after the ledger and fence audits pass (caller enforces the ledger)."""
+    """Zip BP/ and RP/ into dist/<name>-<major>.<minor>.<patch>.mcaddon after the ledger and fence audits pass."""
     if not VERSION_RE.fullmatch(version):
         raise ValueError("version must look like 1.2.3")
-    dist_dir = Path(root) / "dist"
-    if dist_dir.is_dir() and any(dist_dir.glob("*.mcaddon")):
-        _bump_manifest_patch(root)
+    bumped_ver = _bump_manifest_patch(root)
     problems = fences.audit_tree(root)
     if problems:
         raise fences.FenceViolation("; ".join(problems))
-    out = Path(root) / "dist" / f"{Path(root).name}-{version}.mcaddon"
+    out = Path(root) / "dist" / f"{Path(root).name}-{bumped_ver}.mcaddon"
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for top in ("BP", "RP"):

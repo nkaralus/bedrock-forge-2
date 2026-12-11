@@ -40,3 +40,8 @@ Ledger order is unchanged; editing the model after a gate invalidates it.
 In-game emitter (script side) writes one line per sample, for example `console.warn("FORGE_TEL " + JSON.stringify({v:1, kind:"tick", tick:system.currentTick, ms, entities}))`.
 
 Out of scope (tracked in ROADMAP.md): entities/components/triggers.
+
+## Project Layout & Patching Standard
+- Every project lives strictly under `C:\Users\Nkara\forge2_projects\<project>\` with `BP/`, `RP/`, `concepts/`, `patches/`, and `dist/<project>-<major>.<minor>.<patch>.mcaddon`.
+- Store all patch scripts and notes inside `<project>\patches\`. Do not create ad-hoc output directories outside `<project>\`.
+- Every `package_pack` call automatically increments `patch + 1` (`[major, minor, patch + 1]`) in `BP/manifest.json`, `RP/manifest.json`, and `BP` `dependencies[].version` (keeping `header.uuid` deterministic) and writes `dist/<project>-<major>.<minor>.<patch>.mcaddon` with `BP/` and `RP/` at the zip root.
