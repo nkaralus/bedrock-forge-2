@@ -1053,8 +1053,8 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             geo_res = _apply(_compile(ws, {"rig": rig_name, "kind": kind}))
         elif i <= 4:
             if is_dragon:
-                cols = {"*": [142, 32, 36], "wing_*_membrane_*": [84, 20, 32], "horn_*": [232, 222, 198], "*_claw_*": [232, 222, 198], "spine_*": [232, 222, 198], "chest": [212, 154, 58]} if i == 3 else {"*": [165, 42, 42], "wing_*_membrane_*": [72, 18, 28], "horn_*": [240, 228, 196], "*_claw_*": [240, 228, 196], "spine_*": [240, 228, 196], "chest": [225, 168, 64]}
-                _apply(_paint(ws, {"rig": rig_name, "materials": {"*": "stone", "horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "copper", "chest": "brass"}, "colors": cols}))
+                cols = {"wing_*_membrane_*": [72, 18, 28], "horn_*": [235, 224, 198], "*_claw_*": [235, 224, 198], "spine_*": [235, 224, 198], "chest": [225, 168, 64], "abdomen": [210, 150, 56], "jaw": [240, 190, 80], "*": [165, 42, 42]}
+                _apply(_paint(ws, {"rig": rig_name, "materials": {"horn_*": "copper", "*_claw_*": "copper", "wing_*_membrane_*": "cloth", "spine_*": "copper", "chest": "brass", "abdomen": "brass", "jaw": "glow", "*": "stone"}, "colors": cols}))
             else:
                 _apply(_paint(ws, {"rig": rig_name, "seed": i}))
         elif i <= 6:

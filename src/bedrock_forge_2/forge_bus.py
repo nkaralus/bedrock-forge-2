@@ -41,6 +41,7 @@ WORKER_IPS: Dict[str, str] = {
     "%Gemma26B": "10.2.1.11",
     "%DeepSeek14B": "10.2.1.12",
     "%Qwen8B": "10.2.1.13",
+    "%Hotrod30B": "10.2.1.14",
 }
 
 

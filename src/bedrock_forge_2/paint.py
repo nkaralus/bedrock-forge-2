@@ -118,7 +118,11 @@ def paint_geo(model: Dict[str, Any], materials: Optional[Dict[str, str]] = None,
     used: Dict[str, str] = {}
 
     def lookup(table: Optional[Dict[str, Any]], bone: str) -> Any:
-        for pat, val in (table or {}).items():
+        if not table:
+            return None
+        # Check specific patterns before catch-all '*'
+        ordered = sorted(table.items(), key=lambda kv: (kv[0] == "*", "*" in kv[0], -len(kv[0])))
+        for pat, val in ordered:
             if fnmatch.fnmatchcase(bone, pat):
                 return val
         return None
