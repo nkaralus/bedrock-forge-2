@@ -74,7 +74,7 @@ def test_good_pack_passes(tmp_path: Path) -> None:
     (lambda rp: _w(rp, "atmospherics/default.json", {"format_version": "1.21.40", "minecraft:atmosphere_settings": {
         "description": {"identifier": "t:atmo"}, "sun_glare_shape": 0.5}}), "keyframe map"),
     (lambda rp: _w(rp, "local_lighting/local_lighting.json", {"format_version": "1.21.120", "minecraft:local_light_settings": {
-        f"t:l{i}": {"light_color": "#ffffff", "light_type": "point_light"} for i in range(25)}}), "exceed the budget"),
+        f"t:l{i}": {"light_color": "#ffffff", "light_type": "point_light"} for i in range(33)}}), "exceed the budget"),
     (lambda rp: _w(rp, "particles/spark.json", {"id": "minecraft:electric_spark_emitter"}), "banned id"),
     (lambda rp: _w(rp, "point_lights/global.json", {}), "deprecated"),
     (lambda rp: (rp / "subpacks/soft_shadows/shadows/global.json").unlink() or (rp / "subpacks/soft_shadows/shadows").rmdir() or (rp / "subpacks/soft_shadows").rmdir(), "subpack folder"),
