@@ -15,3 +15,6 @@
   - Wood: `roughness ~220`, `metalness ~0`
   - Brass: `metalness ~210`, `roughness ~65`
   - Emissive magma/lanterns/cores: `emissive ~220`
+
+## `pbr_painter.py` Material Presets
+- `obsidian_scales`, `belly_scutes`, `dire_fur`, `ruff_mane`, `abyssal_sculk`, `weathered_bone`, `wing_membrane`, `emissive_eye`, `soul_core` — all enforce `>= 30` distinct colors and `<= 10%` single-color dominance.
