@@ -53,6 +53,8 @@ If any step fails, fix the root cause and restart from that step. Never package 
 - NEVER write custom HLSL/GLSL, `material.bin` or hardware-RTX (`BetterRTX`, `"capabilities": ["raytraced"]`) content for a Vibrant Visuals pack; it is JSON configuration on the deferred pipeline only.
 - NEVER use the deprecated `point_lights/global.json`; local lights live in `local_lighting/local_lighting.json`.
 - NEVER name both `normal` and `heightmap` in one `.texture_set.json`: Bedrock logs a CONTENT_ERROR and ignores the whole set (MERS included). Wire one relief layer (`pbr_painter` default: `normal`, Sobel-filtered from the heightmap).
+- NEVER override vanilla `.texture_set.json` files without a shipped `"color"` texture: a set whose `color` PNG is not in the pack (wet-stone, ore-glint, SSS or mob-eye overrides of vanilla blocks/mobs) logs content errors and can blank the vanilla texture. Ship the colour PNG too, or do not override (`model_validate` refuses a set with a missing `color` file).
+- NEVER write a `description.identifier` (client biomes, fogs, lighting, water, atmospherics, colour grading) that is not lowercase `namespace:name`; client biomes use `minecraft:<biome>`. NEVER vary `orbital_offset_degrees` between lighting files or leave the parser range [1, 6].
 - NEVER give a light fixture a solid core, full_block geometry, `light_dampening` above 0 or ambient occlusion: lanterns, sconces, braziers and cages are hollow open lattices (`model_validate` with `block_file` refuses them).
 - NEVER set vanilla `minecraft:light_emission` above 11 on a `point_light` block: the soft vanilla flood light bleeds over the sharp point-light shadows (use 8-11; `model_validate` warns).
 

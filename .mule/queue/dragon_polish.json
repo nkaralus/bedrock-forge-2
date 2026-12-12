@@ -1,0 +1,13 @@
+{
+ "id": "dragon_polish",
+ "task": "Polish _dragon_parts (lines 247-319) and the dragon hierarchical wave animations (around lines 715-745) in src/bedrock_forge_2/studio.py: refine dragon silhouette, wing/tail taper, and phase-offset multi-joint wave motion across neck, wings, and tail segments while preserving all existing bone names, parent hierarchy, and test invariants.",
+ "files": [
+  "src/bedrock_forge_2/studio.py"
+ ],
+ "out": [
+  "src/bedrock_forge_2/studio.py"
+ ],
+ "test": "/home/nick/.venv-forge2/bin/pytest -q",
+ "timeout": 120,
+ "created": "2026-12-10T20:36:45"
+}

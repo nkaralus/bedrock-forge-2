@@ -72,7 +72,8 @@ def validate_pack_textures(root: Path) -> List[str]:
                 continue
             png_path = _resolve_png(ts_path.parent, ref)
             if not png_path.is_file():
-                errors.append(f"{rel}: missing '{key}' texture {png_path.relative_to(root).as_posix()}")
+                hint = " (NEVER override vanilla .texture_set.json files without a shipped color texture)" if key == "color" else ""
+                errors.append(f"{rel}: missing '{key}' texture {png_path.relative_to(root).as_posix()}{hint}")
                 continue
             if key == "color" and is_translucent:
                 translucent_paths.add(png_path.resolve())

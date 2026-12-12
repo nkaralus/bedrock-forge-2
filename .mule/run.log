@@ -1,0 +1,2 @@
+20:36:45 Run started: 1 task(s), model gemma26b, up to 3 tries each, 120 min cap
+20:36:59 MODEL ERROR on dragon_polish: OutOfMemoryError: CUDA out of memory. Tried to allocate 906.00 MiB. GPU 0 has a total capacity of 11.50 GiB of which 662.12 MiB is free. Process 2823 has 164.88 MiB memory in use. Process 8016 has 442.16 MiB memory in . Stopping; task stays queued.
