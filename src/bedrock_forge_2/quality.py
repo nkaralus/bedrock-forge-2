@@ -49,7 +49,7 @@ def _face_rects(model: Dict[str, Any]) -> List[Any]:
                     if isinstance(fdata, dict) and "uv" in fdata and "uv_size" in fdata:
                         u, v = int(fdata["uv"][0]), int(fdata["uv"][1])
                         w, h = max(1, int(fdata["uv_size"][0])), max(1, int(fdata["uv_size"][1]))
-                        out.append((bone["name"], face, (u, v, u + w, v + h)))
+                        out.append((bone["name"], face, (u, v, w, h)))
     return out
 
 
