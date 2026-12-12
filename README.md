@@ -1,5 +1,7 @@
 # bedrock-forge-2
 
+> **Read [`SOP.md`](SOP.md) first.** It is the authoritative workflow, quality standard, verification loop and list of things we never do. `forge_guide` and `forge_status` serve it to every client.
+
 Lean, deterministic MCP workbench for Minecraft Bedrock authoring. Eight core tools plus `forge_guide` and `studio_build` (ten, the cap), no legacy code: contracts come from
 approved RAG 2 patterns (`forge_find_pattern`), never from copying `bedrock-forge-mcp`.
 

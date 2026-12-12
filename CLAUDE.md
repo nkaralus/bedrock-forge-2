@@ -40,3 +40,6 @@
 ## Procedural PBR Painter (`pbr_painter.py`)
 - `bedrock_forge_2.pbr_painter.paint_entity_pbr(geo_path, out_dir, stem, bone_materials=None, preset="auto")` deterministically generates `<stem>.png`, `<stem>_mers.png` (`R=Metalness`, `G=Emissivity`, `B=Roughness`, `A=Subsurface`), and `<stem>.texture_set.json` (`1.21.30`) for both box-UV and per-face-UV `.geo.json` files.
 - Available material presets: `obsidian_scales`, `belly_scutes`, `dire_fur`, `ruff_mane`, `abyssal_sculk`, `weathered_bone`, `wing_membrane`, `emissive_eye`, `soul_core` (enforcing `>= 30` distinct colors and `<= 10%` single-color dominance).
+
+## SOP.md (read first)
+- `SOP.md` is the authoritative Standard Operating Procedure (generators + `--check`, art/PBR standard, Bedrock compliance, release loop, and the NEGATIVE RULES). Read it before touching any Bedrock project. `forge_guide` and `forge_status` return it; a test enforces that.

@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
+from . import sop, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -96,7 +96,8 @@ def forge_status() -> str:
         "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
         "llama_server": str(llama_exe) if llama_exe else None, "models": models,
         "recent_usage_summary": usage_log.recent_usage_summary(10),
-        "loops": harness.detect_loops(usage_log.read_recent(50))}))
+        "loops": harness.detect_loops(usage_log.read_recent(50)),
+        "sop": sop.summary()}))
 
 
 @mcp.tool()
@@ -543,7 +544,8 @@ def forge_guide(
         vram_before = worker_manager.vram_used_mb()
         rows = usage_log.read_recent(50)
         flags = harness.detect_loops(rows)
-        out: Dict[str, Any] = {"mode": mode, "loop_flags": flags}
+        out: Dict[str, Any] = {"mode": mode, "loop_flags": flags,
+               "sop": {"read_first": "SOP.md is authoritative; obey it and its negative rules.", **sop.load()}}
         root = None
         if repo_path:
             cand = Path(repo_path)
