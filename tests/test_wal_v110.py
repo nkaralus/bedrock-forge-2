@@ -29,3 +29,21 @@ def test_sync_geo_nodes_and_rag_remediation(project, block):
     assert rem["gate"] == "model_validate"
     assert "overlap" in rem["rule"]
     assert rem["computed_valid_patch"]["action"] == "overlap_parent"
+
+
+def test_visual_gate_remediation_and_package_release_checkpoint(project, monkeypatch):
+    from bedrock_forge_2 import eyes
+    m = "src/models/ship.geo.json"
+    server.render_rig_views("demo_ship", m)
+    monkeypatch.setattr(server, "get_reviewer", lambda: (lambda sheet, q: eyes.Verdict(False, "flat or unshaded albedo")))
+    import pytest
+    with pytest.raises(ValueError, match="rag_remediation"):
+        server.visual_gate_check("demo_ship", m)
+
+    monkeypatch.setattr(server, "get_reviewer", lambda: (lambda sheet, q: eyes.Verdict(True, "ok")))
+    res = json.loads(server.visual_gate_check("demo_ship", m))
+    assert res["passed"] is True
+    server.export_model("demo_ship", m, "ship")
+    pkg = json.loads(server.package_pack("demo_ship", "0.1.0"))
+    assert pkg["revision_id"] >= 3 and pkg["scene_sha256"]
+    assert wal_bridge.check_drift(project)["drifted"] is False

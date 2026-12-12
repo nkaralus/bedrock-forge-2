@@ -73,22 +73,28 @@ def check_drift(root: Path) -> Dict[str, Any]:
     }
 
 
-def record_mutation(root: Path, op: str, summary: str = "") -> Dict[str, Any]:
+def record_checkpoint(root: Path, op: str, status: str = "OK", summary: str = "", slot: str = "") -> Dict[str, Any]:
     """Increment revision_id and record scene_sha256 + checkpoint in <project>/.forge_bus.sqlite."""
     root = Path(root)
     db_path = root / ".forge_bus.sqlite"
     sha = compute_scene_sha256(root)
     conn = _ensure_forge_meta(db_path)
     try:
+        meta_summary = json.dumps({"status": status, "slot": slot, "summary": summary})
         cur = conn.execute(
             "INSERT INTO forge_checkpoints (op, scene_sha256, summary) VALUES (?, ?, ?)",
-            (op, sha, summary),
+            (op, sha, meta_summary),
         )
         conn.commit()
         rev_id = int(cur.lastrowid)
     finally:
         conn.close()
-    return {"revision_id": rev_id, "scene_sha256": sha, "op": op}
+    return {"revision_id": rev_id, "scene_sha256": sha, "op": op, "status": status, "slot": slot}
+
+
+def record_mutation(root: Path, op: str, summary: str = "") -> Dict[str, Any]:
+    """Increment revision_id and record scene_sha256 + checkpoint in <project>/.forge_bus.sqlite."""
+    return record_checkpoint(root, op, status="OK", summary=summary)
 
 
 def sync_geo_nodes(model: Dict[str, Any]) -> Dict[str, Any]:

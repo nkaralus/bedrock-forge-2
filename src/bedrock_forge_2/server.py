@@ -247,11 +247,14 @@ def visual_gate_check(
         fp if art_for_fp is None or not art_for_fp.is_file()
         else hashlib.sha256(f"{fp}:{hashlib.sha256(art_for_fp.read_bytes()).hexdigest()}".encode("utf-8")).hexdigest()[:24]
     )
+    wal_bridge.check_drift(root)
     frame = _bus.frame("visual_gate", "%VisualGate")
 
     def verify(v: eyes.Verdict) -> None:
         if not v.passed:
-            raise ValueError(f"visual gate FAILED: {v.reason}")
+            wal_bridge.record_checkpoint(root, "visual_gate_check", status="REJECTED", summary=v.reason, slot="SLOT_4_JUDGE")
+            rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason)
+            raise ValueError(f"visual gate FAILED: {v.reason} | rag_remediation={json.dumps(rem)}")
 
     critique: list = []
 
@@ -280,6 +283,7 @@ def visual_gate_check(
 
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
+    wal_bridge.record_checkpoint(root, "visual_gate_check", status="PASSED", summary=v.reason, slot="SLOT_4_JUDGE")
     return json.dumps({"passed": True, "reason": v.reason, "fingerprint": gate_fp, "critique_notes": critique,
                        "concept_compared": art_for_fp is not None})
 
@@ -394,9 +398,15 @@ def package_pack(project: Project,
                     dev_deployed.append(str(dst_dir))
         return pack.package(root, version)
 
+    wal_bridge.check_drift(root)
     frame = _bus.frame("package_pack", "%PackExporter")
     out = _bus.run(frame, handler=_do_package)
-    res: Dict[str, Any] = {"package": out.relative_to(root).as_posix(), "models": sorted(models), "minecraft_running": mc_up}
+    rel_pkg = out.relative_to(root).as_posix()
+    cp = wal_bridge.record_checkpoint(root, "package_pack", status="RELEASED",
+                                      summary=json.dumps({"package": rel_pkg, "models": len(models)}),
+                                      slot="SLOT_5_RELEASE")
+    res: Dict[str, Any] = {"package": rel_pkg, "models": sorted(models), "minecraft_running": mc_up,
+                           "revision_id": cp["revision_id"], "scene_sha256": cp["scene_sha256"]}
     if dev_deployed:
         res["dev_deployed"] = dev_deployed
     if mc_up:
