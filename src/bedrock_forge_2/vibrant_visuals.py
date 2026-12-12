@@ -170,8 +170,9 @@ def validate_rp(rp_dir: str | Path, extra_dirs: Iterable[str | Path] = ()) -> Li
         _check_version("biomes", doc, rel, problems)
         cb = doc.get("minecraft:client_biome") or {}
         want = p.name[: -len(".client_biome.json")]
-        if (cb.get("description") or {}).get("identifier") != want:
-            problems.append(f"{rel}: description.identifier must be {want!r}")
+        # Vanilla client biomes are `minecraft:<biome>` since the 1.21.100 archive (bare names before that).
+        if (cb.get("description") or {}).get("identifier") not in (f"minecraft:{want}", want):
+            problems.append(f"{rel}: description.identifier must be 'minecraft:{want}'")
         comps = cb.get("components") or {}
         for comp, (field, kind) in BIOME_BINDINGS.items():
             ref = (comps.get(comp) or {}).get(field)
