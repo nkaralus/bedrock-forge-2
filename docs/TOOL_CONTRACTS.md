@@ -78,6 +78,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
 | `kind` | `block` \| `entity` |  | "block" |  |
+| `block_file` | string |  | "" | len <= 300 |
+| `local_lighting_file` | string |  | "" | len <= 300 |
 
 **Returns**
 
@@ -95,11 +97,13 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 - Read-only; never fixes the model.
 - kind=block enforces the 30 px bound and 6+ cube detail; entity allows 512 px.
 - The fingerprint covers the model and every project texture.
+- block_file adds the lighting checks: open-lattice fixtures, light_dampening 0, ambient_occlusion 0.0, anti-bleed emission <= 11 (warning).
 
 **Failure traps**
 
 - Validating the wrong kind (a mob as 'block' fails the 30 px bound).
 - Textures missing or non-binary alpha are reported as errors.
+- A lantern with a solid glass core or ambient occlusion fails the lighting checks.
 
 **VRAM budget:** 0 MiB peak (CPU only)
 

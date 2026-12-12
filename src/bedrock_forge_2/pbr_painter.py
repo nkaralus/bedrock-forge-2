@@ -1,8 +1,14 @@
-"""Deterministic procedural PBR texture painter for Bedrock 1.21.30+ entities.
+"""Deterministic procedural PBR texture painter for Bedrock 1.21.30+ models.
 
 Distilled from the dragon, dire_wolf, and warden procedural painters:
 generates <stem>.png, <stem>_mers.png (R=Metalness, G=Emissivity, B=Roughness, A=Subsurface),
+<stem>_heightmap.png (1-channel relief, white = high), <stem>_normal.png (Sobel-filtered tangent-space normal)
 and <stem>.texture_set.json (format_version 1.21.30) from any .geo.json (box UV or per-face UV).
+
+Relief depth is per material (RELIEF, overridable): stone, bark, rivets and lantern cages get crisp bevels,
+glass and glowing cores stay flat. Bedrock rejects a texture set that names both `normal` and `heightmap`
+(CONTENT_ERROR, and the whole set -- MERS included -- is ignored), so the texture set wires exactly one of them:
+`relief="normal"` (default) or `relief="heightmap"`; `relief="none"` writes neither.
 """
 from __future__ import annotations
 
@@ -24,6 +30,12 @@ MATERIALS = (
     "wing_membrane",
     "emissive_eye",
     "soul_core",
+    "stone",
+    "wood_bark",
+    "metal_rivets",
+    "lantern_cage",
+    "glass",
+    "glowing_core",
 )
 
 # (dark_rgb, mid_rgb, light_rgb, metalness, emissive, roughness, subsurface)
@@ -37,7 +49,81 @@ _PALETTES: Dict[str, Tuple[Tuple[int, int, int], Tuple[int, int, int], Tuple[int
     "wing_membrane": ((24, 14, 30), (44, 24, 52), (62, 36, 74), 8, 0, 215, 0),
     "emissive_eye": ((215, 70, 255), (235, 115, 45), (255, 195, 65), 0, 255, 50, 0),
     "soul_core": ((28, 180, 200), (45, 225, 235), (120, 245, 255), 0, 255, 55, 0),
+    "stone": ((62, 64, 68), (112, 114, 118), (150, 152, 156), 0, 0, 220, 0),
+    "wood_bark": ((46, 30, 18), (92, 62, 38), (132, 94, 58), 0, 0, 230, 0),
+    "metal_rivets": ((48, 52, 60), (100, 108, 120), (176, 184, 196), 220, 0, 100, 0),
+    "lantern_cage": ((26, 28, 34), (74, 80, 92), (150, 158, 170), 210, 0, 110, 0),
+    "glass": ((168, 196, 204), (196, 222, 228), (226, 242, 246), 0, 0, 20, 0),
+    "glowing_core": ((255, 150, 60), (255, 200, 110), (255, 240, 200), 0, 255, 40, 0),
 }
+
+# Relief depth per material: 0 = perfectly flat (no bevel), 1 = deepest crevices.
+RELIEF: Dict[str, float] = {
+    "obsidian_scales": 0.6, "belly_scutes": 0.5, "dire_fur": 0.4, "ruff_mane": 0.4, "abyssal_sculk": 0.5,
+    "weathered_bone": 0.5, "wing_membrane": 0.2, "emissive_eye": 0.0, "soul_core": 0.0,
+    "stone": 0.9, "wood_bark": 1.0, "metal_rivets": 0.75, "lantern_cage": 0.85, "glass": 0.0, "glowing_core": 0.0,
+}
+RELIEF_LAYERS = ("normal", "heightmap", "none")
+NORMAL_CONVENTIONS = ("directx", "opengl")
+
+
+def _hash(x: int, y: int, seed: int = 0) -> int:
+    """Deterministic, non-periodic 0..255 coordinate hash (no (x + y) % k patterns)."""
+    n = (x * 374761393 + y * 668265263 + seed * 2147483647) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (n ^ (n >> 16)) & 0xFF
+
+
+def _lum(c: Tuple[int, ...]) -> float:
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def relief_height(colour: Tuple[int, ...], material: str, depth: Optional[float] = None) -> int:
+    """Height 0..255 (128 = flat) for a painted pixel: darker than the material mid-tone sinks, lighter rises."""
+    d = RELIEF.get(material, 0.0) if depth is None else depth
+    mid = _PALETTES[material][1] if material in _PALETTES else (128, 128, 128)
+    return max(0, min(255, round(128 + d * 2.2 * (_lum(colour) - _lum(mid)))))
+
+
+def sobel_normal(height: Image.Image, strength: float = 2.0, convention: str = "directx", wrap: bool = False) -> Image.Image:
+    """Tangent-space normal map from a heightmap with a 3x3 Sobel filter. Flat = (128, 128, 255).
+
+    convention "directx" (green = -Y, Bedrock's expectation) or "opengl" (green = +Y). wrap=True samples
+    across the edges (seamless tiling textures); False clamps (atlases).
+    """
+    if convention not in NORMAL_CONVENTIONS:
+        raise ValueError(f"convention must be one of {NORMAL_CONVENTIONS}")
+    h = height.convert("L")
+    w, hh = h.size
+    px = h.load()
+
+    def at(x: int, y: int) -> float:
+        if wrap:
+            return px[x % w, y % hh] / 255.0
+        return px[min(w - 1, max(0, x)), min(hh - 1, max(0, y))] / 255.0
+
+    out = Image.new("RGB", (w, hh))
+    o = out.load()
+    for y in range(hh):
+        for x in range(w):
+            dx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1))
+            dy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1))
+            nx, ny, nz = -dx * strength, (dy if convention == "opengl" else -dy) * strength, 1.0
+            inv = 1.0 / math.sqrt(nx * nx + ny * ny + nz * nz)
+            o[x, y] = tuple(max(0, min(255, round((c * inv * 0.5 + 0.5) * 255))) for c in (nx, ny, nz))
+    return out
+
+
+def texture_set_doc(stem: str, relief: str = "normal") -> Dict[str, Any]:
+    """Texture set wiring colour + MERS and at most ONE relief layer (normal XOR heightmap)."""
+    if relief not in RELIEF_LAYERS:
+        raise ValueError(f"relief must be one of {RELIEF_LAYERS}")
+    ts: Dict[str, Any] = {"color": stem, "metalness_emissive_roughness_subsurface": f"{stem}_mers"}
+    if relief == "normal":
+        ts["normal"] = f"{stem}_normal"
+    elif relief == "heightmap":
+        ts["heightmap"] = f"{stem}_heightmap"
+    return {"format_version": "1.21.30", "minecraft:texture_set": ts}
 
 
 def infer_material(bone_name: str, preset: str = "auto") -> str:
@@ -90,7 +176,8 @@ def _uv_rects(cube: Dict[str, Any], tex_w: int, tex_h: int) -> List[Tuple[int, i
     return rects
 
 
-def _paint_rect(albedo: Image.Image, mers: Image.Image, rect: Tuple[int, int, int, int], mat: str) -> None:
+def _paint_rect(albedo: Image.Image, mers: Image.Image, rect: Tuple[int, int, int, int], mat: str,
+                height: Optional[Image.Image] = None, depth: Optional[float] = None) -> None:
     u0, v0, u1, v1 = rect
     dark, mid, light, met, em, rough, sub = _PALETTES[mat]
     for py in range(v0, v1):
@@ -112,16 +199,38 @@ def _paint_rect(albedo: Image.Image, mers: Image.Image, rect: Tuple[int, int, in
             elif mat == "wing_membrane":
                 base = dark if (py - v0) % 4 == 0 else (light if (px - u0) % 5 == 0 else mid)
                 r_val = rough
+            elif mat == "stone":
+                n = _hash(px, py, 3)
+                base = dark if n < 40 else (light if n > 215 else mid)
+                r_val = min(255, rough + 25) if n < 40 else rough
+            elif mat == "wood_bark":
+                col = _hash(px, 0, 7)                      # vertical grain: per-column ridge / furrow
+                n = _hash(px, py, 8)
+                base = dark if (col < 70 or n < 30) else (light if col > 200 and n > 120 else mid)
+                r_val = rough
+            elif mat == "metal_rivets":
+                edge = px in (u0, u1 - 1) or py in (v0, v1 - 1)
+                rivet = edge and _hash(px, py, 11) > 170 and (px - u0 > 0 or py - v0 > 0)
+                base = light if rivet else (dark if edge else mid)
+                r_val = max(0, rough - 40) if rivet else rough
+            elif mat == "lantern_cage":
+                bar = px in (u0, u1 - 1, (u0 + u1) // 2) or py in (v0, v1 - 1)
+                base = (light if px == u0 or py == v0 else mid) if bar else dark
+                r_val = rough if bar else min(255, rough + 80)
+            elif mat in ("glass", "glowing_core"):
+                cx, cy = (u0 + u1 - 1) / 2, (v0 + v1 - 1) / 2
+                dist = max(abs(px - cx) / max(1, (u1 - u0) / 2), abs(py - cy) / max(1, (v1 - v0) / 2))
+                base = light if dist < 0.4 else (mid if dist < 0.8 else dark)
+                g = 0
+                r_val = rough
             else:
                 base = dark if (px + py) % 2 == 0 else light
                 r_val = rough
-            albedo.putpixel((px, py), (
-                max(0, min(255, base[0] + g)),
-                max(0, min(255, base[1] + g)),
-                max(0, min(255, base[2] + g)),
-                255,
-            ))
+            colour = (max(0, min(255, base[0] + g)), max(0, min(255, base[1] + g)), max(0, min(255, base[2] + g)), 255)
+            albedo.putpixel((px, py), colour)
             mers.putpixel((px, py), (met, em, r_val, sub if sub else 255))
+            if height is not None:
+                height.putpixel((px, py), relief_height(colour, mat, depth))
 
 
 def audit_surface(albedo: Image.Image) -> Dict[str, Any]:
@@ -145,8 +254,19 @@ def paint_entity_pbr(
     stem: str,
     bone_materials: Optional[Dict[str, str]] = None,
     preset: str = "auto",
+    relief: str = "normal",
+    relief_depth: Optional[Dict[str, float]] = None,
+    normal_strength: float = 2.0,
+    normal_convention: str = "directx",
 ) -> Dict[str, Any]:
-    """Paint <stem>.png, <stem>_mers.png, and <stem>.texture_set.json from a Bedrock .geo.json."""
+    """Paint <stem>.png, <stem>_mers.png, <stem>_heightmap.png, <stem>_normal.png and <stem>.texture_set.json.
+
+    relief: which relief layer the texture set wires ("normal" default, "heightmap", or "none" to write neither
+    map). Both maps are written whenever relief != "none"; only one is ever referenced (Bedrock rule).
+    relief_depth: per-material overrides of RELIEF (0 = flat).
+    """
+    if relief not in RELIEF_LAYERS:
+        raise ValueError(f"relief must be one of {RELIEF_LAYERS}")
     doc = json.loads(Path(geo_path).read_text(encoding="utf-8"))
     geo = doc["minecraft:geometry"][0]
     desc = geo.get("description", {})
@@ -155,6 +275,8 @@ def paint_entity_pbr(
 
     albedo = Image.new("RGBA", (tex_w, tex_h), (20, 22, 28, 255))
     mers = Image.new("RGBA", (tex_w, tex_h), (10, 0, 185, 255))
+    height = Image.new("L", (tex_w, tex_h), 128)
+    depths = {**RELIEF, **(relief_depth or {})}
     # Textured base so background pixels have >= 30 distinct colors and <= 10% dominance
     for py in range(tex_h):
         for px in range(tex_w):
@@ -172,7 +294,7 @@ def paint_entity_pbr(
         used_materials[bname] = mat
         for cube in bone.get("cubes", []):
             for rect in _uv_rects(cube, tex_w, tex_h):
-                _paint_rect(albedo, mers, rect, mat)
+                _paint_rect(albedo, mers, rect, mat, height, depths.get(mat, 0.0))
                 faces_painted += 1
 
     out_dir = Path(out_dir)
@@ -183,13 +305,14 @@ def paint_entity_pbr(
 
     albedo.save(albedo_path)
     mers.save(mers_path)
-    tset_path.write_text(json.dumps({
-        "format_version": "1.21.30",
-        "minecraft:texture_set": {
-            "color": stem,
-            "metalness_emissive_roughness_subsurface": f"{stem}_mers",
-        },
-    }, indent=2) + "\n", encoding="utf-8")
+    files = [str(albedo_path), str(mers_path)]
+    if relief != "none":
+        height_path, normal_path = out_dir / f"{stem}_heightmap.png", out_dir / f"{stem}_normal.png"
+        height.save(height_path)
+        sobel_normal(height, normal_strength, normal_convention).save(normal_path)
+        files += [str(height_path), str(normal_path)]
+    tset_path.write_text(json.dumps(texture_set_doc(stem, relief), indent=2) + "\n", encoding="utf-8")
+    files.append(str(tset_path))
 
     surface = audit_surface(albedo)
     return {
@@ -198,5 +321,6 @@ def paint_entity_pbr(
         "faces_painted": faces_painted,
         "materials": used_materials,
         "surface": surface,
-        "files": [str(albedo_path), str(mers_path), str(tset_path)],
+        "relief": relief,
+        "files": files,
     }

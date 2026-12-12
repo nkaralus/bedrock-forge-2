@@ -26,6 +26,16 @@
           "entity"
         ],
         "default": "block"
+      },
+      "block_file": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
+      },
+      "local_lighting_file": {
+        "type": "string",
+        "maxLength": 300,
+        "default": ""
       }
     },
     "additionalProperties": false,
@@ -77,11 +87,13 @@
   "invariants": [
     "Read-only; never fixes the model.",
     "kind=block enforces the 30 px bound and 6+ cube detail; entity allows 512 px.",
-    "The fingerprint covers the model and every project texture."
+    "The fingerprint covers the model and every project texture.",
+    "block_file adds the lighting checks: open-lattice fixtures, light_dampening 0, ambient_occlusion 0.0, anti-bleed emission <= 11 (warning)."
   ],
   "failure_traps": [
     "Validating the wrong kind (a mob as 'block' fails the 30 px bound).",
-    "Textures missing or non-binary alpha are reported as errors."
+    "Textures missing or non-binary alpha are reported as errors.",
+    "A lantern with a solid glass core or ambient occlusion fails the lighting checks."
   ],
   "vram_budget": {
     "peak_mb": 0,

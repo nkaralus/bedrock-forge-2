@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import sop, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
+from . import sop, lighting_geometry, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -156,8 +156,16 @@ def project_init(
 
 @mcp.tool()
 @harnessed("model_validate")
-def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
-    """Validate a Bedrock .geo.json: bounds, UV bounds and overlap, floating parts, detail standard.
+def model_validate(
+    project: Project, model_file: ModelFile, kind: Kind = "block",
+    block_file: Annotated[str, Field(description="Optional project-relative BP block JSON that uses this model: adds the "
+                                     "lighting & shadow geometry checks (open-lattice fixtures, light_dampening 0, "
+                                     "ambient_occlusion 0.0, anti-bleed light_emission <= 11).")] = "",
+    local_lighting_file: Annotated[str, Field(description="Optional project-relative local_lighting.json, so blocks "
+                                              "registered as point_light get the anti-bleed check.")] = "",
+) -> str:
+    """Validate a Bedrock .geo.json: bounds, UV bounds and overlap, floating parts, detail standard, and (with
+    block_file) the lighting & shadow geometry rules for light blocks.
 
     WHEN TO USE: after every edit to a model and before render_rig_views.
     DO NOT USE: as a visual check (it is geometry only) or to fix the model (it only reports).
@@ -172,13 +180,19 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
         if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
             rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
         rep.errors.extend(textures.validate_pack_textures(root))
+        if block_file:
+            light = lighting_geometry.check_light_block(
+                _load(root, block_file), model, _load(root, local_lighting_file) if local_lighting_file else None)
+            rep.errors.extend(f"lighting: {m}" for m in light["errors"])
+            rep.warnings.extend(f"lighting: {m}" for m in light["warnings"])
         res = {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
         wal_bridge.sync_geo_nodes(model)
         if not rep.ok:
             res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]))
         return res
 
-    return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=_validate))
+    paths = tuple(p for p in (model_file, block_file, local_lighting_file) if p)
+    return json.dumps(_bus.run(frame, paths=paths, fs_op="read", fs_root=root, handler=_validate))
 
 
 @mcp.tool()
@@ -545,7 +559,8 @@ def forge_guide(
         rows = usage_log.read_recent(50)
         flags = harness.detect_loops(rows)
         out: Dict[str, Any] = {"mode": mode, "loop_flags": flags,
-               "sop": {"read_first": "SOP.md is authoritative; obey it and its negative rules.", **sop.load()}}
+               "sop": {"read_first": "SOP.md is authoritative; obey it and its negative rules.", **sop.load()},
+               "lighting_geometry_rules": lighting_geometry.RULES}
         root = None
         if repo_path:
             cand = Path(repo_path)
