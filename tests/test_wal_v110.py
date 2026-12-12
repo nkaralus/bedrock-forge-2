@@ -1,0 +1,31 @@
+"""Tests for subnetbus v1.1.0 WAL state, scene_sha256 drift detection, 3D Registry.sync_nodes, and rag_remediation."""
+import json
+
+from bedrock_forge_2 import server, wal_bridge
+
+
+def test_wal_revision_and_drift_detection(project):
+    r1 = wal_bridge.record_mutation(project, "project_init", "initial")
+    assert r1["revision_id"] == 1
+    assert (project / ".forge_bus.sqlite").is_file()
+    assert wal_bridge.check_drift(project)["drifted"] is False
+
+    # Out-of-band manual edit under BP/ triggers drift
+    (project / "BP" / "drift_test.json").write_text('{"manual": true}\n', encoding="utf-8")
+    d = wal_bridge.check_drift(project)
+    assert d["drifted"] is True and d["expected_sha256"] != d["actual_sha256"]
+
+    # Recording a new mutation resolves drift and increments revision_id
+    r2 = wal_bridge.record_mutation(project, "package_pack", "synced")
+    assert r2["revision_id"] == 2
+    assert wal_bridge.check_drift(project)["drifted"] is False
+
+
+def test_sync_geo_nodes_and_rag_remediation(project, block):
+    rep = wal_bridge.sync_geo_nodes(block)
+    assert rep["synced"] == 1 and rep["subnet"] == "10.2.2.0/24"
+
+    rem = wal_bridge.build_rag_remediation("model_validate", "floating parts: cubes do not form one connected body")
+    assert rem["gate"] == "model_validate"
+    assert "overlap" in rem["rule"]
+    assert rem["computed_valid_patch"]["action"] == "overlap_parent"

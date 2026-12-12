@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Lean deterministic MCP workbench for Minecraft Bedrock authoring (Mule + subnetbus gated)."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["mcp>=2,<3", "pydantic>=2.5", "pillow>=10", "mule-protocol>=0.2", "engine-telemetry-bus>=0.1"]
+dependencies = ["mcp>=2,<3", "pydantic>=2.5", "pillow>=10", "mule-protocol>=0.2", "subnetbus>=1.1.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, worker_manager
+from . import concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -171,7 +171,11 @@ def model_validate(project: Project, model_file: ModelFile, kind: Kind = "block"
         if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
             rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
         rep.errors.extend(textures.validate_pack_textures(root))
-        return {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
+        res = {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
+        wal_bridge.sync_geo_nodes(model)
+        if not rep.ok:
+            res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]))
+        return res
 
     return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=_validate))
 
@@ -297,6 +301,8 @@ def export_model(project: Project, model_file: ModelFile,
     frame = _bus.frame("export_model", "%PackExporter")
     rel = _bus.run(frame, paths=(f"RP/models/entity/{export_name}.geo.json",), fs_op="write", fs_root=root,
                    handler=lambda: pack.export_model(root, model, export_name))
+    wal_bridge.sync_geo_nodes(model)
+    wal_bridge.record_mutation(root, "export_model", rel)
     return json.dumps({"exported": rel, "fingerprint": fp})
 
 
@@ -443,6 +449,8 @@ def studio_build(
         except BaseException:
             _restore()
             raise
+        if paths:
+            wal_bridge.record_mutation(root, f"studio_build:{op}", ",".join(sorted(plan.writes)[:4]))
         return {**plan.result, "wrote": sorted(plan.writes)}
 
     def _restore() -> None:
