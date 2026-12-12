@@ -33,3 +33,6 @@
 ## Local AI Role (Co-Processor Only)
 - Claude Code and Antigravity own all creative design, geometry, and PBR coloring; local AI is restricted to GBNF/schema linting, RAG 2 lookup, and runtime log triage.
 - `studio_build`, `refine_detail_passes`, and `visual_gate_check` are purely deterministic (<2s) and never invoke local vision models to design 3D geometry, choose colors, or grade aesthetics.
+
+## Grimoires & Bedrock Wiki Reference
+- See `docs/grimoires/` (`ART_DIRECTION_GRIMOIRE.md`, `ORCHESTRATOR_GRIMOIRE.md`, `STRUCTURE_VEHICLE_GRIMOIRE.md`, `OS_RULES.md`, `BEDROCK_WIKI_REFERENCE.md`, `rules/`, `templates/`) for canonical geometry, PBR `_mers.png`, and Bedrock 1.21.30+ entity/scripting standards.
