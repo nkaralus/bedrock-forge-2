@@ -13,13 +13,13 @@ Every tool runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -
 | `project_init` | BP/RP manifests with deterministic UUIDs |
 | `model_validate` | bounds, UV, floating parts, detail standard |
 | `render_rig_views` | SoM 2x2 sheet; records the render gate for the exact model version |
-| `visual_gate_check` | vision review of the sheet; records the visual gate |
+| `visual_gate_check` | deterministic render, surface-law, and texture-set gate; records the visual gate |
 | `export_model` | write to `RP/models/entity/`; needs the render gate |
 | `studio_build` | parametric rigs, motion points, patches, organic mesh, triangulation, relax-and-snap, spatial audit, `.geo.json` compile (see `docs/studio_build.md`) |
 | `package_pack` | `.mcaddon`; needs the visual gate for every exported model, fence-audited |
 
 Gates are keyed by a model fingerprint: editing a model after a gate invalidates it. `minecraft:player` identifiers and
-`player` entity files are fenced everywhere. The vision gate fails closed when the server is down.
+`player` entity files are fenced everywhere. `visual_gate_check` runs deterministically without requiring `FORGE2_EYES_URL`.
 
 ## Setup
     python -m venv .venv && .venv/Scripts/pip install -e ../mule-protocol -e ../engine-telemetry-bus -e ".[dev]"

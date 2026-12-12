@@ -39,10 +39,17 @@ def _face_rects(model: Dict[str, Any]) -> List[Any]:
     geo = model["minecraft:geometry"][0]
     for bone in geo["bones"]:
         for c in bone.get("cubes", []):
-            if "uv" in c:
+            uv = c.get("uv")
+            if isinstance(uv, (list, tuple)) and len(uv) >= 2:
                 sx, sy, sz = (-(-v // 1) for v in c["size"])
-                for face, r in paint.face_rects(int(c["uv"][0]), int(c["uv"][1]), int(sx), int(sy), int(sz)).items():
+                for face, r in paint.face_rects(int(uv[0]), int(uv[1]), int(sx), int(sy), int(sz)).items():
                     out.append((bone["name"], face, r))
+            elif isinstance(uv, dict):
+                for face, fdata in uv.items():
+                    if isinstance(fdata, dict) and "uv" in fdata and "uv_size" in fdata:
+                        u, v = int(fdata["uv"][0]), int(fdata["uv"][1])
+                        w, h = max(1, int(fdata["uv_size"][0])), max(1, int(fdata["uv_size"][1]))
+                        out.append((bone["name"], face, (u, v, u + w, v + h)))
     return out
 
 

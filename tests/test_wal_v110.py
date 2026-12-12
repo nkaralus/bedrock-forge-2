@@ -47,3 +47,15 @@ def test_visual_gate_remediation_and_package_release_checkpoint(project, monkeyp
     pkg = json.loads(server.package_pack("demo_ship", "0.1.0"))
     assert pkg["revision_id"] >= 3 and pkg["scene_sha256"]
     assert wal_bridge.check_drift(project)["drifted"] is False
+
+
+def test_visual_gate_deterministic_without_eyes_and_per_face_uv(project):
+    from bedrock_forge_2 import quality
+    m = "src/models/ship.geo.json"
+    server.render_rig_views("demo_ship", m)
+    res = json.loads(server.visual_gate_check("demo_ship", m))
+    assert res["passed"] is True
+    assert "deterministic" in res["reason"]
+    # Verify per-face UV dict does not raise KeyError
+    rects = quality._face_rects({"minecraft:geometry": [{"bones": [{"name": "b", "cubes": [{"size": [2, 2, 2], "uv": {"north": {"uv": [0, 0], "uv_size": [2, 2]}}}]}]}]})
+    assert rects == [("b", "north", (0, 0, 2, 2))]

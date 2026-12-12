@@ -221,12 +221,11 @@ def visual_gate_check(
     kind: Kind = "block",
     concept_image: Annotated[Optional[str], Field(description="Optional project-relative concept PNG path for artistic POV critique.")] = None,
 ) -> str:
-    """Strict quality gate: deterministic checks, then the vision reviewer; records a PASS at level 'visual' (needed to package).
+    """Strict deterministic quality gate: verifies render, surface-law, and texture-set integrity; records a PASS at level 'visual' (needed to package).
 
     WHEN TO USE: after render_rig_views on the current model version. Use kind='entity' for mobs: they must be
     articulated, textured with a shaded non-flat albedo plus a varied *_mers.png, and have no floating parts.
-    DO NOT USE: without a render (it refuses), or when the vision server is down (it fails closed, no pass is
-    recorded and no structural substitute exists). Flat cubes, untextured or floating models FAIL before Gemma is asked.
+    DO NOT USE: without a render (it refuses). Flat cubes, untextured or floating models FAIL deterministically.
     """
     check_stale_server()
     root = _root(project)
