@@ -141,6 +141,24 @@ def _check_shadows(path: Path, rel: str, problems: List[str]) -> None:
         problems.append(f"{rel}: texel_size must be 16 or 32")
 
 
+_MOLANG_VAR = re.compile(r"\b(?:v|variable)\.([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def check_particle_molang(rp: Path, problems: List[str]) -> None:
+    """SOP: every custom v.* Molang variable in particles/*.json needs a `v.x = v.x ?? 0.0;` default in
+    minecraft:particle_initialization.creation_expression (built-in v.particle_* / v.emitter_* are exempt)."""
+    for p in sorted((rp / "particles").glob("*.json")) if (rp / "particles").is_dir() else []:
+        rel = f"particles/{p.name}"
+        doc = _load(p, problems, rel)
+        comps = ((doc or {}).get("particle_effect") or {}).get("components") or {}
+        init = (comps.get("minecraft:particle_initialization") or {}).get("creation_expression", "")
+        body = json.dumps({k: v for k, v in comps.items() if k != "minecraft:particle_initialization"})
+        for name in sorted({m for m in _MOLANG_VAR.findall(body) if not m.startswith(("particle_", "emitter_"))}):
+            if not re.search(rf"\b(?:v|variable)\.{name}\s*=\s*(?:v|variable)\.{name}\s*\?\?\s*0\.0\s*;", init):
+                problems.append(f"{rel}: custom Molang variable v.{name} needs `v.{name} = v.{name} ?? 0.0;` in "
+                                "minecraft:particle_initialization.creation_expression (unhandled request for unknown variable)")
+
+
 def validate_rp(rp_dir: str | Path, extra_dirs: Iterable[str | Path] = ()) -> List[str]:
     rp = Path(rp_dir)
     problems: List[str] = []
@@ -206,6 +224,8 @@ def validate_rp(rp_dir: str | Path, extra_dirs: Iterable[str | Path] = ()) -> Li
             problems.append(f"manifest.json: subpack folder subpacks/{sp.get('folder_name')} missing")
         elif (folder / "shadows" / "global.json").is_file():
             _check_shadows(folder / "shadows" / "global.json", f"subpacks/{sp['folder_name']}/shadows/global.json", problems)
+
+    check_particle_molang(rp, problems)
 
     for root in [rp, *map(Path, extra_dirs)]:
         for p in sorted(root.rglob("*")):
