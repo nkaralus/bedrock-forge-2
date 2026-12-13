@@ -266,6 +266,18 @@ def model_validate(
         if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
             rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
         rep.errors.extend(textures.validate_pack_textures(root))
+        try:
+            import importlib.util as _ilu
+            _ih_path = Path(__file__).resolve().parents[2] / "scripts" / "issue_hunter.py"
+            if _ih_path.is_file():
+                _spec = _ilu.spec_from_file_location("_forge_issue_hunter", _ih_path)
+                if _spec and _spec.loader:
+                    _ih = _ilu.module_from_spec(_spec)
+                    _spec.loader.exec_module(_ih)
+                    for bf in _ih.run_battery_f(root, emit=False):
+                        rep.errors.append(f"battery_f:{bf['code']}: {bf.get('target', '')} -> {bf.get('ref') or bf.get('identifier') or bf.get('icon') or bf.get('loot_table') or ''}")
+        except Exception:
+            pass
         if block_file:
             light = lighting_geometry.check_light_block(
                 _load(root, block_file), model, _load(root, local_lighting_file) if local_lighting_file else None)

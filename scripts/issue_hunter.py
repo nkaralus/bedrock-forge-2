@@ -32,7 +32,23 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import geometry, os_profile, scrapyard, wal_bridge  # noqa: E402
+from bedrock_forge_2 import geometry, os_profile, pack_resolver, scrapyard, wal_bridge  # noqa: E402
+
+
+def _iter_pack_roots(project_root: Path) -> Tuple[List[Path], List[Path]]:
+    pairs = pack_resolver.resolve_pack_roots(project_root)
+    bps: List[Path] = []
+    rps: List[Path] = []
+    for bp, rp in pairs:
+        if bp is not None and bp not in bps:
+            bps.append(bp)
+        if rp is not None and rp not in rps:
+            rps.append(rp)
+    if not bps and (project_root / "BP").is_dir():
+        bps.append(project_root / "BP")
+    if not rps and (project_root / "RP").is_dir():
+        rps.append(project_root / "RP")
+    return bps, rps
 
 POSE_ANGLES = (-180, -135, -90, -45, 0, 45, 90, 135, 180)
 SCALE_FACTORS = (0.5, 1.0, 2.0)
@@ -167,11 +183,13 @@ def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
 def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
     """Battery A: Boundary & Pose Fuzzing across exported .geo.json models."""
     findings: List[Dict[str, Any]] = []
-    entity_dir = project_root / "RP" / "models" / "entity"
-    if not entity_dir.is_dir():
+    _, rps = _iter_pack_roots(project_root)
+    entity_dirs = [rp / "models" / "entity" for rp in rps if (rp / "models" / "entity").is_dir()]
+    if not entity_dirs:
         return findings
 
-    for geo_path in sorted(entity_dir.glob("*.geo.json")):
+    for entity_dir in entity_dirs:
+      for geo_path in sorted(entity_dir.glob("*.geo.json")):
         rel = geo_path.relative_to(project_root).as_posix()
         try:
             model = json.loads(geo_path.read_text(encoding="utf-8"))
@@ -246,7 +264,8 @@ def _check_icacls_locked(path: Path) -> bool:
 def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = True) -> List[Dict[str, Any]]:
     """Battery C: State & Lock Integrity Audit (subnetbus checkpoint match, orphan temp files, icacls locks)."""
     findings: List[Dict[str, Any]] = []
-    entity_dir = project_root / "RP" / "models" / "entity"
+    _, rps = _iter_pack_roots(project_root)
+    entity_dirs = [rp / "models" / "entity" for rp in rps]
     db_path = project_root / ".forge_bus.sqlite"
 
     # 1. Flag orphan temp files
@@ -270,26 +289,27 @@ def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = 
         except sqlite3.Error:
             committed_summaries = []
 
-    if entity_dir.is_dir():
-        for geo in sorted(entity_dir.glob("*.geo.json")):
-            rel = geo.relative_to(project_root).as_posix()
-            if not any(rel in s or "export_model" in s for s in committed_summaries):
-                findings.append(_emit_hunter_ticket(
-                    layer="L2_GATE", gate="BATTERY_C", code="UNCOMMITTED_EXPORT",
-                    message=f"Exported model {rel} has no COMMITTED checkpoint in .forge_bus.sqlite",
-                    project_root=project_root, target_file=rel, entity_or_bone=geo.stem,
-                    measured="missing_checkpoint", expected_bound="COMMITTED checkpoint in subnetbus",
-                ) if emit else {"code": "UNCOMMITTED_EXPORT", "target": rel})
+    for entity_dir in entity_dirs:
+        if entity_dir.is_dir():
+            for geo in sorted(entity_dir.glob("*.geo.json")):
+                rel = geo.relative_to(project_root).as_posix()
+                if not any(rel in s or "export_model" in s for s in committed_summaries):
+                    findings.append(_emit_hunter_ticket(
+                        layer="L2_GATE", gate="BATTERY_C", code="UNCOMMITTED_EXPORT",
+                        message=f"Exported model {rel} has no COMMITTED checkpoint in .forge_bus.sqlite",
+                        project_root=project_root, target_file=rel, entity_or_bone=geo.stem,
+                        measured="missing_checkpoint", expected_bound="COMMITTED checkpoint in subnetbus",
+                    ) if emit else {"code": "UNCOMMITTED_EXPORT", "target": rel})
 
-    # 3. Verify win_lock_forge.ps1 (icacls) write locks when requested
-    if check_locks and entity_dir.is_dir() and not _check_icacls_locked(entity_dir):
-        rel = entity_dir.relative_to(project_root).as_posix()
-        findings.append(_emit_hunter_ticket(
-            layer="L2_GATE", gate="BATTERY_C", code="LOCK_MISSING",
-            message=f"Write-guard icacls lock missing on {rel} (run scripts/win_lock_forge.ps1)",
-            project_root=project_root, target_file=rel, entity_or_bone="RP/models/entity",
-            measured="unlocked", expected_bound="icacls DENY write lock intact",
-        ) if emit else {"code": "LOCK_MISSING", "target": rel})
+        # 3. Verify win_lock_forge.ps1 (icacls) write locks when requested
+        if check_locks and entity_dir.is_dir() and not _check_icacls_locked(entity_dir):
+            rel = entity_dir.relative_to(project_root).as_posix()
+            findings.append(_emit_hunter_ticket(
+                layer="L2_GATE", gate="BATTERY_C", code="LOCK_MISSING",
+                message=f"Write-guard icacls lock missing on {rel} (run scripts/win_lock_forge.ps1)",
+                project_root=project_root, target_file=rel, entity_or_bone=rel,
+                measured="unlocked", expected_bound="icacls DENY write lock intact",
+            ) if emit else {"code": "LOCK_MISSING", "target": rel})
 
     return findings
 
@@ -297,8 +317,10 @@ def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = 
 def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
     """Battery D: PBR Surface-Law, UV-Bleed, and Mirror/Inflate checks emitting L3_VISUAL ShopTickets."""
     findings: List[Dict[str, Any]] = []
-    tex_root = project_root / "RP" / "textures"
-    if tex_root.is_dir():
+    _, rps = _iter_pack_roots(project_root)
+    for rp in rps:
+      tex_root = rp / "textures"
+      if tex_root.is_dir():
         for ts_path in sorted(tex_root.rglob("*.texture_set.json")):
             rel = ts_path.relative_to(project_root).as_posix()
             try:
@@ -344,8 +366,9 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                             measured=str(e), expected_bound="matching dimensions & RGB/RGBA [0,255]",
                         ) if emit else {"code": "MERS_CHANNEL_OUT_OF_RANGE", "target": rel})
 
-    entity_dir = project_root / "RP" / "models" / "entity"
-    if entity_dir.is_dir():
+    for rp in rps:
+      entity_dir = rp / "models" / "entity"
+      if entity_dir.is_dir():
         for geo_path in sorted(entity_dir.glob("*.geo.json")):
             rel = geo_path.relative_to(project_root).as_posix()
             try:
@@ -399,8 +422,10 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
 def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
     """Battery E: Multi-Bone Kinematic & Molang Jigs across .geo.json, .animation.json, and BP/entities/*.json."""
     findings: List[Dict[str, Any]] = []
-    entity_dir = project_root / "RP" / "models" / "entity"
-    if entity_dir.is_dir():
+    _, rps = _iter_pack_roots(project_root)
+    for rp in rps:
+      entity_dir = rp / "models" / "entity"
+      if entity_dir.is_dir():
         for geo_path in sorted(entity_dir.glob("*.geo.json")):
             rel = geo_path.relative_to(project_root).as_posix()
             try:
@@ -446,10 +471,10 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                             expected_bound={"parent_socket": [float(po[k]) + float(ps[k]) / 2.0 for k in range(3)]},
                         ) if emit else {"code": "PIVOT_SOCKET_DETACH", "bone": bname, "target": rel})
 
-    # 3. COMPOUND_KINEMATIC_CLIP & MOLANG_QUERY_OR_LINK_BROKEN in animations & controllers
     anim_ids: set[str] = set()
-    anim_dir = project_root / "RP" / "animations"
-    if anim_dir.is_dir():
+    for rp in rps:
+      anim_dir = rp / "animations"
+      if anim_dir.is_dir():
         for ap in sorted(anim_dir.rglob("*.animation.json")):
             rel = ap.relative_to(project_root).as_posix()
             try:
@@ -459,7 +484,11 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
             for aname, abody in (adoc.get("animations") or {}).items():
                 anim_ids.add(aname)
                 for bname, bdata in (abody.get("bones") or {}).items():
-                    for ts, rot in (bdata.get("rotation") or {}).items():
+                    if not isinstance(bdata, dict):
+                        continue
+                    rot_raw = bdata.get("rotation")
+                    rot_items = list(rot_raw.items()) if isinstance(rot_raw, dict) else ([("0.0", rot_raw)] if isinstance(rot_raw, list) else [])
+                    for ts, rot in rot_items:
                         if isinstance(rot, list):
                             if any(isinstance(v, (int, float)) and abs(float(v)) >= 90.0 for v in rot):
                                 findings.append(_emit_hunter_ticket(
@@ -477,8 +506,9 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                                 ) if emit else {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "bone": bname, "target": rel})
 
     # 4. Check RP/entity/*.entity.json animation short-name links
-    rp_ent = project_root / "RP" / "entity"
-    if rp_ent.is_dir() and anim_ids:
+    for rp in rps:
+      rp_ent = rp / "entity"
+      if rp_ent.is_dir() and anim_ids:
         for ep in sorted(rp_ent.rglob("*.json")):
             rel = ep.relative_to(project_root).as_posix()
             try:
@@ -498,20 +528,225 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
     return findings
 
 
+def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
+    """Battery F: Cross-File Bedrock Reference & Identifier Graph across resolved (bp_root, rp_root) pairs."""
+    findings: List[Dict[str, Any]] = []
+    pairs = pack_resolver.resolve_pack_roots(project_root)
+    if not pairs:
+        bp_fb = project_root / "BP" if (project_root / "BP").is_dir() else None
+        rp_fb = project_root / "RP" if (project_root / "RP").is_dir() else None
+        if bp_fb or rp_fb:
+            pairs = [(bp_fb, rp_fb)]
+
+    for bp_root, rp_root in pairs:
+        geo_ids: set[str] = set()
+        anim_ids: set[str] = set()
+        ac_ids: set[str] = set()
+        rc_docs: List[Tuple[str, Dict[str, Any]]] = []
+        rp_entities: Dict[str, Dict[str, Any]] = {}
+
+        if rp_root and rp_root.is_dir():
+            for gp in sorted(rp_root.rglob("*.geo.json")):
+                try:
+                    gdoc = json.loads(gp.read_text(encoding="utf-8"))
+                    for g in gdoc.get("minecraft:geometry") or []:
+                        ident = ((g.get("description") or {}).get("identifier") if isinstance(g, dict) else None)
+                        if ident:
+                            geo_ids.add(str(ident))
+                    for k in gdoc:
+                        if isinstance(k, str) and k.startswith("geometry."):
+                            geo_ids.add(k)
+                except Exception:
+                    pass
+            for ap in sorted(rp_root.rglob("*.animation.json")):
+                try:
+                    adoc = json.loads(ap.read_text(encoding="utf-8"))
+                    anim_ids.update((adoc.get("animations") or {}).keys())
+                except Exception:
+                    pass
+            for acp in sorted(rp_root.rglob("*.animation_controllers.json")):
+                try:
+                    acdoc = json.loads(acp.read_text(encoding="utf-8"))
+                    ac_ids.update((acdoc.get("animation_controllers") or {}).keys())
+                except Exception:
+                    pass
+            rc_dir = rp_root / "render_controllers"
+            if rc_dir.is_dir():
+                for rcp in sorted(rc_dir.rglob("*.json")):
+                    try:
+                        rc_docs.append((rcp.relative_to(project_root).as_posix(), json.loads(rcp.read_text(encoding="utf-8"))))
+                    except Exception:
+                        pass
+
+            rp_ent_dir = rp_root / "entity"
+            if rp_ent_dir.is_dir():
+                for ep in sorted(rp_ent_dir.rglob("*.json")):
+                    rel = ep.relative_to(project_root).as_posix()
+                    try:
+                        edoc = json.loads(ep.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    desc = (edoc.get("minecraft:client_entity") or {}).get("description") or {}
+                    eid = str(desc.get("identifier") or "")
+                    if eid:
+                        rp_entities[eid] = {"rel": rel, "desc": desc}
+                    # 1. DANGLING_RESOURCE_REF
+                    for gkey, gref in (desc.get("geometry") or {}).items():
+                        if isinstance(gref, str) and geo_ids and gref not in geo_ids:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                message=f"Client entity {rel} references missing geometry {gref!r} ({gkey})",
+                                project_root=project_root, target_file=rel, entity_or_bone=f"{eid or rel}:{gkey}",
+                                measured={"missing_geometry": gref}, expected_bound="existing .geo.json identifier",
+                            ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": gref, "target": rel})
+                    for tkey, tref in (desc.get("textures") or {}).items():
+                        if isinstance(tref, str) and tref.startswith("textures/"):
+                            tex_base = rp_root / tref
+                            if not any((tex_base.with_suffix(ext)).is_file() for ext in (".png", ".tga", ".jpg")) and not tex_base.is_file():
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L3_VISUAL", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                    message=f"Client entity {rel} references missing texture {tref!r} ({tkey})",
+                                    project_root=project_root, target_file=rel, entity_or_bone=f"{eid or rel}:{tkey}",
+                                    measured={"missing_texture": tref}, expected_bound="existing RP texture file",
+                                ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": tref, "target": rel})
+                    for akey, aref in (desc.get("animations") or {}).items():
+                        if isinstance(aref, str):
+                            if aref.startswith("animation.") and anim_ids and aref not in anim_ids:
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L2_GATE", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                    message=f"Client entity {rel} references missing animation {aref!r} ({akey})",
+                                    project_root=project_root, target_file=rel, entity_or_bone=f"{eid or rel}:{akey}",
+                                    measured={"missing_animation": aref}, expected_bound="existing animation ID",
+                                ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": aref, "target": rel})
+                            if aref.startswith("controller.animation.") and ac_ids and aref not in ac_ids:
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L2_GATE", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                    message=f"Client entity {rel} references missing animation_controller {aref!r} ({akey})",
+                                    project_root=project_root, target_file=rel, entity_or_bone=f"{eid or rel}:{akey}",
+                                    measured={"missing_controller": aref}, expected_bound="existing animation_controller ID",
+                                ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": aref, "target": rel})
+
+                    # 3. RENDER_CONTROLLER_MISMATCH
+                    decl_geos = set((desc.get("geometry") or {}).keys())
+                    decl_texs = set((desc.get("textures") or {}).keys())
+                    rc_refs = set()
+                    for rc_item in desc.get("render_controllers") or []:
+                        if isinstance(rc_item, str):
+                            rc_refs.add(rc_item)
+                        elif isinstance(rc_item, dict):
+                            rc_refs.update(rc_item.keys())
+                    for rc_rel, rcdoc in rc_docs:
+                        for rc_id, rc_body in (rcdoc.get("render_controllers") or {}).items():
+                            if rc_id not in rc_refs or not isinstance(rc_body, dict):
+                                continue
+                            g_val = rc_body.get("geometry")
+                            g_list = [g_val] if isinstance(g_val, str) else (g_val if isinstance(g_val, list) else [])
+                            for gexpr in g_list:
+                                if isinstance(gexpr, str) and gexpr.startswith("Geometry.") and decl_geos:
+                                    gkey = gexpr.split(".", 1)[1]
+                                    if gkey.isidentifier() and gkey not in decl_geos:
+                                        findings.append(_emit_hunter_ticket(
+                                            layer="L3_VISUAL", gate="BATTERY_F", code="RENDER_CONTROLLER_MISMATCH",
+                                            message=f"Render controller {rc_id} uses undeclared {gexpr} for {eid or rel}",
+                                            project_root=project_root, target_file=rc_rel, entity_or_bone=rc_id,
+                                            measured={"undeclared": gexpr, "declared": sorted(decl_geos)},
+                                            expected_bound="Geometry.<key> declared in client_entity",
+                                        ) if emit else {"code": "RENDER_CONTROLLER_MISMATCH", "ref": gexpr, "target": rc_rel})
+                            for texpr in (rc_body.get("textures") or []):
+                                if isinstance(texpr, str) and texpr.startswith("Texture.") and decl_texs:
+                                    tkey = texpr.split(".", 1)[1]
+                                    if tkey.isidentifier() and tkey not in decl_texs:
+                                        findings.append(_emit_hunter_ticket(
+                                            layer="L3_VISUAL", gate="BATTERY_F", code="RENDER_CONTROLLER_MISMATCH",
+                                            message=f"Render controller {rc_id} uses undeclared {texpr} for {eid or rel}",
+                                            project_root=project_root, target_file=rc_rel, entity_or_bone=rc_id,
+                                            measured={"undeclared": texpr, "declared": sorted(decl_texs)},
+                                            expected_bound="Texture.<key> declared in client_entity",
+                                        ) if emit else {"code": "RENDER_CONTROLLER_MISMATCH", "ref": texpr, "target": rc_rel})
+
+        # 2. BROKEN_ENTITY_BRIDGE (BP <-> RP entity identifiers & loot tables)
+        if bp_root and bp_root.is_dir():
+            bp_ent_dir = bp_root / "entities"
+            if bp_ent_dir.is_dir():
+                for bep in sorted(bp_ent_dir.rglob("*.json")):
+                    rel = bep.relative_to(project_root).as_posix()
+                    try:
+                        bdoc = json.loads(bep.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    ment = bdoc.get("minecraft:entity") or {}
+                    bdesc = ment.get("description") or {}
+                    bid = str(bdesc.get("identifier") or "")
+                    if bid and rp_entities and bid not in rp_entities:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="BROKEN_ENTITY_BRIDGE",
+                            message=f"BP entity {bid} ({rel}) has no matching RP client_entity identifier",
+                            project_root=project_root, target_file=rel, entity_or_bone=bid,
+                            measured={"bp_identifier": bid}, expected_bound="matching RP client_entity identifier",
+                        ) if emit else {"code": "BROKEN_ENTITY_BRIDGE", "identifier": bid, "target": rel})
+                    loot_comp = (ment.get("components") or {}).get("minecraft:loot") or {}
+                    lt_path = loot_comp.get("table") if isinstance(loot_comp, dict) else None
+                    if isinstance(lt_path, str) and not (bp_root / lt_path).is_file():
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="BROKEN_ENTITY_BRIDGE",
+                            message=f"BP entity {bid or rel} references missing loot table {lt_path!r}",
+                            project_root=project_root, target_file=rel, entity_or_bone=bid or rel,
+                            measured={"missing_loot_table": lt_path}, expected_bound="existing BP loot_tables/*.json",
+                        ) if emit else {"code": "BROKEN_ENTITY_BRIDGE", "loot_table": lt_path, "target": rel})
+
+            # 4. SCRIPT_OR_ITEM_REF_ORPHAN (item_texture.json vs BP items)
+            item_tex_keys: set[str] = set()
+            if rp_root and (rp_root / "textures" / "item_texture.json").is_file():
+                try:
+                    itdoc = json.loads((rp_root / "textures" / "item_texture.json").read_text(encoding="utf-8"))
+                    item_tex_keys = set((itdoc.get("texture_data") or {}).keys())
+                except Exception:
+                    pass
+            bp_items_dir = bp_root / "items"
+            if bp_items_dir.is_dir() and item_tex_keys:
+                for ip in sorted(bp_items_dir.rglob("*.json")):
+                    rel = ip.relative_to(project_root).as_posix()
+                    try:
+                        idoc = json.loads(ip.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    mitem = idoc.get("minecraft:item") or {}
+                    iid = str((mitem.get("description") or {}).get("identifier") or ip.stem)
+                    icon_comp = (mitem.get("components") or {}).get("minecraft:icon")
+                    icon_name = None
+                    if isinstance(icon_comp, str):
+                        icon_name = icon_comp
+                    elif isinstance(icon_comp, dict):
+                        icon_name = (icon_comp.get("textures") or {}).get("default") or icon_comp.get("texture")
+                    if isinstance(icon_name, str) and icon_name not in item_tex_keys:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="SCRIPT_OR_ITEM_REF_ORPHAN",
+                            message=f"BP item {iid} ({rel}) references orphan icon {icon_name!r} missing in item_texture.json",
+                            project_root=project_root, target_file=rel, entity_or_bone=iid,
+                            measured={"missing_icon": icon_name}, expected_bound="registered in RP/textures/item_texture.json",
+                        ) if emit else {"code": "SCRIPT_OR_ITEM_REF_ORPHAN", "icon": icon_name, "target": rel})
+
+    return findings
+
+
 def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = True) -> Dict[str, Any]:
     root = Path(project_root)
     a = run_battery_a(root, emit=emit)
     c = run_battery_c(root, check_locks=check_locks, emit=emit)
     d = run_battery_d(root, emit=emit)
     e = run_battery_e(root, emit=emit)
+    f = run_battery_f(root, emit=emit)
+    combined = a + c + d + e + f
     return {
         "project": root.name,
         "battery_a_count": len(a),
         "battery_c_count": len(c),
         "battery_d_count": len(d),
         "battery_e_count": len(e),
-        "total_issues": len(a) + len(c) + len(d) + len(e),
-        "issues": (a + c + d + e)[:10],
+        "battery_f_count": len(f),
+        "total_issues": len(combined),
+        "issues": combined[:10],
+        "all_issues": combined,
     }
 
 

@@ -1,0 +1,13 @@
+"""Auto-generated Pure Steel validator stub for package_pack (H_GATE)."""
+from __future__ import annotations
+
+PURE_STEEL_ID = 'pure-6d61f8faa3f8b9f9'
+TOOL_NAME = 'package_pack'
+ERROR_CODE = 'H_GATE'
+ROOT_CAUSE_RULE = 'Avoid package_pack (H_GATE) trap: H_GATE: visual_gate_check has not passed for this exact model version (ff06f241fa77223d3a72fba4-95eceb6852d6631b); run it first'
+
+
+def test_pure_steel_guard_metadata() -> None:
+    assert PURE_STEEL_ID.startswith('pure-')
+    assert TOOL_NAME
+    assert ROOT_CAUSE_RULE

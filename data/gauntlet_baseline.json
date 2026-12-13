@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "timestamp": "2026-12-13T21:25:33.517028+00:00",
+  "tier": "frontier",
+  "dry_run": false,
+  "live": true,
+  "fixtures": 1,
+  "first_pass_mcaddon_yield": 0.0,
+  "stages": [
+    {
+      "fixture": 0,
+      "stage": "project_init",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 1250.0
+    },
+    {
+      "fixture": 0,
+      "stage": "studio_build.generate_concept",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 78.0
+    },
+    {
+      "fixture": 0,
+      "stage": "studio_build.compile_geo",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 78.0
+    },
+    {
+      "fixture": 0,
+      "stage": "studio_build.refine_detail_passes",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 1375.0
+    },
+    {
+      "fixture": 0,
+      "stage": "studio_build.paint_pbr",
+      "ok": false,
+      "error_code": "HANDLER",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 16.0
+    },
+    {
+      "fixture": 0,
+      "stage": "model_validate",
+      "ok": false,
+      "error_code": "MODEL_VALIDATE_FAIL",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 94.0
+    },
+    {
+      "fixture": 0,
+      "stage": "render_rig_views",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 63.0
+    },
+    {
+      "fixture": 0,
+      "stage": "visual_gate_check",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 157.0
+    },
+    {
+      "fixture": 0,
+      "stage": "export_model",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 188.0
+    },
+    {
+      "fixture": 0,
+      "stage": "package_pack",
+      "ok": true,
+      "error_code": "",
+      "gbnf_forced_token_rate": 0.0,
+      "latency_ms": 313.0
+    }
+  ]
+}

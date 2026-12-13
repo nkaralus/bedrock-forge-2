@@ -61,6 +61,82 @@ If any step fails, fix the root cause and restart from that step. Never package 
 - NEVER set vanilla `minecraft:light_emission` above 11 on a `point_light` block: the soft vanilla flood light bleeds over the sharp point-light shadows (use 8-11; `model_validate` warns).
 - NEVER leave a custom Molang variable uninitialized or unset: **every custom `v.*` / `variable.*` Molang variable in `particles/*.json` MUST have a `?? 0.0` default in `minecraft:particle_initialization.creation_expression` (`v.x = v.x ?? 0.0;`) AND be populated via a `MolangVariableMap` on every `spawnParticle` call** (one shared helper that sets every key each time; built-in `v.particle_*` / `v.emitter_*` variables are exempt). Otherwise the engine logs `[Molang][error] unhandled request for unknown variable`. `vibrant_visuals.validate_rp` checks the particle half; the pack's own validator checks the script half.
 
+- NEVER Avoid env_probe (HANDLER) trap: no
+
+- NEVER Avoid render_views (HANDLER) trap: model is invalid, fix model_validate errors first: bounds [40, 12, 16] exceed 30.0 px for kind 'block'; UV boxes 0 and 1 overlap; UV boxes 0 and 2 overlap; UV boxes 0 and 3 overlap
+
+- NEVER Avoid visual_gate (HANDLER) trap: visual gate FAILED: failed criteria ['ARTICULATED', 'TEXTURED', 'SHADED']: The mesh is a simple blocky representation lacking distinct anatomical features.
+
+- NEVER Avoid package_pack (HANDLER) trap: pack preflight failed: lang: entity forge_verify:crystal_golem has no display name in RP/texts/en_US.lang (expected entity.forge_verify:crystal_golem.name); lang: spawn egg forge_v
+
+- NEVER Avoid export_model (GI_2) trap: PATH_TRAVERSAL 'RP/models/entity/../evil.geo.json'
+
+- NEVER Avoid model_validate (GI_2) trap: PATH_TRAVERSAL '../outside.json'
+
+- NEVER Avoid project_init (HANDLER) trap: project 'alpha' already exists
+
+- NEVER Avoid studio_rig_from_reference (HANDLER) trap: keypoints disagree with the image silhouette (head_top 0.20 vs 0.04, foot 0.90 vs 0.92); refusing a hallucinated reading
+
+- NEVER Avoid visual_gate_check (HANDLER) trap: image index out of range
+
+- NEVER Avoid visual_gate_check (H_GATE) trap: H_GATE: render_rig_views has not passed for this exact model version (c2fa7cbbc9761b3cbc6dd3a0-1284e393fec56790); run it first
+
+- NEVER Avoid forge_guide (HANDLER) trap: telemetry_optimize needs repo_path of a project with telemetry/frames.jsonl; run studio_build op=collect_telemetry first
+
+- NEVER Avoid studio_build.paint_pbr (H_PARAM) trap: H_PARAM: materials/head: 'teal_glow' is not one of ['iron', 'brass', 'copper', 'wood', 'stone', 'cloth', 'skin', 'rope', 'glow']
+
+- NEVER Avoid studio_build.generate_concept (H_PARAM) trap: H_PARAM: <root>: Additional properties are not allowed ('description' was unexpected)
+
+- NEVER Avoid model_validate (HANDLER) trap: STALE_MCP_SERVER: src/bedrock_forge_2/*.py changed on disk since MCP server boot; restart the MCP server before running build tools.
+
+- NEVER Avoid render_rig_views (HANDLER) trap: model is invalid, fix model_validate errors first: bounds [34, 52, 17.0] exceed 30.0 px for kind 'block'
+
+- NEVER Avoid studio_build.compile_geo (HANDLER) trap: cube UV boxes do not fit a 2048x2048 texture; reduce subdivide or part sizes
+
+- NEVER Avoid package_pack (H_GATE) trap: H_GATE: visual_gate_check has not passed for this exact model version (ff06f241fa77223d3a72fba4-95eceb6852d6631b); run it first
+
+- NEVER Avoid studio_build.refine_detail_passes (HANDLER) trap: compiled model failed kinematic audit: spine_tail_2: joint not attached to parent 'tail_2' (pivot is 0.675 px away); spine_tail_3: joint not attached to parent 'tail_3' (pivot is 0
+
+- NEVER Avoid project_init (GI_2) trap: PATH_TRAVERSAL '../x'
+
+- NEVER Do not retry unchanged (5x): telemetry_optimize needs repo_path of a project with telemetry/frames.jsonl; run studio_build op=collect_telemetry first
+
+- NEVER Do not retry unchanged (6x): STALE_MCP_SERVER: src/bedrock_forge_2/*.py changed on disk since MCP server boot; restart the MCP server before running build tools.
+
+- NEVER Do not retry unchanged (4x): pack preflight failed: lang: entity forge_verify:crystal_golem has no display name in RP/texts/en_US.lang (expected entity.forge_verify:crystal_golem.name); lan
+
+- NEVER Do not retry unchanged (7x): H_GATE: visual_gate_check has not passed for this exact model version (ff06f241fa77223d3a72fba4-95eceb6852d6631b); run it first
+
+- NEVER Do not retry unchanged (5x): model is invalid, fix model_validate errors first: bounds [34, 52, 17.0] exceed 30.0 px for kind 'block'
+
+- NEVER Do not retry unchanged (2x): cube UV boxes do not fit a 2048x2048 texture; reduce subdivide or part sizes
+
+- NEVER Do not retry unchanged (4x): H_PARAM: <root>: Additional properties are not allowed ('description' was unexpected)
+
+- NEVER Do not retry unchanged (3x): H_PARAM: materials/head: 'teal_glow' is not one of ['iron', 'brass', 'copper', 'wood', 'stone', 'cloth', 'skin', 'rope', 'glow']
+
+- NEVER Do not retry unchanged (8x): compiled model failed kinematic audit: spine_tail_2: joint not attached to parent 'tail_2' (pivot is 0.675 px away); spine_tail_3: joint not attached to parent
+
+- NEVER Do not retry unchanged (19x): image index out of range
+
+- NEVER Do not retry unchanged (2x): H_GATE: render_rig_views has not passed for this exact model version (c2fa7cbbc9761b3cbc6dd3a0-1284e393fec56790); run it first
+
+- NEVER Fix HIERARCHY_CYCLE_OR_ORPHAN in RP/models/entity/mob.geo.json
+
+- NEVER Fix UV_BLEED_OVERLAP in RP/models/entity/mob.geo.json
+
+- NEVER Fix UNCOMMITTED_EXPORT in RP/models/entity/mob.geo.json
+
+- NEVER Fix POSE_FUZZ_FAIL in RP/models/entity/mob.geo.json
+
+- NEVER Fix SCALE_BOUND_FAIL in RP/models/entity/mob.geo.json
+
+- NEVER Fix SCALE_BOUND_FAIL in pack_RP/models/entity/corsair_skiff.geo.json
+
+- NEVER Fix SCALE_BOUND_FAIL in pack_RP/models/entity/airship_part.geo.json
+
+- NEVER Fix SCALE_BOUND_FAIL in pack_RP/models/entity/aether_mining_tool_fp.geo.json
+
 ## 6. Vibrant Visuals / Deferred Rendering Lighting & Atmosphere Standard
 **Target:** Minecraft Bedrock **Vibrant Visuals**, the cross-platform (PC, console, mobile) deferred rendering pipeline, `min_engine_version` `[1, 21, 90]` or newer. It is configured with resource-pack JSON, never hardware RTX (`BetterRTX`) or custom HLSL/GLSL shader code. RP manifest declares `"capabilities": ["pbr"]`. `python -m bedrock_forge_2.vibrant_visuals <pack_RP>` validates everything below.
 

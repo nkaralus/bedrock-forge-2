@@ -1,0 +1,64 @@
+# Production Add-On Harvest Patch for neverending-sky
+# Generated: 2026-12-13T21:20:59.335004+00:00
+# Findings: 435, Promoted: 3
+
+--- a/pack_RP/models/entity/aether_mining_tool_fp.geo.json
++++ b/pack_RP/models/entity/aether_mining_tool_fp.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "gun_body: UV box (38, 0, 70, 16) leaves the 64x64 texture", "target": "pack_RP/models/entity/aether_mining_
+--- a/pack_RP/models/entity/aether_mining_tool_fp.geo.json
++++ b/pack_RP/models/entity/aether_mining_tool_fp.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "UV boxes 0 and 1 overlap", "target": "pack_RP/models/entity/aether_mining_tool_fp.geo.json"}
+--- a/pack_RP/models/entity/aether_mining_tool_fp.geo.json
++++ b/pack_RP/models/entity/aether_mining_tool_fp.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "UV boxes 0 and 2 overlap", "target": "pack_RP/models/entity/aether_mining_tool_fp.geo.json"}
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 0.5, "error": "expected exactly one entry in 'minecraft:geometry'", "target": "pack_RP/models/entity/airship_part.geo.json
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 1.0, "error": "expected exactly one entry in 'minecraft:geometry'", "target": "pack_RP/models/entity/airship_part.geo.json
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "expected exactly one entry in 'minecraft:geometry'", "target": "pack_RP/models/entity/airship_part.geo.json
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL: {"code": "POSE_FUZZ_FAIL", "bone": "block", "angle": -180, "target": "pack_RP/models/entity/airship_part.geo.json"}
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 0.5, "error": "hull: UV box (0, 0, 152, 60) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.ge
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 0.5, "error": "balloon: UV box (64, 0, 196, 58) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skif
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 0.5, "error": "balloon: UV box (64, 0, 164, 39) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skif
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 1.0, "error": "hull: UV box (0, 0, 248, 102) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.g
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 1.0, "error": "hull: UV box (0, 0, 304, 120) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.g
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 1.0, "error": "hull: UV box (0, 0, 140, 40) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.ge
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "hull: UV box (0, 0, 496, 204) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.g
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "hull: UV box (0, 0, 608, 240) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.g
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL: {"code": "SCALE_BOUND_FAIL", "scale": 2.0, "error": "hull: UV box (0, 0, 216, 64) leaves the 128x128 texture", "target": "pack_RP/models/entity/corsair_skiff.ge
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL: {"code": "POSE_FUZZ_FAIL", "bone": "root", "angle": -180, "target": "pack_RP/models/entity/corsair_skiff.geo.json"}
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL: {"code": "POSE_FUZZ_FAIL", "bone": "hull", "angle": -180, "target": "pack_RP/models/entity/corsair_skiff.geo.json"}
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL: {"code": "POSE_FUZZ_FAIL", "bone": "mast", "angle": -180, "target": "pack_RP/models/entity/corsair_skiff.geo.json"}
+--- a/pack_RP/models/entity/corsair_skiff.geo.json
++++ b/pack_RP/models/entity/corsair_skiff.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL: {"code": "POSE_FUZZ_FAIL", "bone": "engine_core", "angle": -180, "target": "pack_RP/models/entity/corsair_skiff.geo.json"}

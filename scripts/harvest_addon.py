@@ -108,12 +108,12 @@ def harvest_addon(
         else:
             work_root = target_repo
 
-        # Run Battery A + C + D + E + BP/RP parity
+        # Run Battery A + C + D + E + F + BP/RP parity
         hunt_res = ih.hunt_project(work_root, check_locks=False, emit=False)
         parity_errs = wal_bridge.check_bp_rp_parity(work_root)
 
         all_findings: List[Dict[str, Any]] = []
-        for f in (hunt_res.get("issues") or []):
+        for f in (hunt_res.get("all_issues") or hunt_res.get("issues") or []):
             all_findings.append({
                 "layer": "L3_VISUAL",
                 "gate": "issue_hunter",
