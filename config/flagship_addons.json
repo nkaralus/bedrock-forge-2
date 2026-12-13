@@ -1,0 +1,32 @@
+{
+  "flagships": [
+    {
+      "name": "Xero-Light-Addon-bedrock",
+      "repo_url": "https://github.com/nkaralus/Xero-Light-Addon-bedrock",
+      "local_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
+      "focus": "Dynamic Lighting & PBR Surfaces",
+      "primary_batteries": ["D", "visual_gate_check"]
+    },
+    {
+      "name": "minecraft-tech-crafting-bedrock",
+      "repo_url": "https://github.com/nkaralus/minecraft-tech-crafting-bedrock",
+      "local_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock",
+      "focus": "Tech Machines, Recipes, Loot & @minecraft/server Scripting",
+      "primary_batteries": ["F", "check_bp_rp_parity"]
+    },
+    {
+      "name": "air-ship-mincraft-addon",
+      "repo_url": "https://github.com/nkaralus/air-ship-mincraft-addon",
+      "local_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon",
+      "focus": "Multi-Bone Articulated Vehicles & Airships",
+      "primary_batteries": ["A", "E"]
+    },
+    {
+      "name": "bedrock_master_block",
+      "repo_url": "https://github.com/nkaralus/bedrock_master_block",
+      "local_path": "C:\\Users\\Nkara\\bedrock_master_block",
+      "focus": "808 Stackable Custom Blocks & Diagonal Slabs",
+      "primary_batteries": ["A", "D", "F"]
+    }
+  ]
+}

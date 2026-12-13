@@ -1,0 +1,22 @@
+# Production Add-On Harvest Patch for air-ship-mincraft-addon
+# Generated: 2026-12-13T22:46:54.202267+00:00
+# RawFindings: 29, DeduplicatedRootCauses: 6, Promoted: 3
+
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # SCALE_BOUND_FAIL (x1): {"code": "SCALE_BOUND_FAIL", "scale": 0.5, "error": "expected exactly one entry in 'minecraft:geometry'", "target": "pack_RP/models/entity/airship_part.geo.json
+--- a/pack_RP/models/entity/airship_part.geo.json
++++ b/pack_RP/models/entity/airship_part.geo.json
+@@ -1,1 +1,1 @@ # POSE_FUZZ_FAIL (x3): {"code": "POSE_FUZZ_FAIL", "bone": "block", "angle": -180, "target": "pack_RP/models/entity/airship_part.geo.json", "root_cause_signature": "POSE_FUZZ_FAIL|bloc
+--- a/pack_RP/models/entity/airship_helm_wheel.geo.json
++++ b/pack_RP/models/entity/airship_helm_wheel.geo.json
+@@ -1,1 +1,1 @@ # UNCOMMITTED_EXPORT (x1): {"code": "UNCOMMITTED_EXPORT", "target": "pack_RP/models/entity/airship_helm_wheel.geo.json", "root_cause_signature": "UNCOMMITTED_EXPORT|root|pack_RP/models/en
+--- a/pack_RP/models/entity/mining_mech.geo.json
++++ b/pack_RP/models/entity/mining_mech.geo.json
+@@ -1,1 +1,1 @@ # PIVOT_SOCKET_DETACH (x10): {"code": "PIVOT_SOCKET_DETACH", "bone": "foot_l", "target": "pack_RP/models/entity/mining_mech.geo.json", "root_cause_signature": "PIVOT_SOCKET_DETACH|foot_l|pa
+--- a/pack_RP/entity/cannonball.entity.json
++++ b/pack_RP/entity/cannonball.entity.json
+@@ -1,1 +1,1 @@ # MOLANG_QUERY_OR_LINK_BROKEN (x1): {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "link": "animation.actor.billboard", "target": "pack_RP/entity/cannonball.entity.json", "root_cause_signature": "MOLANG_
+--- a/pack_RP/entity/cannonball.entity.json
++++ b/pack_RP/entity/cannonball.entity.json
+@@ -1,1 +1,1 @@ # DANGLING_RESOURCE_REF (x1): {"code": "DANGLING_RESOURCE_REF", "ref": "animation.actor.billboard", "target": "pack_RP/entity/cannonball.entity.json", "root_cause_signature": "DANGLING_RESOU

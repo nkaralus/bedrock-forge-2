@@ -151,6 +151,12 @@ If any step fails, fix the root cause and restart from that step. Never package 
 
 - NEVER Fix Z_FIGHTING in pack_RP/models/entity/steam_arc_gauntlet_fp.geo.json
 
+- NEVER Fix UNCOMMITTED_EXPORT in pack_RP/models/entity/thrown.geo.json
+
+- NEVER Fix PIVOT_SOCKET_DETACH in pack_RP/models/entity/mining_mech.geo.json
+
+- NEVER Fix UNCOMMITTED_EXPORT in pack_RP/models/entity/airship_helm_wheel.geo.json
+
 ## 6. Vibrant Visuals / Deferred Rendering Lighting & Atmosphere Standard
 **Target:** Minecraft Bedrock **Vibrant Visuals**, the cross-platform (PC, console, mobile) deferred rendering pipeline, `min_engine_version` `[1, 21, 90]` or newer. It is configured with resource-pack JSON, never hardware RTX (`BetterRTX`) or custom HLSL/GLSL shader code. RP manifest declares `"capabilities": ["pbr"]`. `python -m bedrock_forge_2.vibrant_visuals <pack_RP>` validates everything below.
 

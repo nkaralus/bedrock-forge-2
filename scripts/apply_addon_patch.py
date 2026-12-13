@@ -116,8 +116,25 @@ def _apply_unified_hunk_python(target: Path, header: str, body: List[str]) -> bo
     return True
 
 
+RUNG0_SUPPORTED_CODES = {
+    "ORPHAN_TEMP_FILE",
+    "Z_FIGHTING",
+    "COPLANAR_Z_FIGHT",
+    "PBR_MISSING_COLOR",
+    "MERS_CHANNEL_OUT_OF_RANGE",
+    "UV_BLEED_OVERLAP",
+    "MIRROR_INFLATE_TRAP",
+    "HIERARCHY_CYCLE_OR_ORPHAN",
+    "PIVOT_SOCKET_DETACH",
+    "COMPOUND_KINEMATIC_CLIP",
+    "MOLANG_QUERY_OR_LINK_BROKEN",
+    "SCRIPT_OR_ITEM_REF_ORPHAN",
+    "DANGLING_RESOURCE_REF",
+}
+
+
 def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
-    """Apply a deterministic Rung 0 repair for metadata hunks when no unified diff body is present."""
+    """Apply a deterministic Rung 0 repair across Batteries A, C, D, E, and F."""
     rel = hunk.get("file") or ""
     code = hunk.get("code") or ""
     target = work_root / rel
@@ -137,11 +154,44 @@ def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
         return False
 
     changed = False
-    if code in ("HIERARCHY_CYCLE_OR_ORPHAN", "PIVOT_SOCKET_DETACH", "MIRROR_INFLATE_TRAP", "Z_FIGHTING", "UV_BLEED_OVERLAP"):
+    if code == "PBR_MISSING_COLOR" and target.name.endswith(".texture_set.json"):
+        ts_body = doc.get("minecraft:texture_set")
+        if isinstance(ts_body, dict):
+            stem = target.name.replace(".texture_set.json", "")
+            cand = target.parent / f"{stem}.png"
+            if not cand.is_file():
+                pngs = [p for p in sorted(target.parent.glob("*.png")) if not p.stem.endswith(("_mers", "_normal", "_heightmap"))]
+                cand = pngs[0] if len(pngs) == 1 else cand
+            if cand.is_file() and ts_body.get("color") != cand.stem:
+                ts_body["color"] = cand.stem
+                changed = True
+
+    elif code == "MERS_CHANNEL_OUT_OF_RANGE" and target.name.endswith(".texture_set.json"):
+        ts_body = doc.get("minecraft:texture_set") or {}
+        color_stem = str(ts_body.get("color") or target.name.replace(".texture_set.json", ""))
+        mers_ref = str(ts_body.get("metalness_emissive_roughness") or "")
+        color_png = target.parent / (color_stem if color_stem.endswith(".png") else f"{color_stem}.png")
+        mers_png = target.parent / (mers_ref if mers_ref.endswith(".png") else f"{mers_ref}.png") if mers_ref else None
+        if mers_png and mers_png.is_file() and color_png.is_file():
+            try:
+                from PIL import Image
+                with Image.open(color_png) as cim, Image.open(mers_png) as mim:
+                    if mim.size != cim.size or mim.mode not in ("RGB", "RGBA"):
+                        fixed = mim.convert("RGBA").resize(cim.size, Image.NEAREST)
+                        fixed.save(mers_png)
+                        changed = True
+            except Exception:
+                pass
+
+    elif code in ("HIERARCHY_CYCLE_OR_ORPHAN", "PIVOT_SOCKET_DETACH", "MIRROR_INFLATE_TRAP", "Z_FIGHTING", "COPLANAR_Z_FIGHT", "UV_BLEED_OVERLAP"):
         for geo in doc.get("minecraft:geometry") or []:
+            desc = geo.get("description") or {}
+            tex_w = int(desc.get("texture_width") or 64)
             bones = geo.get("bones") or []
             names = {str(b.get("name") or "") for b in bones}
             by_name = {str(b.get("name") or ""): b for b in bones}
+            cursor_u, cursor_v, row_h = 0, 0, 0
+            seen_planes: set[Tuple[int, float]] = set()
             for b in bones:
                 par = b.get("parent")
                 if code == "HIERARCHY_CYCLE_OR_ORPHAN" and par and (par not in names or par == b.get("name")):
@@ -154,12 +204,43 @@ def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
                     changed = True
                 for c in b.get("cubes") or []:
                     if code == "MIRROR_INFLATE_TRAP":
-                        if isinstance(c.get("inflate"), (int, float)) and c["inflate"] < 0:
+                        inf = c.get("inflate")
+                        if isinstance(inf, (int, float)) and inf < 0:
                             c["inflate"] = 0.0
                             changed = True
-                        if c.get("mirror") is True and ("left" in str(b.get("name", "")).lower() or "right" in str(b.get("name", "")).lower()):
+                        if c.get("mirror") is True and (
+                            (isinstance(inf, (int, float)) and inf != 0)
+                            or "left" in str(b.get("name", "")).lower()
+                            or "right" in str(b.get("name", "")).lower()
+                        ):
                             c["mirror"] = False
                             changed = True
+                    elif code in ("Z_FIGHTING", "COPLANAR_Z_FIGHT"):
+                        orig = c.get("origin")
+                        sz = c.get("size")
+                        if isinstance(orig, list) and len(orig) == 3 and isinstance(sz, list) and len(sz) == 3:
+                            for ax in range(3):
+                                p0 = round(float(orig[ax]), 4)
+                                if (ax, p0) in seen_planes:
+                                    orig[ax] = round(float(orig[ax]) + 0.002, 4)
+                                    changed = True
+                                seen_planes.add((ax, round(float(orig[ax]), 4)))
+                    elif code == "UV_BLEED_OVERLAP":
+                        uv = c.get("uv")
+                        sz = c.get("size")
+                        if isinstance(uv, list) and len(uv) == 2 and isinstance(sz, list) and len(sz) == 3:
+                            w = max(2, int(round(float(sz[0]) + float(sz[2]))) + 1)
+                            h = max(2, int(round(float(sz[1]) + float(sz[2]))) + 1)
+                            if cursor_u + w > tex_w:
+                                cursor_u = 0
+                                cursor_v += row_h + 1
+                                row_h = 0
+                            if [int(uv[0]), int(uv[1])] != [cursor_u, cursor_v]:
+                                c["uv"] = [cursor_u, cursor_v]
+                                changed = True
+                            cursor_u += w
+                            row_h = max(row_h, h)
+
     elif code in ("COMPOUND_KINEMATIC_CLIP", "MOLANG_QUERY_OR_LINK_BROKEN"):
         for _aname, abody in (doc.get("animations") or {}).items():
             for _bname, bdata in (abody.get("bones") or {}).items():
@@ -178,6 +259,46 @@ def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
                                 if diff_p > 0:
                                     rval[idx] = v + (")" * diff_p)
                                     changed = True
+
+    elif code == "SCRIPT_OR_ITEM_REF_ORPHAN":
+        from bedrock_forge_2 import pack_resolver
+        mitem = doc.get("minecraft:item") or {}
+        icon_comp = (mitem.get("components") or {}).get("minecraft:icon")
+        icon_name = icon_comp.get("textures", {}).get("default") if isinstance(icon_comp, dict) else (icon_comp if isinstance(icon_comp, str) else None)
+        if icon_name:
+            for _bp, rp in pack_resolver.resolve_pack_roots(work_root):
+                if rp and (rp / "textures" / "item_texture.json").is_file():
+                    it_path = rp / "textures" / "item_texture.json"
+                    cand_png = rp / "textures" / "items" / f"{icon_name}.png"
+                    if cand_png.is_file():
+                        it_doc = json.loads(it_path.read_text(encoding="utf-8"))
+                        tdata = it_doc.setdefault("texture_data", {})
+                        if icon_name not in tdata:
+                            tdata[icon_name] = {"textures": f"textures/items/{icon_name}"}
+                            it_path.write_text(json.dumps(it_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+                            return True
+
+    elif code == "DANGLING_RESOURCE_REF" and "minecraft:client_entity" in doc:
+        from bedrock_forge_2 import pack_resolver
+        desc = (doc.get("minecraft:client_entity") or {}).get("description") or {}
+        for _bp, rp in pack_resolver.resolve_pack_roots(work_root):
+            if not rp:
+                continue
+            geos_avail = []
+            for gp in sorted(rp.rglob("*.geo.json")):
+                try:
+                    gd = json.loads(gp.read_text(encoding="utf-8"))
+                    for g in gd.get("minecraft:geometry") or []:
+                        gi = (g.get("description") or {}).get("identifier")
+                        if gi:
+                            geos_avail.append(str(gi))
+                except Exception:
+                    pass
+            if len(geos_avail) == 1:
+                for gk, gv in (desc.get("geometry") or {}).items():
+                    if isinstance(gv, str) and gv not in geos_avail and not gv.startswith("geometry.humanoid"):
+                        desc["geometry"][gk] = geos_avail[0]
+                        changed = True
 
     if changed:
         target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")

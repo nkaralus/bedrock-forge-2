@@ -33,6 +33,20 @@ from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 from mule_protocol.ticket import emit_shop_ticket  # noqa: E402
 
 
+FLAGSHIPS_CONFIG_PATH = REPO_ROOT / "config" / "flagship_addons.json"
+
+
+def load_flagship_addons(config_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    cfg = Path(config_path) if config_path else FLAGSHIPS_CONFIG_PATH
+    if not cfg.is_file():
+        return []
+    try:
+        doc = json.loads(cfg.read_text(encoding="utf-8"))
+        return list(doc.get("flagships") or [])
+    except Exception:
+        return []
+
+
 def _load_script(name: str):
     p = REPO_ROOT / "scripts" / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, p)
@@ -87,10 +101,12 @@ def harvest_addon(
         temp_ctx = tempfile.TemporaryDirectory(prefix="forge_harvest_fx_")
         target_repo = _make_dry_run_fixture(Path(temp_ctx.name))
     else:
-        cands = [REPO_ROOT.parent / "Xero-Light-Addon-bedrock", REPO_ROOT.parent / "neverending-sky"]
+        cands = [Path(f["local_path"]) for f in load_flagship_addons() if f.get("local_path")]
+        if not cands:
+            cands = [REPO_ROOT.parent / "Xero-Light-Addon-bedrock"]
         found = next((c for c in cands if c.is_dir()), None)
         if found is None:
-            return {"ok": True, "skipped": True, "reason": "no production add-on repo found on disk", "tickets": 0}
+            return {"ok": True, "skipped": True, "reason": "no flagship add-on repo found on disk", "tickets": 0}
         target_repo = found
 
     try:
@@ -190,10 +206,14 @@ def harvest_addon(
             deterministic_verify_fn=lambda item, chosen: (True, "ok"),
         )
 
-        # Export reviewable .patch file to data/addon_patches/
+        # Export reviewable .patch file and Rung 2 escalations to data/addon_patches/
+        ap = _load_script("apply_addon_patch")
+        rung0_codes = getattr(ap, "RUNG0_SUPPORTED_CODES", set())
         pdir = Path(patches_dir) if patches_dir else (REPO_ROOT / "data" / "addon_patches")
         pdir.mkdir(parents=True, exist_ok=True)
         patch_file = pdir / f"{target_repo.name}_harvest.patch"
+        esc_file = pdir / f"{target_repo.name}_rung2_escalations.json"
+        escalations: List[Dict[str, Any]] = []
         patch_lines = [
             f"# Production Add-On Harvest Patch for {target_repo.name}",
             f"# Generated: {datetime.now(timezone.utc).isoformat()}",
@@ -204,7 +224,20 @@ def harvest_addon(
             patch_lines.append(f"--- a/{f['target_file']}")
             patch_lines.append(f"+++ b/{f['target_file']}")
             patch_lines.append(f"@@ -1,1 +1,1 @@ # {f['code']} (x{f.get('occurrence_count', 1)}): {f['message'][:160]}")
+            if f["code"] not in rung0_codes:
+                escalations.append({
+                    "code": f["code"],
+                    "layer": f["layer"],
+                    "gate": f["gate"],
+                    "target_file": f["target_file"],
+                    "entity_or_bone": f["entity_or_bone"],
+                    "occurrence_count": f.get("occurrence_count", 1),
+                    "affected_files": (f.get("affected_files") or [])[:20],
+                    "root_cause_signature": f.get("root_cause_signature", ""),
+                    "message": f["message"],
+                })
         patch_file.write_text("\n".join(patch_lines) + "\n", encoding="utf-8", newline="\n")
+        esc_file.write_text(json.dumps({"addon": target_repo.name, "escalations": escalations}, indent=2) + "\n", encoding="utf-8", newline="\n")
 
         return {
             "ok": True,
@@ -216,6 +249,8 @@ def harvest_addon(
             "emitted_tickets": len(emitted_ids),
             "promoted": sf_res.get("promoted", []),
             "patch_file": str(patch_file),
+            "rung2_escalations": len(escalations),
+            "escalations_file": str(esc_file),
         }
     finally:
         if wt_dir is not None:
@@ -233,20 +268,43 @@ def harvest_addon(
             temp_ctx.cleanup()
 
 
+def harvest_all_flagships(
+    *,
+    max_tickets: int = 20,
+    dry_run: bool = False,
+    db_path: Path = RAG2_DB_PATH,
+    config_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Harvest all flagship add-ons listed in config/flagship_addons.json."""
+    results: List[Dict[str, Any]] = []
+    for entry in load_flagship_addons(config_path):
+        lp = Path(entry.get("local_path") or "")
+        if lp.is_dir():
+            results.append(harvest_addon(lp, max_tickets=max_tickets, dry_run=dry_run, db_path=db_path))
+        else:
+            results.append({"ok": False, "addon": entry.get("name"), "skipped": True, "reason": f"missing {lp}"})
+    return {"ok": True, "flagships_count": len(results), "results": results}
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Worktree-Isolated Production Add-On Harvester.")
     parser.add_argument("--addon-path", default="", help="Path to Bedrock add-on repo.")
+    parser.add_argument("--all-flagships", action="store_true", help="Harvest all 4 flagship add-ons from config/flagship_addons.json.")
     parser.add_argument("--max-tickets", type=int, default=20)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--db", default="")
     args = parser.parse_args(argv)
 
-    res = harvest_addon(
-        addon_path=Path(args.addon_path) if args.addon_path else None,
-        max_tickets=args.max_tickets,
-        dry_run=args.dry_run,
-        db_path=Path(args.db) if args.db else RAG2_DB_PATH,
-    )
+    dbp = Path(args.db) if args.db else RAG2_DB_PATH
+    if args.all_flagships:
+        res = harvest_all_flagships(max_tickets=args.max_tickets, dry_run=args.dry_run, db_path=dbp)
+    else:
+        res = harvest_addon(
+            addon_path=Path(args.addon_path) if args.addon_path else None,
+            max_tickets=args.max_tickets,
+            dry_run=args.dry_run,
+            db_path=dbp,
+        )
     print(json.dumps(res, indent=2))
     return 0
 
