@@ -101,20 +101,21 @@ def forge_status() -> str:
         "sop": sop.summary()}))
 
 
-def _refinery_query(url: str, query: str, limit: int = 5) -> Dict[str, Any]:
-    """Query RAG 2 Forge Refinery for pure_steel ingots and active bloom_steel traps (best-effort)."""
+def _refinery_query(url: str, query: str, limit: int = 3) -> Dict[str, Any]:
+    """Query RAG 2 Forge Refinery for top 3 relevant verified fixes (pure_steel, rag_recipes_fts, bloom_traps)."""
     try:
-        qs = urllib.parse.urlencode({"q": query, "limit": limit})
+        qs = urllib.parse.urlencode({"q": query, "limit": min(limit, 3)})
         with urllib.request.urlopen(f"{url}/api/refinery/query?{qs}", timeout=4) as r:
             data = json.loads(r.read())
             if isinstance(data, dict):
                 return {
-                    "pure_steel": list(data.get("pure_steel") or []),
-                    "bloom_traps": list(data.get("bloom_traps") or []),
+                    "pure_steel": list(data.get("pure_steel") or [])[:3],
+                    "bloom_traps": list(data.get("bloom_traps") or [])[:3],
+                    "recipes": list(data.get("recipes") or [])[:3],
                 }
     except Exception:
         pass
-    return {"pure_steel": [], "bloom_traps": []}
+    return {"pure_steel": [], "bloom_traps": [], "recipes": []}
 
 
 @mcp.tool()
@@ -137,15 +138,15 @@ def forge_find_pattern(
     def handler() -> Any:
         injected = []
         if domain == "distilled_patterns":
-            ref = _refinery_query(url, query, limit=limit)
-            for p in ref["pure_steel"]:
+            ref = _refinery_query(url, query, limit=min(limit, 3))
+            for p in ref["pure_steel"][:3]:
                 injected.append({
                     "id": p["id"], "title": p["title"],
                     "when_to_use": f"Pure Steel verified guard for {p.get('tool_name', '')}",
                     "do_not_use": p.get("sop_rule") or p.get("root_cause_rule", ""),
                     "payload": {"status": "approved", "tier": "pure_steel", **p},
                 })
-            for b in ref["bloom_traps"]:
+            for b in ref["bloom_traps"][:3]:
                 injected.append({
                     "id": b["id"], "title": f"Active Bloom Trap: {b.get('tool_name', '')} ({b.get('error_code', '')})",
                     "when_to_use": f"Active trap guard before calling {b.get('tool_name', '')}",
@@ -227,7 +228,7 @@ def model_validate(
         res = {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
         wal_bridge.sync_geo_nodes(model)
         if not rep.ok:
-            res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]))
+            res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]), rag2_url=os_profile.detect().rag2_url)
         return res
 
     paths = tuple(p for p in (model_file, block_file, local_lighting_file) if p)
@@ -306,7 +307,7 @@ def visual_gate_check(
     def verify(v: eyes.Verdict) -> None:
         if not v.passed:
             wal_bridge.record_checkpoint(root, "visual_gate_check", status="REJECTED", summary=v.reason, slot="SLOT_4_JUDGE")
-            rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason)
+            rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason, rag2_url=os_profile.detect().rag2_url)
             raise ValueError(f"visual gate FAILED: {v.reason} | rag_remediation={json.dumps(rem)}")
 
     critique: list = []
@@ -606,18 +607,18 @@ def forge_guide(
             root = cand if cand.is_absolute() else prof.projects_root / repo_path
         try:
             if mode == "guide":
-                refinery = _refinery_query(prof.rag2_url, task, limit=4)
+                refinery = _refinery_query(prof.rag2_url, task, limit=3)
                 patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
-                # Inject pure_steel ingots and active bloom_steel traps first
+                # Inject top 3 verified pure_steel / rag_recipes_fts / bloom_steel fixes first
                 refinery_patterns = [
                     {"id": p["id"], "title": p["title"], "when_to_use": f"Pure Steel: {p.get('tool_name', '')}",
                      "do_not_use": p.get("sop_rule") or p.get("root_cause_rule", ""), "payload": p}
-                    for p in refinery["pure_steel"]
+                    for p in refinery["pure_steel"][:3]
                 ] + [
                     {"id": b["id"], "title": f"Bloom Trap: {b.get('tool_name', '')}",
                      "when_to_use": f"Active trap: {b.get('error_code', '')}",
                      "do_not_use": b.get("root_cause_rule", ""), "payload": b}
-                    for b in refinery["bloom_traps"]
+                    for b in refinery["bloom_traps"][:3]
                 ]
                 merged_patterns = refinery_patterns + patterns
                 contract_hits = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
@@ -626,8 +627,9 @@ def forge_guide(
                 ask = _chat_ask(model_role)
                 plan_prompt = ("/no_think\nBriefing: " + json.dumps(brief)[:3500] + "\nGive a tight execution plan: (1) exact "
                                "tool call order, (2) rules that apply, (3) traps to avoid. Max 12 lines.")
-                out.update({"model_role": model_role, "briefing": brief, "pure_steel": refinery["pure_steel"],
-                            "bloom_traps": refinery["bloom_traps"], "patterns": merged_patterns, "contracts": contract_hits,
+                out.update({"model_role": model_role, "briefing": brief, "pure_steel": refinery["pure_steel"][:3],
+                            "bloom_traps": refinery["bloom_traps"][:3], "rag_recipes": refinery.get("recipes", [])[:3],
+                            "patterns": merged_patterns, "contracts": contract_hits,
                             "recent_usage_summary": usage_log.recent_usage_summary(10), "guidance": ask(plan_prompt),
                             "drafted_specs": guide.draft_specs(_chat_ask(model_role, "studio_steps"), task, brief, root)})
             elif mode == "audit":

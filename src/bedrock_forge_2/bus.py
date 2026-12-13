@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, Optional, Sequence
 from mule import MuleValidator
 from subnetbus import Action, PathError, PathGuard, Registry, check_all
 
-from . import scrapyard, usage_log
+from . import scrapyard, usage_log, wal_bridge
 
 SUBNET = "10.2.2.0/24"
 NODES = ("%ProjectRoot", "%RigRenderer", "%VisualGate", "%PackExporter", "%PatternIndex", "%EnvProbe",
@@ -74,7 +74,10 @@ class Bus:
         if full_args is None:
             full_args = {"op": op, "target": frame.block.get("target", ""), "paths": list(paths), "fs_op": fs_op}
         diff_summary = f"{fs_op or 'op'}:{','.join(paths[:8])}" if paths else ""
+        base_rev, scene_sha = wal_bridge.current_state(fs_root)
+        model_fp = str(full_args.get("model_file") or full_args.get("rig") or "") if isinstance(full_args, dict) else ""
         in_tx = False
+        in_verify = False
         try:
             ok, _, errs = self.validator.validate_raw(frame.raw)
             if not ok:
@@ -94,7 +97,9 @@ class Bus:
             try:
                 in_tx = True
                 result = handler()
+                in_verify = True
                 verify(result)
+                in_verify = False
                 if not verdict.still_valid(self.registry):
                     raise Rejected("TOCTOU", "registry changed during handler")
                 out = commit(result)
@@ -105,22 +110,26 @@ class Bus:
             self._log(op, False, t0, proj, e.stage, e.detail)
             scrapyard.append_trajectory(
                 tool_label, full_args, "ROLLBACK" if in_tx else "TRAP",
-                repo_path=repo_str, error_code=e.stage, error_detail=e.detail, diff_summary=diff_summary,
+                repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,
+                model_fingerprint=model_fp, error_code=e.stage, error_detail=e.detail, diff_summary=diff_summary,
             )
             scrapyard.SCRAPYARD_LOGGED.set(True)
             raise
         except BaseException as e:
-            self._log(op, False, t0, proj, "HANDLER", str(e))
+            err_code = "VERIFY_FAILED" if in_verify else "HANDLER"
+            self._log(op, False, t0, proj, err_code, str(e))
             scrapyard.append_trajectory(
                 tool_label, full_args, "ROLLBACK" if in_tx else "TRAP",
-                repo_path=repo_str, error_code="HANDLER", error_detail=str(e), diff_summary=diff_summary,
+                repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,
+                model_fingerprint=model_fp, error_code=err_code, error_detail=str(e), diff_summary=diff_summary,
             )
             scrapyard.SCRAPYARD_LOGGED.set(True)
             raise
         self._log(op, True, t0, proj)
         scrapyard.append_trajectory(
             tool_label, full_args, "PASS",
-            repo_path=repo_str, diff_summary=diff_summary,
+            repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,
+            model_fingerprint=model_fp, error_code=None, diff_summary=diff_summary,
         )
         scrapyard.SCRAPYARD_LOGGED.set(True)
         return out

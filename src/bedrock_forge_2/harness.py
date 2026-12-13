@@ -484,7 +484,7 @@ class ToolHarness:
             scrapyard.SCRAPYARD_LOGGED.reset(tok_logged)
         self._record(tool, op, proj, args, True, t0, "", "", before, probe)
         if not scrapyard.SCRAPYARD_LOGGED.get():
-            scrapyard.append_trajectory(label, args, "PASS", repo_path=str(proj))
+            scrapyard.append_trajectory(label, args, "PASS", repo_path=str(proj), error_code=None)
         return result
 
     def _record(self, tool: str, op: Optional[str], proj: str, args: Dict[str, Any], ok: bool, t0: float, code: str,

@@ -48,6 +48,85 @@ def _ensure_forge_meta(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def current_state(root: Optional[Path]) -> tuple[int, str]:
+    """Return (revision_id, scene_sha256) for a project root without mutating it."""
+    if root is None:
+        return (0, "")
+    root = Path(root)
+    if not root.is_dir():
+        return (0, "")
+    sha = compute_scene_sha256(root)
+    db_path = root / ".forge_bus.sqlite"
+    if not db_path.is_file():
+        return (0, sha)
+    conn = _ensure_forge_meta(db_path)
+    try:
+        row = conn.execute(
+            "SELECT revision_id FROM forge_checkpoints ORDER BY revision_id DESC LIMIT 1"
+        ).fetchone()
+        rev = int(row[0]) if row else 0
+    finally:
+        conn.close()
+    return (rev, sha)
+
+
+def record_scrapyard_receipt(db_path: Path, record: Dict[str, Any]) -> None:
+    """Write a structured scrapyard trajectory receipt into SQLite WAL using BEGIN IMMEDIATE."""
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS scrapyard_telemetry (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                ai_family TEXT NOT NULL,
+                engine TEXT NOT NULL,
+                repo_path TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                base_revision INTEGER NOT NULL,
+                scene_sha256 TEXT NOT NULL,
+                model_fingerprint TEXT NOT NULL,
+                error_code TEXT,
+                outcome TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            )"""
+        )
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """INSERT INTO scrapyard_telemetry
+               (timestamp, session_id, ai_family, engine, repo_path, tool_name,
+                base_revision, scene_sha256, model_fingerprint, error_code, outcome, payload_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                str(record.get("timestamp") or ""),
+                str(record.get("session_id") or ""),
+                str(record.get("ai_family") or ""),
+                str(record.get("engine") or "bedrock-forge-2"),
+                str(record.get("repo_path") or ""),
+                str(record.get("tool_name") or ""),
+                int(record.get("base_revision") or 0),
+                str(record.get("scene_sha256") or ""),
+                str(record.get("model_fingerprint") or ""),
+                record.get("error_code"),
+                str(record.get("outcome") or "PASS"),
+                json.dumps(record, ensure_ascii=False),
+            ),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
 def check_drift(root: Path) -> Dict[str, Any]:
     """Compare on-disk BP/+RP/ scene_sha256 against the latest recorded WAL checkpoint."""
     root = Path(root)
@@ -128,8 +207,26 @@ def sync_geo_nodes(model: Dict[str, Any]) -> Dict[str, Any]:
     return {"synced": len(nodes), "subnet": "10.2.2.0/24"}
 
 
-def build_rag_remediation(gate: str, error: str) -> Dict[str, Any]:
-    """Build a structured subnetbus-compatible rag_remediation envelope for gate failures."""
+def build_rag_remediation(gate: str, error: str, rag2_url: str = "") -> Dict[str, Any]:
+    """Build a structured subnetbus-compatible rag_remediation envelope (top 3 verified fixes first)."""
+    top_fixes: List[Dict[str, Any]] = []
+    if rag2_url:
+        try:
+            import urllib.parse
+            import urllib.request
+            qs = urllib.parse.urlencode({"q": f"{gate} {error}"[:160], "limit": 3})
+            with urllib.request.urlopen(f"{rag2_url}/api/refinery/query?{qs}", timeout=2) as r:
+                data = json.loads(r.read())
+                for rec in (data.get("recipes") or data.get("pure_steel") or [])[:3]:
+                    top_fixes.append({
+                        "gate": rec.get("gate", gate),
+                        "rule": rec.get("rule_text") or rec.get("root_cause_rule", ""),
+                        "fix_formula": rec.get("fix_formula") or rec.get("sop_rule", ""),
+                        "golden_example": rec.get("golden_packet_json") or rec.get("working_json_or_code", ""),
+                    })
+        except Exception:
+            pass
+
     err_l = error.lower()
     if "floating" in err_l:
         rule = "all cubes must form one connected body (>= 0.5px overlap with parent)"
@@ -143,10 +240,13 @@ def build_rag_remediation(gate: str, error: str) -> Dict[str, Any]:
         rule = "model must satisfy Bedrock geometry, UV, and texture_set 1.21.30 contracts"
         formula = "fix reported validation error and re-run model_validate -> render_rig_views -> visual_gate_check"
         patch = {"action": "revalidate", "gate": gate}
-    return {
+    out = {
         "gate": gate,
         "rule": rule,
         "fix_formula": formula,
         "golden_example": "pbr_painter.paint_entity_pbr(geo_path, out_dir, stem, preset='dragon')",
         "computed_valid_patch": patch,
     }
+    if top_fixes:
+        out["verified_recipes"] = top_fixes[:3]
+    return out
