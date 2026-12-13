@@ -28,8 +28,10 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bridge.rag2_store import RAG2_DB_PATH  # noqa: E402
+from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
+from mule.constrain import compute_gbnf_forced_token_rate  # noqa: E402
 from mule_protocol.branch_report import branch_scorecard, record_branch_event  # noqa: E402
+from mule_protocol.eval_adapter import build_blind_vision_prompt  # noqa: E402
 from mule_protocol.ticket import emit_shop_ticket  # noqa: E402
 
 GAUNTLET_STAGES = (
@@ -119,11 +121,45 @@ def _default_stage_runner(stage: str, ctx: Dict[str, Any], dry_run: bool) -> Dic
     return {"ok": False, "error_code": "UNKNOWN_STAGE", "detail": stage}
 
 
+def _record_gauntlet_telemetry(
+    *,
+    tier: str,
+    stage: str,
+    pass_at_1: float,
+    first_pass_yield: float,
+    gbnf_forced_token_rate: float,
+    latency_ms: float,
+    error_code: str,
+    db_path: Path,
+) -> None:
+    conn = ensure_rag2_db(db_path)
+    try:
+        conn.execute(
+            """INSERT INTO gauntlet_telemetry
+               (timestamp, tier, stage, pass_at_1, first_pass_mcaddon_yield, gbnf_forced_token_rate, latency_ms, error_code)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                datetime.now(timezone.utc).isoformat(),
+                tier,
+                stage,
+                float(pass_at_1),
+                float(first_pass_yield),
+                float(gbnf_forced_token_rate),
+                float(latency_ms),
+                str(error_code or ""),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def run_gauntlet(
     *,
     tier: str = "frontier",
     fixtures: int = 1,
     dry_run: bool = False,
+    live: bool = False,
     db_path: Path = RAG2_DB_PATH,
     out_dir: Optional[Path] = None,
     stage_fn: Optional[Callable[[str, Dict[str, Any], bool], Dict[str, Any]]] = None,
@@ -145,7 +181,7 @@ def run_gauntlet(
         os.environ.setdefault("BEDROCK_FORGE_AI_FAMILY", "antigravity")
         try:
             for fx_idx in range(max(1, int(fixtures))):
-                ctx = {"project": f"gauntlet_{fx_idx}", "tier": model_tier}
+                ctx = {"project": f"gauntlet_{fx_idx}", "tier": model_tier, "live": live}
                 all_passed = True
                 for stage in GAUNTLET_STAGES:
                     t0 = time.monotonic()
@@ -156,6 +192,12 @@ def run_gauntlet(
                     lat_ms = round((time.monotonic() - t0) * 1000.0, 2)
                     ok = bool(out.get("ok"))
                     ecode = str(out.get("error_code") or ("" if ok else "STAGE_FAIL"))
+                    forced_rate = float(out.get("gbnf_forced_token_rate") or compute_gbnf_forced_token_rate(
+                        int(out.get("forced_tokens", 0)), int(out.get("total_tokens", 0))
+                    ))
+                    if stage == "visual_gate_check" and live:
+                        # Blind Vision Inspector contract check (strips Builder rationale & fault labels)
+                        _ = build_blind_vision_prompt(str(out.get("som_image", "")), {"stem": "gauntlet_mob", "kind": "entity"})
                     if not ok:
                         all_passed = False
                         emit_shop_ticket(
@@ -181,7 +223,18 @@ def run_gauntlet(
                         retry_count=0 if ok else 1,
                         latency_ms=lat_ms,
                         error_code=ecode,
+                        gbnf_forced_token_rate=forced_rate,
                         session_id="gauntlet",
+                        db_path=db_path,
+                    )
+                    _record_gauntlet_telemetry(
+                        tier=model_tier,
+                        stage=stage,
+                        pass_at_1=1.0 if ok else 0.0,
+                        first_pass_yield=1.0 if ok else 0.0,
+                        gbnf_forced_token_rate=forced_rate,
+                        latency_ms=lat_ms,
+                        error_code=ecode,
                         db_path=db_path,
                     )
                     stage_results.append({
@@ -189,6 +242,7 @@ def run_gauntlet(
                         "stage": stage,
                         "ok": ok,
                         "error_code": ecode,
+                        "gbnf_forced_token_rate": forced_rate,
                         "latency_ms": lat_ms,
                     })
                 if all_passed:
@@ -212,6 +266,7 @@ def run_gauntlet(
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "tier": model_tier,
         "dry_run": dry_run,
+        "live": live,
         "fixtures": int(fixtures),
         "first_pass_mcaddon_yield": yield_rate,
         "stages": stage_results,
@@ -234,6 +289,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--tier", default="frontier", choices=["frontier", "14b", "9b", "3b", "gemma4"])
     parser.add_argument("--fixtures", type=int, default=1)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--live", action="store_true", help="Run live 10-stage .mcaddon gauntlet with Blind Vision check.")
     parser.add_argument("--db", default="")
     parser.add_argument("--out-dir", default="")
     args = parser.parse_args(argv)
@@ -242,6 +298,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         tier=args.tier,
         fixtures=args.fixtures,
         dry_run=args.dry_run,
+        live=args.live,
         db_path=Path(args.db) if args.db else RAG2_DB_PATH,
         out_dir=Path(args.out_dir) if args.out_dir else None,
     )

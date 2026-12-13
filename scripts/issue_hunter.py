@@ -294,16 +294,120 @@ def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = 
     return findings
 
 
+def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
+    """Battery D: PBR Surface-Law, UV-Bleed, and Mirror/Inflate checks emitting L3_VISUAL ShopTickets."""
+    findings: List[Dict[str, Any]] = []
+    tex_root = project_root / "RP" / "textures"
+    if tex_root.is_dir():
+        for ts_path in sorted(tex_root.rglob("*.texture_set.json")):
+            rel = ts_path.relative_to(project_root).as_posix()
+            try:
+                ts_doc = json.loads(ts_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            ts_body = ts_doc.get("minecraft:texture_set") or {}
+            color_stem = str(ts_body.get("color") or ts_path.name.replace(".texture_set.json", ""))
+            color_png = ts_path.parent / (color_stem if color_stem.endswith(".png") else f"{color_stem}.png")
+            if not color_png.is_file():
+                findings.append(_emit_hunter_ticket(
+                    layer="L3_VISUAL", gate="BATTERY_D", code="PBR_MISSING_COLOR",
+                    message=f"Texture set {rel} missing companion color PNG {color_png.name}",
+                    project_root=project_root, target_file=rel, entity_or_bone=color_stem,
+                    measured={"missing": color_png.name}, expected_bound="companion color PNG present",
+                ) if emit else {"code": "PBR_MISSING_COLOR", "target": rel})
+
+            mers_ref = str(ts_body.get("metalness_emissive_roughness") or "")
+            if mers_ref:
+                mers_png = ts_path.parent / (mers_ref if mers_ref.endswith(".png") else f"{mers_ref}.png")
+                if not mers_png.is_file():
+                    findings.append(_emit_hunter_ticket(
+                        layer="L3_VISUAL", gate="BATTERY_D", code="MERS_CHANNEL_OUT_OF_RANGE",
+                        message=f"Missing _mers PNG {mers_png.name} referenced by {rel}",
+                        project_root=project_root, target_file=rel, entity_or_bone=mers_ref,
+                        measured={"missing": mers_png.name}, expected_bound="valid 8-bit _mers.png",
+                    ) if emit else {"code": "MERS_CHANNEL_OUT_OF_RANGE", "target": rel})
+                else:
+                    try:
+                        from PIL import Image
+                        with Image.open(mers_png) as mim:
+                            if mim.mode not in ("RGB", "RGBA"):
+                                raise ValueError(f"unsupported mode {mim.mode}")
+                            if color_png.is_file():
+                                with Image.open(color_png) as cim:
+                                    if mim.size != cim.size:
+                                        raise ValueError(f"size {mim.size} != color {cim.size}")
+                    except Exception as e:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_D", code="MERS_CHANNEL_OUT_OF_RANGE",
+                            message=f"Invalid _mers PNG {mers_png.name}: {e}",
+                            project_root=project_root, target_file=rel, entity_or_bone=mers_ref,
+                            measured=str(e), expected_bound="matching dimensions & RGB/RGBA [0,255]",
+                        ) if emit else {"code": "MERS_CHANNEL_OUT_OF_RANGE", "target": rel})
+
+    entity_dir = project_root / "RP" / "models" / "entity"
+    if entity_dir.is_dir():
+        for geo_path in sorted(entity_dir.glob("*.geo.json")):
+            rel = geo_path.relative_to(project_root).as_posix()
+            try:
+                model = json.loads(geo_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            geos = model.get("minecraft:geometry") or []
+            bones = geos[0].get("bones", []) if geos and isinstance(geos[0], dict) else []
+            uv_boxes: List[Tuple[str, float, float, float, float]] = []
+            for b in bones:
+                bname = str(b.get("name") or "bone")
+                asym = ("left" in bname.lower() or "right" in bname.lower())
+                for c in b.get("cubes") or []:
+                    inf = c.get("inflate")
+                    if isinstance(inf, (int, float)) and inf < 0:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_D", code="MIRROR_INFLATE_TRAP",
+                            message=f"Negative inflate {inf} on bone {bname} in {rel}",
+                            project_root=project_root, target_file=rel, entity_or_bone=bname,
+                            measured={"inflate": inf}, expected_bound="inflate >= 0",
+                        ) if emit else {"code": "MIRROR_INFLATE_TRAP", "bone": bname, "target": rel})
+                    if c.get("mirror") is True and asym:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_D", code="MIRROR_INFLATE_TRAP",
+                            message=f"mirror=true UV flip on asymmetric bone {bname} in {rel}",
+                            project_root=project_root, target_file=rel, entity_or_bone=bname,
+                            measured={"mirror": True}, expected_bound="mirror=false on asymmetric bones",
+                        ) if emit else {"code": "MIRROR_INFLATE_TRAP", "bone": bname, "target": rel})
+                    uv = c.get("uv")
+                    sz = c.get("size")
+                    if isinstance(uv, list) and len(uv) == 2 and isinstance(sz, list) and len(sz) == 3:
+                        u, v = float(uv[0]), float(uv[1])
+                        w, h = max(1.0, float(sz[0]) + float(sz[2])), max(1.0, float(sz[1]) + float(sz[2]))
+                        uv_boxes.append((bname, u, v, u + w, v + h))
+            for i in range(len(uv_boxes)):
+                b1, x1, y1, X1, Y1 = uv_boxes[i]
+                for j in range(i + 1, len(uv_boxes)):
+                    b2, x2, y2, X2, Y2 = uv_boxes[j]
+                    if min(X1, X2) - max(x1, x2) > 0.0 and min(Y1, Y2) - max(y1, y2) > 0.0:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_D", code="UV_BLEED_OVERLAP",
+                            message=f"UV island overlap between {b1} and {b2} in {rel}",
+                            project_root=project_root, target_file=rel, entity_or_bone=f"{b1}<->{b2}",
+                            measured={"uv1": [x1, y1, X1, Y1], "uv2": [x2, y2, X2, Y2]},
+                            expected_bound="non-overlapping UV islands",
+                        ) if emit else {"code": "UV_BLEED_OVERLAP", "bones": [b1, b2], "target": rel})
+                        break
+    return findings
+
+
 def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = True) -> Dict[str, Any]:
     root = Path(project_root)
     a = run_battery_a(root, emit=emit)
     c = run_battery_c(root, check_locks=check_locks, emit=emit)
+    d = run_battery_d(root, emit=emit)
     return {
         "project": root.name,
         "battery_a_count": len(a),
         "battery_c_count": len(c),
-        "total_issues": len(a) + len(c),
-        "issues": (a + c)[:10],
+        "battery_d_count": len(d),
+        "total_issues": len(a) + len(c) + len(d),
+        "issues": (a + c + d)[:10],
     }
 
 

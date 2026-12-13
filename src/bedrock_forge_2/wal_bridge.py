@@ -300,3 +300,97 @@ def build_shop_ticket(
             "next_tool_hint": next_tool_hint,
         },
     }
+
+
+def check_bp_rp_parity(root: Path) -> List[Dict[str, Any]]:
+    """Verify BP/RP manifest UUID/version links, loot_tables IDs, and @minecraft/server script parity."""
+    import re
+    root = Path(root)
+    errors: List[Dict[str, Any]] = []
+    bp_man_p = root / "BP" / "manifest.json"
+    rp_man_p = root / "RP" / "manifest.json"
+
+    bp_man: Dict[str, Any] = {}
+    rp_man: Dict[str, Any] = {}
+    if bp_man_p.is_file():
+        try:
+            bp_man = json.loads(bp_man_p.read_text(encoding="utf-8"))
+        except Exception as e:
+            errors.append({"code": "BP_MANIFEST_INVALID", "file": "BP/manifest.json", "message": str(e)})
+    if rp_man_p.is_file():
+        try:
+            rp_man = json.loads(rp_man_p.read_text(encoding="utf-8"))
+        except Exception as e:
+            errors.append({"code": "RP_MANIFEST_INVALID", "file": "RP/manifest.json", "message": str(e)})
+
+    # 1. BP <-> RP UUID / version dependency link
+    rp_hdr = rp_man.get("header") or {}
+    rp_uuid = rp_hdr.get("uuid")
+    rp_ver = rp_hdr.get("version")
+    bp_deps = bp_man.get("dependencies") or []
+    if rp_uuid and isinstance(bp_deps, list):
+        for dep in bp_deps:
+            if isinstance(dep, dict) and "uuid" in dep:
+                if dep["uuid"] != rp_uuid:
+                    errors.append({
+                        "code": "BP_RP_UUID_MISMATCH",
+                        "file": "BP/manifest.json",
+                        "message": f"BP dependency uuid {dep['uuid']} != RP header.uuid {rp_uuid}",
+                    })
+                elif rp_ver and dep.get("version") != rp_ver:
+                    errors.append({
+                        "code": "BP_RP_VERSION_MISMATCH",
+                        "file": "BP/manifest.json",
+                        "message": f"BP dependency version {dep.get('version')} != RP header.version {rp_ver}",
+                    })
+
+    # 2. BP/loot_tables/*.json identifier validation
+    lt_dir = root / "BP" / "loot_tables"
+    if lt_dir.is_dir():
+        id_re = re.compile(r"^[a-z0-9_]+:[a-z0-9_./-]+$")
+        def _walk_lt(obj: Any, rel: str) -> None:
+            if isinstance(obj, dict):
+                if "name" in obj and obj.get("type") in ("item", "loot_table", None) and isinstance(obj["name"], str):
+                    nm = obj["name"]
+                    if nm == "minecraft:rooted_dirt" or (":" in nm and not id_re.fullmatch(nm)):
+                        errors.append({
+                            "code": "LOOT_TABLE_INVALID_ID",
+                            "file": rel,
+                            "message": f"Invalid Bedrock loot_table identifier {nm!r}",
+                        })
+                for v in obj.values():
+                    _walk_lt(v, rel)
+            elif isinstance(obj, list):
+                for v in obj:
+                    _walk_lt(v, rel)
+        for ltp in sorted(lt_dir.rglob("*.json")):
+            try:
+                _walk_lt(json.loads(ltp.read_text(encoding="utf-8")), ltp.relative_to(root).as_posix())
+            except Exception as e:
+                errors.append({"code": "LOOT_TABLE_JSON_ERROR", "file": ltp.relative_to(root).as_posix(), "message": str(e)})
+
+    # 3. BP/scripts/*.js @minecraft/server & @minecraft/server-ui import parity
+    sc_dir = root / "BP" / "scripts"
+    if sc_dir.is_dir():
+        pinned = {
+            d.get("module_name"): str(d.get("version") or "")
+            for d in bp_deps if isinstance(d, dict) and d.get("module_name")
+        }
+        imp_re = re.compile(r"""from\s+["'](@minecraft/server(?:-ui)?)["']""")
+        for js in sorted(sc_dir.rglob("*.js")):
+            rel = js.relative_to(root).as_posix()
+            txt = js.read_text(encoding="utf-8", errors="replace")
+            for mod in set(imp_re.findall(txt)):
+                if mod not in pinned:
+                    errors.append({
+                        "code": "SCRIPT_MODULE_UNPINNED",
+                        "file": rel,
+                        "message": f"Script imports {mod} without matching dependency in BP/manifest.json",
+                    })
+                elif "-beta" in pinned[mod].lower():
+                    errors.append({
+                        "code": "SCRIPT_BETA_FORBIDDEN",
+                        "file": rel,
+                        "message": f"Pinned module {mod} uses forbidden -beta version {pinned[mod]}",
+                    })
+    return errors

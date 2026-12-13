@@ -457,6 +457,21 @@ def package_pack(project: Project,
     pre_errors = preflight.run_preflight(root)
     if pre_errors:
         raise ValueError("pack preflight failed: " + "; ".join(pre_errors[:8]))
+    parity_errors = wal_bridge.check_bp_rp_parity(root)
+    if parity_errors:
+        first = parity_errors[0]
+        tkt = wal_bridge.build_shop_ticket(
+            layer="L2_GATE",
+            gate="package_pack",
+            code=first["code"],
+            message=first["message"],
+            root=root,
+            target_file=first["file"],
+            entity_or_bone=first["file"],
+            rag2_url=os_profile.detect().rag2_url,
+            next_tool_hint="Fix BP/RP manifest UUID/version or @minecraft/server dependency parity",
+        )
+        raise ValueError(f"BP/RP parity gate FAILED: {first['code']}: {first['message']} | shop_ticket={json.dumps(tkt)}")
     led = Ledger(root)
     tfp = textures.texture_fingerprint(root)
     for name, fp in models.items():

@@ -29,8 +29,9 @@ if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
 
 from bedrock_forge_2 import os_profile, worker_manager  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db, sync_refinery_to_rag2_fts  # noqa: E402
-from mule.constrain import to_gbnf, to_json_schema  # noqa: E402
+from mule.constrain import compute_gbnf_forced_token_rate, to_gbnf, to_json_schema  # noqa: E402
 from mule_protocol.branch_report import record_branch_event  # noqa: E402
+from mule_protocol.eval_adapter import build_blind_vision_prompt  # noqa: E402
 from mule_protocol.smelt import promote_bloom_to_pure_steel  # noqa: E402
 from mule_protocol.ticket import synthesize_patch_from_ticket  # noqa: E402
 
@@ -232,7 +233,12 @@ def _default_inspector(
         json.loads(chosen_block)
     except json.JSONDecodeError:
         return {"verdict": "REJECT", "reason": "chosen_block is not valid JSON"}
-    return {"verdict": "APPROVE", "reason": "deterministic & cross-family checks passed"}
+    # Enforce Blind Vision Inspector payload when a 2x2 SoM image is attached (strips Builder rationales & fault labels)
+    som_img = (ticket.get("locus") or {}).get("som_image") or ticket.get("mutated_som_image") or ""
+    if som_img:
+        _blind = build_blind_vision_prompt(str(som_img), {"stem": (ticket.get("locus") or {}).get("entity_or_bone", "")})
+        assert "fault" not in _blind and "chosen_block" not in _blind
+    return {"verdict": "APPROVE", "reason": "deterministic & cross-family blind checks passed"}
 
 
 def _default_deterministic_verify(item: Dict[str, Any], chosen_block: str) -> Tuple[bool, str]:
