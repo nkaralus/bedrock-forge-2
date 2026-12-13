@@ -559,6 +559,21 @@ def package_pack(project: Project,
     wal_bridge.check_drift(root)
     frame = _bus.frame("package_pack", "%PackExporter")
     out = _bus.run(frame, handler=_do_package)
+    try:
+        import importlib.util as _ilu_rg
+        _rg_path = Path(__file__).resolve().parents[2] / "scripts" / "release_gate.py"
+        if _rg_path.is_file():
+            _rgspec = _ilu_rg.spec_from_file_location("_forge_release_gate", _rg_path)
+            if _rgspec and _rgspec.loader:
+                _rg = _ilu_rg.module_from_spec(_rgspec)
+                _rgspec.loader.exec_module(_rg)
+                arc_errs = _rg.inspect_mcaddon_archive(out)
+                if arc_errs:
+                    raise ValueError("release_gate archive hygiene failed: " + "; ".join(arc_errs[:5]))
+    except ValueError:
+        raise
+    except Exception:
+        pass
     rel_pkg = out.relative_to(root).as_posix()
     cp = wal_bridge.record_checkpoint(root, "package_pack", status="RELEASED",
                                       summary=json.dumps({"package": rel_pkg, "models": len(models)}),

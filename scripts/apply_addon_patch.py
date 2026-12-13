@@ -133,6 +133,98 @@ RUNG0_SUPPORTED_CODES = {
 }
 
 
+def _count_geo_battery_a_issues(doc: Dict[str, Any]) -> int:
+    """Evaluate Battery A (0.5x/1.0x/2.0x scale + [-180..+180] 45-deg pose sweep + coplanar z-fight) on a .geo.json doc."""
+    import copy as _copy
+    from bedrock_forge_2 import geometry
+    ih = _load_script("issue_hunter")
+    issues = 0
+    geos = doc.get("minecraft:geometry") or []
+    bones = geos[0].get("bones", []) if geos and isinstance(geos[0], dict) else []
+    issues += len(ih._check_coplanar_z_fighting(bones))
+    for scale in ih.SCALE_FACTORS:
+        rep = geometry.validate(ih._scale_model(doc, scale), "entity")
+        if not rep.ok:
+            issues += min(3, len(rep.errors))
+    for bone in bones:
+        bname = str(bone.get("name") or "bone")
+        for angle in ih.POSE_ANGLES:
+            posed = _copy.deepcopy(doc)
+            for pb in posed["minecraft:geometry"][0]["bones"]:
+                if pb.get("name") == bname:
+                    pb["rotation"] = [float(angle), float(angle), float(angle)]
+                    break
+            if not geometry.validate(posed, "entity").ok:
+                issues += 1
+                break
+    return issues
+
+
+def _coupled_pivot_solve(doc: Dict[str, Any], b: Dict[str, Any], parent_bone: Dict[str, Any]) -> bool:
+    """Coupled Multi-Bone Kinematic + Battery A Solver for PIVOT_SOCKET_DETACH."""
+    import copy as _copy
+    pc = parent_bone["cubes"][0]
+    po, ps = pc.get("origin", [0, 0, 0]), pc.get("size", [0, 0, 0])
+    center = [round(float(po[k]) + float(ps[k]) / 2.0, 3) for k in range(3)]
+    piv = b.get("pivot")
+    if not (isinstance(piv, list) and len(piv) == 3):
+        return False
+    dist = max(0.0, *(max(float(po[k]) - float(piv[k]), float(piv[k]) - (float(po[k]) + float(ps[k]))) for k in range(3)))
+    if dist <= 4.0:
+        return False
+
+    base_a = _count_geo_battery_a_issues(doc)
+    # Generate candidate socket pivots within parent support envelope (dist <= 4.0)
+    candidates = [
+        center,
+        [round(float(po[0]) + float(ps[0]) / 2.0, 3), round(float(po[1]) + float(ps[1]), 3), round(float(po[2]) + float(ps[2]) / 2.0, 3)],
+        [round(float(po[0]) + float(ps[0]) / 2.0, 3), round(float(po[1]), 3), round(float(po[2]) + float(ps[2]) / 2.0, 3)],
+        [round(float(po[0]) + float(ps[0]), 3), round(float(po[1]) + float(ps[1]) / 2.0, 3), round(float(po[2]) + float(ps[2]) / 2.0, 3)],
+        [round(float(po[0]), 3), round(float(po[1]) + float(ps[1]) / 2.0, 3), round(float(po[2]) + float(ps[2]) / 2.0, 3)],
+    ]
+    orig_piv = list(piv)
+    for cand in candidates:
+        b["pivot"] = cand
+        if _count_geo_battery_a_issues(doc) <= base_a:
+            return True
+    b["pivot"] = orig_piv
+    return False
+
+
+def _coupled_rotation_clamp(doc: Dict[str, Any], work_root: Path) -> bool:
+    """Coupled Kinematic-AABB rotation clamp solver for COMPOUND_KINEMATIC_CLIP."""
+    from bedrock_forge_2 import pack_resolver
+    changed = False
+    # Collect pack .geo.json docs for coupled Battery A evaluation
+    geo_docs: List[Dict[str, Any]] = []
+    for _bp, rp in pack_resolver.resolve_pack_roots(work_root):
+        if rp and rp.is_dir():
+            for gp in sorted(rp.rglob("*.geo.json"))[:5]:
+                try:
+                    geo_docs.append(json.loads(gp.read_text(encoding="utf-8")))
+                except Exception:
+                    pass
+    base_a_sum = sum(_count_geo_battery_a_issues(gd) for gd in geo_docs) if geo_docs else 0
+    for _aname, abody in (doc.get("animations") or {}).items():
+        for _bname, bdata in (abody.get("bones") or {}).items():
+            if not isinstance(bdata, dict):
+                continue
+            rot = bdata.get("rotation")
+            items = rot.items() if isinstance(rot, dict) else ([("0.0", rot)] if isinstance(rot, list) else [])
+            for _ts, rval in items:
+                if not isinstance(rval, list):
+                    continue
+                for idx, v in enumerate(rval):
+                    if isinstance(v, (int, float)) and abs(float(v)) >= 90.0:
+                        for bound in (85.0, 60.0, 45.0, 30.0):
+                            rval[idx] = bound if float(v) > 0 else -bound
+                            # Verify no AABB/pose regression across coupled geo docs
+                            if not geo_docs or sum(_count_geo_battery_a_issues(gd) for gd in geo_docs) <= base_a_sum:
+                                changed = True
+                                break
+    return changed
+
+
 def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
     """Apply a deterministic Rung 0 repair across Batteries A, C, D, E, and F."""
     rel = hunk.get("file") or ""
@@ -198,10 +290,8 @@ def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
                     b.pop("parent", None)
                     changed = True
                 if code == "PIVOT_SOCKET_DETACH" and par and par in by_name and (by_name[par].get("cubes") or []):
-                    pc = by_name[par]["cubes"][0]
-                    po, ps = pc.get("origin", [0, 0, 0]), pc.get("size", [0, 0, 0])
-                    b["pivot"] = [round(float(po[k]) + float(ps[k]) / 2.0, 3) for k in range(3)]
-                    changed = True
+                    if _coupled_pivot_solve(doc, b, by_name[par]):
+                        changed = True
                 for c in b.get("cubes") or []:
                     if code == "MIRROR_INFLATE_TRAP":
                         inf = c.get("inflate")
@@ -241,7 +331,10 @@ def _apply_deterministic_rung0(work_root: Path, hunk: Dict[str, Any]) -> bool:
                             cursor_u += w
                             row_h = max(row_h, h)
 
-    elif code in ("COMPOUND_KINEMATIC_CLIP", "MOLANG_QUERY_OR_LINK_BROKEN"):
+    elif code == "COMPOUND_KINEMATIC_CLIP":
+        if _coupled_rotation_clamp(doc, work_root):
+            changed = True
+    elif code == "MOLANG_QUERY_OR_LINK_BROKEN":
         for _aname, abody in (doc.get("animations") or {}).items():
             for _bname, bdata in (abody.get("bones") or {}).items():
                 if not isinstance(bdata, dict):

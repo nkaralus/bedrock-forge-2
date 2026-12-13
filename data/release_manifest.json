@@ -1,0 +1,38 @@
+{
+  "releases": {
+    "Xero-Light-Addon-bedrock": {
+      "addon": "Xero-Light-Addon-bedrock",
+      "addon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
+      "mcaddon_path": "C:\\Users\\Nkara\\bedrock-forge-2\\dist\\Xero-Light-Addon-bedrock-release.mcaddon",
+      "mcaddon_sha256": "86f7e7af29ed47758a002de562d70b29075b6ae514bb59ef09602ce835f2f5e3",
+      "git_commit_sha": "2b5914e9c617742a0dfdea93de556c2ae71a0ee2",
+      "battery_gate_fingerprint": "061cf7be2bf6e1ba8a57b9ee98eeaa3067b67fd57c226cccb7a287ce1a5a5ff7",
+      "battery_counts": {
+        "A": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0,
+        "parity": 0
+      },
+      "timestamp": "2026-12-13T23:17:24.311423+00:00"
+    },
+    "bedrock_master_block": {
+      "addon": "bedrock_master_block",
+      "addon_path": "C:\\Users\\Nkara\\bedrock_master_block",
+      "mcaddon_path": "C:\\Users\\Nkara\\bedrock-forge-2\\dist\\bedrock_master_block-release.mcaddon",
+      "mcaddon_sha256": "1f4ba49582b4d85105336c624db11063590e4fcc519cc3412331c9584687de97",
+      "git_commit_sha": "9741e6344ebaaf4b9665753d77d7c76aebb78586",
+      "battery_gate_fingerprint": "89815cd9bbe0a2e336ed5e60c424b638c84f2c2a73a1ea41524045019c49d1b5",
+      "battery_counts": {
+        "A": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0,
+        "parity": 0
+      },
+      "timestamp": "2026-12-13T23:17:50.392578+00:00"
+    }
+  }
+}

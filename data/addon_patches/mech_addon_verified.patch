@@ -1,0 +1,31 @@
+# Monotonicity-Verified Patch for mech_addon
+# Generated: 2026-12-13T23:11:02.652753+00:00
+# BaselineDefects: 5 -> FinalDefects: 3
+# AcceptedHunks: 2, RejectedHunks: 0
+
+--- a/pack_RP/models/entity/mech.geo.json
++++ b/pack_RP/models/entity/mech.geo.json
+@@ -38,9 +38,9 @@
+           "name": "arm",
+           "parent": "body",
+           "pivot": [
+-            0,
+-            30,
+-            0
++            0.0,
++            8.0,
++            0.0
+           ],
+           "cubes": [
+             {
+--- a/pack_RP/animations/mech.animation.json
++++ b/pack_RP/animations/mech.animation.json
+@@ -6,7 +6,7 @@
+         "arm": {
+           "rotation": {
+             "0.0": [
+-              120.0,
++              85.0,
+               0.0,
+               0.0
+             ]
