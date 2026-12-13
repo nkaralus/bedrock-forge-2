@@ -1,0 +1,131 @@
+{
+  "geometries": [
+    "geometry.humanoid",
+    "geometry.humanoid.custom",
+    "geometry.humanoid.customSlim",
+    "geometry.player.armor.base",
+    "geometry.player.armor.legs",
+    "geometry.zombie",
+    "geometry.skeleton",
+    "geometry.creeper",
+    "geometry.pig",
+    "geometry.cow",
+    "geometry.sheep",
+    "geometry.chicken",
+    "geometry.spider",
+    "geometry.slime",
+    "geometry.villager",
+    "geometry.iron_golem",
+    "geometry.dragon",
+    "geometry.item_sprite",
+    "geometry.cape"
+  ],
+  "geometry_prefixes": [
+    "geometry.humanoid.",
+    "geometry.minecraft.",
+    "geometry.player."
+  ],
+  "textures": [
+    "textures/entity/steve",
+    "textures/entity/alex",
+    "textures/entity/zombie/zombie",
+    "textures/entity/skeleton/skeleton",
+    "textures/entity/creeper/creeper",
+    "textures/misc/enchanted_item_glint",
+    "textures/particle/particles"
+  ],
+  "texture_prefixes": [
+    "textures/entity/steve",
+    "textures/entity/alex",
+    "textures/models/armor/",
+    "textures/colormap/",
+    "textures/environment/",
+    "textures/ui/",
+    "textures/items/",
+    "textures/blocks/"
+  ],
+  "materials": [
+    "entity",
+    "entity_alphatest",
+    "entity_alphablend",
+    "entity_emissive",
+    "entity_emissive_alpha",
+    "npc",
+    "player_animated",
+    "item_in_hand",
+    "armor",
+    "armor_enchanted"
+  ],
+  "animations": [
+    "animation.humanoid.base_pose",
+    "animation.humanoid.look_at_target.default",
+    "animation.humanoid.move",
+    "animation.humanoid.attack.rotations",
+    "animation.humanoid.swimming",
+    "animation.humanoid.riding.arms",
+    "animation.humanoid.riding.legs",
+    "animation.humanoid.holding",
+    "animation.humanoid.brandish_spear",
+    "animation.humanoid.charging",
+    "animation.humanoid.sneaking",
+    "animation.humanoid.bob",
+    "animation.humanoid.damage_nearby_mobs",
+    "animation.humanoid.use_item_progress",
+    "animation.common.look_at_target"
+  ],
+  "animation_prefixes": [
+    "animation.humanoid.",
+    "animation.player.",
+    "animation.common.",
+    "animation.armor.",
+    "animation.zombie.",
+    "animation.skeleton.",
+    "animation.creeper.",
+    "animation.villager.",
+    "animation.quadruped."
+  ],
+  "animation_controllers": [],
+  "animation_controller_prefixes": [
+    "controller.animation.humanoid.",
+    "controller.animation.player.",
+    "controller.animation.armor.",
+    "controller.animation.zombie.",
+    "controller.animation.skeleton.",
+    "controller.animation.creeper."
+  ],
+  "render_controllers": [
+    "controller.render.default",
+    "controller.render.armor",
+    "controller.render.player.first_person",
+    "controller.render.player.third_person",
+    "controller.render.player.map",
+    "controller.render.zombie",
+    "controller.render.skeleton",
+    "controller.render.creeper",
+    "controller.render.item_sprite"
+  ],
+  "script_modules": [
+    "@minecraft/server",
+    "@minecraft/server-ui",
+    "@minecraft/server-gametest",
+    "@minecraft/server-net",
+    "@minecraft/server-admin",
+    "@minecraft/common"
+  ],
+  "entity_prefixes": [
+    "minecraft:"
+  ],
+  "items": [
+    "minecraft:stick",
+    "minecraft:iron_ingot",
+    "minecraft:gold_ingot",
+    "minecraft:diamond",
+    "minecraft:emerald",
+    "minecraft:coal",
+    "minecraft:redstone",
+    "minecraft:iron_sword",
+    "minecraft:apple",
+    "minecraft:chest",
+    "minecraft:crafting_table"
+  ]
+}

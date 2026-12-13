@@ -17,6 +17,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -54,6 +55,91 @@ POSE_ANGLES = (-180, -135, -90, -45, 0, 45, 90, 135, 180)
 SCALE_FACTORS = (0.5, 1.0, 2.0)
 Z_FIGHT_EPS = 0.001
 ORPHAN_SUFFIXES = (".tmp", ".bak", ".part", ".swp")
+VANILLA_SYMBOLS_PATH = REPO_ROOT / "data" / "bedrock_vanilla_symbols.json"
+_VANILLA_CACHE: Optional[Dict[str, Any]] = None
+
+
+def load_vanilla_symbols() -> Dict[str, Any]:
+    global _VANILLA_CACHE
+    if _VANILLA_CACHE is None:
+        if VANILLA_SYMBOLS_PATH.is_file():
+            try:
+                _VANILLA_CACHE = json.loads(VANILLA_SYMBOLS_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                _VANILLA_CACHE = {}
+        else:
+            _VANILLA_CACHE = {}
+    return _VANILLA_CACHE
+
+
+def is_vanilla_symbol(category: str, value: str) -> bool:
+    if not value:
+        return False
+    sym = load_vanilla_symbols()
+    if value in (sym.get(category) or []):
+        return True
+    prefix_key = {
+        "geometries": "geometry_prefixes",
+        "textures": "texture_prefixes",
+        "animations": "animation_prefixes",
+        "animation_controllers": "animation_controller_prefixes",
+        "entities": "entity_prefixes",
+        "items": "entity_prefixes",
+    }.get(category)
+    if prefix_key:
+        for pfx in sym.get(prefix_key) or []:
+            if value.startswith(pfx):
+                return True
+    return False
+
+
+def _normalize_ref_pattern(raw: str) -> str:
+    s = re.sub(r"@scale=[0-9.]+", "", str(raw or ""))
+    s = re.sub(r"<->.*$", "", s)
+    s = re.sub(r"[_-]?\d+$", "", s)
+    return s.strip() or "root"
+
+
+def deduplicate_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collapse raw findings by canonical root-cause signature (code, normalized_ref_or_bone_pattern, target_dir)."""
+    grouped: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    for f in findings:
+        code = str(f.get("code") or (f.get("fault") or {}).get("code") or "SPATIAL_DEFECT")
+        target = str(f.get("target") or f.get("target_file") or (f.get("locus") or {}).get("target_file") or "")
+        target_dir = Path(target).parent.as_posix() if target else ""
+        raw_ref = str(
+            f.get("bone")
+            or f.get("ref")
+            or f.get("identifier")
+            or f.get("icon")
+            or f.get("loot_table")
+            or f.get("link")
+            or (f.get("locus") or {}).get("entity_or_bone")
+            or ""
+        )
+        sig = (code, _normalize_ref_pattern(raw_ref), target_dir)
+        if sig not in grouped:
+            entry = copy.deepcopy(f)
+            entry["root_cause_signature"] = f"{sig[0]}|{sig[1]}|{sig[2]}"
+            entry["occurrence_count"] = 1
+            entry["affected_files"] = [target] if target else []
+            grouped[sig] = entry
+        else:
+            g = grouped[sig]
+            g["occurrence_count"] = int(g.get("occurrence_count", 1)) + 1
+            if target and target not in g["affected_files"]:
+                g["affected_files"].append(target)
+    out = list(grouped.values())
+    for g in out:
+        g["affected_files"] = sorted(g.get("affected_files") or [])
+        if isinstance(g.get("locus"), dict):
+            measured = g["locus"].get("measured")
+            g["locus"]["measured"] = {
+                "occurrence_count": g["occurrence_count"],
+                "affected_files": g["affected_files"][:20],
+                "sample": measured,
+            }
+    return out
 
 
 def _emit_hunter_ticket(
@@ -517,7 +603,7 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                 continue
             desc = (edoc.get("minecraft:client_entity") or {}).get("description") or {}
             for short_k, anim_ref in (desc.get("animations") or {}).items():
-                if isinstance(anim_ref, str) and anim_ref.startswith("animation.") and anim_ref not in anim_ids:
+                if isinstance(anim_ref, str) and anim_ref.startswith("animation.") and anim_ref not in anim_ids and not is_vanilla_symbol("animations", anim_ref):
                     findings.append(_emit_hunter_ticket(
                         layer="L2_GATE", gate="BATTERY_E", code="MOLANG_QUERY_OR_LINK_BROKEN",
                         message=f"Entity {rel} links missing animation {anim_ref!r} ({short_k})",
@@ -592,7 +678,7 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         rp_entities[eid] = {"rel": rel, "desc": desc}
                     # 1. DANGLING_RESOURCE_REF
                     for gkey, gref in (desc.get("geometry") or {}).items():
-                        if isinstance(gref, str) and geo_ids and gref not in geo_ids:
+                        if isinstance(gref, str) and geo_ids and gref not in geo_ids and not is_vanilla_symbol("geometries", gref):
                             findings.append(_emit_hunter_ticket(
                                 layer="L3_VISUAL", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
                                 message=f"Client entity {rel} references missing geometry {gref!r} ({gkey})",
@@ -600,7 +686,7 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                                 measured={"missing_geometry": gref}, expected_bound="existing .geo.json identifier",
                             ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": gref, "target": rel})
                     for tkey, tref in (desc.get("textures") or {}).items():
-                        if isinstance(tref, str) and tref.startswith("textures/"):
+                        if isinstance(tref, str) and tref.startswith("textures/") and not is_vanilla_symbol("textures", tref):
                             tex_base = rp_root / tref
                             if not any((tex_base.with_suffix(ext)).is_file() for ext in (".png", ".tga", ".jpg")) and not tex_base.is_file():
                                 findings.append(_emit_hunter_ticket(
@@ -611,14 +697,14 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                                 ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": tref, "target": rel})
                     for akey, aref in (desc.get("animations") or {}).items():
                         if isinstance(aref, str):
-                            if aref.startswith("animation.") and anim_ids and aref not in anim_ids:
+                            if aref.startswith("animation.") and anim_ids and aref not in anim_ids and not is_vanilla_symbol("animations", aref):
                                 findings.append(_emit_hunter_ticket(
                                     layer="L2_GATE", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
                                     message=f"Client entity {rel} references missing animation {aref!r} ({akey})",
                                     project_root=project_root, target_file=rel, entity_or_bone=f"{eid or rel}:{akey}",
                                     measured={"missing_animation": aref}, expected_bound="existing animation ID",
                                 ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": aref, "target": rel})
-                            if aref.startswith("controller.animation.") and ac_ids and aref not in ac_ids:
+                            if aref.startswith("controller.animation.") and ac_ids and aref not in ac_ids and not is_vanilla_symbol("animation_controllers", aref):
                                 findings.append(_emit_hunter_ticket(
                                     layer="L2_GATE", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
                                     message=f"Client entity {rel} references missing animation_controller {aref!r} ({akey})",
@@ -677,7 +763,7 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                     ment = bdoc.get("minecraft:entity") or {}
                     bdesc = ment.get("description") or {}
                     bid = str(bdesc.get("identifier") or "")
-                    if bid and rp_entities and bid not in rp_entities:
+                    if bid and rp_entities and bid not in rp_entities and not is_vanilla_symbol("entities", bid):
                         findings.append(_emit_hunter_ticket(
                             layer="L2_GATE", gate="BATTERY_F", code="BROKEN_ENTITY_BRIDGE",
                             message=f"BP entity {bid} ({rel}) has no matching RP client_entity identifier",
@@ -718,7 +804,7 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         icon_name = icon_comp
                     elif isinstance(icon_comp, dict):
                         icon_name = (icon_comp.get("textures") or {}).get("default") or icon_comp.get("texture")
-                    if isinstance(icon_name, str) and icon_name not in item_tex_keys:
+                    if isinstance(icon_name, str) and icon_name not in item_tex_keys and not is_vanilla_symbol("items", iid) and not is_vanilla_symbol("textures", icon_name):
                         findings.append(_emit_hunter_ticket(
                             layer="L2_GATE", gate="BATTERY_F", code="SCRIPT_OR_ITEM_REF_ORPHAN",
                             message=f"BP item {iid} ({rel}) references orphan icon {icon_name!r} missing in item_texture.json",
@@ -737,6 +823,7 @@ def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = 
     e = run_battery_e(root, emit=emit)
     f = run_battery_f(root, emit=emit)
     combined = a + c + d + e + f
+    deduped = deduplicate_findings(combined)
     return {
         "project": root.name,
         "battery_a_count": len(a),
@@ -744,9 +831,10 @@ def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = 
         "battery_d_count": len(d),
         "battery_e_count": len(e),
         "battery_f_count": len(f),
-        "total_issues": len(combined),
-        "issues": combined[:10],
-        "all_issues": combined,
+        "raw_total_issues": len(combined),
+        "total_issues": len(deduped),
+        "issues": deduped[:10],
+        "all_issues": deduped,
     }
 
 

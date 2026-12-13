@@ -52,11 +52,24 @@ def _resolve_rev_and_sha(repo_path: str, base_revision: Optional[int]) -> tuple[
 
 
 def _parse_hook_payload(raw: str) -> Dict[str, Any]:
+    def _load(text: str) -> Any:
+        return json.loads(text) if text.strip() else {}
+
     try:
-        data = json.loads(raw) if raw.strip() else {}
-        return data if isinstance(data, dict) else {"raw": data}
+        data = _load(raw)
     except json.JSONDecodeError:
-        return {"raw": raw[:500]}
+        # Unescaped Windows paths (C:\Users\...) are invalid JSON escapes: double any lone backslash and retry.
+        import re
+        try:
+            data = _load(re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', raw))
+        except json.JSONDecodeError:
+            return {"raw": raw[:500]}
+    if isinstance(data, dict):
+        for key in ("cwd", "transcript_path"):
+            if isinstance(data.get(key), str):
+                data[key] = data[key].replace("\\", "/")
+        return data
+    return {"raw": data}
 
 
 def record_post_tool_use(

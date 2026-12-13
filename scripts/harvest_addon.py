@@ -119,8 +119,11 @@ def harvest_addon(
                 "gate": "issue_hunter",
                 "code": f.get("code") or "SPATIAL_DEFECT",
                 "target_file": f.get("target") or "",
-                "entity_or_bone": f.get("bone") or f.get("target") or "",
+                "entity_or_bone": f.get("bone") or f.get("ref") or f.get("target") or "",
                 "message": json.dumps(f, ensure_ascii=False),
+                "occurrence_count": int(f.get("occurrence_count", 1)),
+                "affected_files": f.get("affected_files") or ([f["target"]] if f.get("target") else []),
+                "root_cause_signature": f.get("root_cause_signature") or "",
             })
         for pe in parity_errs:
             all_findings.append({
@@ -130,12 +133,17 @@ def harvest_addon(
                 "target_file": pe["file"],
                 "entity_or_bone": pe["file"],
                 "message": pe["message"],
+                "occurrence_count": 1,
+                "affected_files": [pe["file"]],
+                "root_cause_signature": f"{pe['code']}|{pe['file']}|{Path(pe['file']).parent.as_posix()}",
             })
+        raw_findings_count = int(hunt_res.get("raw_total_issues") or len(all_findings)) + len(parity_errs)
+        deduped_findings = ih.deduplicate_findings(all_findings)
 
         emitted_ids: List[str] = []
         conn = ensure_rag2_db(db_path)
         try:
-            for f in all_findings[:max_tickets]:
+            for f in deduped_findings[:max_tickets]:
                 tkt = emit_shop_ticket(
                     layer=f["layer"],
                     gate=f["gate"],
@@ -144,6 +152,11 @@ def harvest_addon(
                     engine="bedrock-forge-2",
                     target_file=f["target_file"],
                     entity_or_bone=f["entity_or_bone"],
+                    measured={
+                        "occurrence_count": f.get("occurrence_count", 1),
+                        "affected_files": (f.get("affected_files") or [])[:20],
+                        "root_cause_signature": f.get("root_cause_signature", ""),
+                    },
                     ai_family="issue_hunter",
                     session_id="production_addon_harvest",
                     repo_path=str(target_repo),
@@ -184,13 +197,13 @@ def harvest_addon(
         patch_lines = [
             f"# Production Add-On Harvest Patch for {target_repo.name}",
             f"# Generated: {datetime.now(timezone.utc).isoformat()}",
-            f"# Findings: {len(all_findings)}, Promoted: {len(sf_res.get('promoted', []))}",
+            f"# RawFindings: {raw_findings_count}, DeduplicatedRootCauses: {len(deduped_findings)}, Promoted: {len(sf_res.get('promoted', []))}",
             "",
         ]
-        for f in all_findings[:max_tickets]:
+        for f in deduped_findings[:max_tickets]:
             patch_lines.append(f"--- a/{f['target_file']}")
             patch_lines.append(f"+++ b/{f['target_file']}")
-            patch_lines.append(f"@@ -1,1 +1,1 @@ # {f['code']}: {f['message'][:160]}")
+            patch_lines.append(f"@@ -1,1 +1,1 @@ # {f['code']} (x{f.get('occurrence_count', 1)}): {f['message'][:160]}")
         patch_file.write_text("\n".join(patch_lines) + "\n", encoding="utf-8", newline="\n")
 
         return {
@@ -198,7 +211,8 @@ def harvest_addon(
             "addon": target_repo.name,
             "worktree_isolated": is_git or dry_run,
             "dry_run": dry_run,
-            "findings": len(all_findings),
+            "raw_findings": raw_findings_count,
+            "findings": len(deduped_findings),
             "emitted_tickets": len(emitted_ids),
             "promoted": sf_res.get("promoted", []),
             "patch_file": str(patch_file),

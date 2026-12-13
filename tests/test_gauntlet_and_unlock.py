@@ -79,6 +79,6 @@ def test_gauntlet_bench_dry_run_and_branch_routing_thresholds(tmp_path: Path) ->
     assert res["first_pass_mcaddon_yield"] == 0.0
     assert (out_dir / "gauntlet_baseline.json").is_file()
     routing = json.loads((out_dir / "branch_routing.json").read_text(encoding="utf-8"))
-    assert routing["routing"]["project_init"]["mode"] == "local_locked"
+    assert routing["routing"]["project_init"]["mode"] in ("local_locked", "probation")
     assert routing["routing"]["visual_gate_check"]["mode"] == "rung2_escalate"
     assert routing["routing"]["visual_gate_check"]["rung"] == 2

@@ -137,6 +137,20 @@ If any step fails, fix the root cause and restart from that step. Never package 
 
 - NEVER Fix SCALE_BOUND_FAIL in pack_RP/models/entity/aether_mining_tool_fp.geo.json
 
+- NEVER Fix DANGLING_RESOURCE_REF in pack_RP/entity/cannonball.entity.json
+
+- NEVER Fix MOLANG_QUERY_OR_LINK_BROKEN in pack_RP/entity/cannonball.entity.json
+
+- NEVER Fix COMPOUND_KINEMATIC_CLIP in pack_RP/animations/aether_mining_tool.animation.json
+
+- NEVER Fix PIVOT_SOCKET_DETACH in pack_RP/models/entity/corsair_skiff.geo.json
+
+- NEVER Fix UV_BLEED_OVERLAP in pack_RP/models/entity/corsair_skiff.geo.json
+
+- NEVER Fix UNCOMMITTED_EXPORT in pack_RP/models/entity/aether_mining_tool_fp.geo.json
+
+- NEVER Fix Z_FIGHTING in pack_RP/models/entity/steam_arc_gauntlet_fp.geo.json
+
 ## 6. Vibrant Visuals / Deferred Rendering Lighting & Atmosphere Standard
 **Target:** Minecraft Bedrock **Vibrant Visuals**, the cross-platform (PC, console, mobile) deferred rendering pipeline, `min_engine_version` `[1, 21, 90]` or newer. It is configured with resource-pack JSON, never hardware RTX (`BetterRTX`) or custom HLSL/GLSL shader code. RP manifest declares `"capabilities": ["pbr"]`. `python -m bedrock_forge_2.vibrant_visuals <pack_RP>` validates everything below.
 
