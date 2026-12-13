@@ -80,3 +80,50 @@ def test_shop_floor_promotes_valid_and_quarantines_rejected(tmp_path: Path) -> N
     assert st_ok == ("PURE_STEEL", "antigravity", "claude_code")
     assert st_fail == ("QUARANTINED",)
     assert rec_cnt >= 1
+
+
+def test_shop_floor_bedrock_scoping_rungs_and_dedup(tmp_path: Path) -> None:
+    sf = _load_shop_floor()
+    db_path = tmp_path / "rag2.sqlite"
+    sop_path = tmp_path / "SOP.md"
+    sop_path.write_text("# SOP\n\n## 5. NEGATIVE RULES\n\n## 6. End\n", encoding="utf-8")
+    conn = ensure_rag2_db(db_path)
+
+    # 1. cascade-godot ticket should be ignored when engine="bedrock"
+    conn.execute(
+        """INSERT INTO bloom_steel
+           (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
+            root_cause_rule, repo_path, created_at, frequency_count, ticket_status)
+           VALUES ('b-cg', 'cascade_hunt:BATTERY_B', 'AABB_INTERSECTION', 'godot', '{}', '{}', 'fix', 'C:/Users/Nkara/cascade-godot', '2026-12-13', 9, 'OPEN')"""
+    )
+    # 2. Rung 1 local specialist ticket (GI_3)
+    conn.execute(
+        """INSERT INTO bloom_steel
+           (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
+            root_cause_rule, repo_path, created_at, frequency_count, ticket_status)
+           VALUES ('b-r1', 'model_validate', 'GI_3', 'path error', '{}', '{}', 'fix path', 'demo_bedrock', '2026-12-13', 5, 'OPEN')"""
+    )
+    # 3. Sibling duplicate of b-r1 (same tool, bone, code) -> skipped by dedup
+    conn.execute(
+        """INSERT INTO bloom_steel
+           (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
+            root_cause_rule, repo_path, created_at, frequency_count, ticket_status)
+           VALUES ('b-r1-dup', 'model_validate', 'GI_3', 'path error 2', '{}', '{}', 'fix path', 'demo_bedrock', '2026-12-13', 2, 'OPEN')"""
+    )
+    conn.commit()
+    conn.close()
+
+    res = sf.run_shop_floor(
+        limit=15,
+        engine="bedrock",
+        dry_run=False,
+        db_path=db_path,
+        sop_path=sop_path,
+        tests_dir=tmp_path / "tests",
+        rung1_fn=lambda tkt, attempt: (True, '{"fixed": true}'),
+        deterministic_verify_fn=lambda item, chosen: (True, "ok"),
+    )
+    assert res["promoted"] == ["b-r1"]
+    assert res["dedup_skipped"] == ["b-r1-dup"]
+    assert res["rung_counts"]["rung_1"] == 1
+    assert "b-cg" not in res["promoted"] and "b-cg" not in res["quarantined"]
