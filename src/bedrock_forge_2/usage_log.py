@@ -22,7 +22,7 @@ def log_path() -> Path:
 
 
 def ai_family() -> str:
-    return os.environ.get("FORGE2_AI_FAMILY", "antigravity")
+    return os.environ.get("BEDROCK_FORGE_AI_FAMILY") or os.environ.get("FORGE2_AI_FAMILY") or "antigravity"
 
 
 def append_event(

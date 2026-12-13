@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal, Optional
@@ -100,6 +101,22 @@ def forge_status() -> str:
         "sop": sop.summary()}))
 
 
+def _refinery_query(url: str, query: str, limit: int = 5) -> Dict[str, Any]:
+    """Query RAG 2 Forge Refinery for pure_steel ingots and active bloom_steel traps (best-effort)."""
+    try:
+        qs = urllib.parse.urlencode({"q": query, "limit": limit})
+        with urllib.request.urlopen(f"{url}/api/refinery/query?{qs}", timeout=4) as r:
+            data = json.loads(r.read())
+            if isinstance(data, dict):
+                return {
+                    "pure_steel": list(data.get("pure_steel") or []),
+                    "bloom_traps": list(data.get("bloom_traps") or []),
+                }
+    except Exception:
+        pass
+    return {"pure_steel": [], "bloom_traps": []}
+
+
 @mcp.tool()
 @harnessed("forge_find_pattern")
 def forge_find_pattern(
@@ -118,14 +135,36 @@ def forge_find_pattern(
     frame = _bus.frame("find_pattern", "%PatternIndex")
 
     def handler() -> Any:
+        injected = []
+        if domain == "distilled_patterns":
+            ref = _refinery_query(url, query, limit=limit)
+            for p in ref["pure_steel"]:
+                injected.append({
+                    "id": p["id"], "title": p["title"],
+                    "when_to_use": f"Pure Steel verified guard for {p.get('tool_name', '')}",
+                    "do_not_use": p.get("sop_rule") or p.get("root_cause_rule", ""),
+                    "payload": {"status": "approved", "tier": "pure_steel", **p},
+                })
+            for b in ref["bloom_traps"]:
+                injected.append({
+                    "id": b["id"], "title": f"Active Bloom Trap: {b.get('tool_name', '')} ({b.get('error_code', '')})",
+                    "when_to_use": f"Active trap guard before calling {b.get('tool_name', '')}",
+                    "do_not_use": b.get("root_cause_rule", ""),
+                    "payload": {"status": "approved", "tier": "bloom_steel", **b},
+                })
         body = json.dumps({"query": query, "domain": domain, "limit": limit}).encode()
         req = urllib.request.Request(f"{url}/api/rag2/search", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=10) as r:
             rows = json.loads(r.read()).get("results", [])
         if domain == "distilled_patterns":
             rows = [x for x in rows if (x.get("payload") or {}).get("status") == "approved"]
-        return [{"id": x["id"], "title": x["title"], "when_to_use": x.get("when_to_use"),
-                 "do_not_use": x.get("do_not_use"), "payload": x.get("payload")} for x in rows]
+        seen_ids = {x["id"] for x in injected}
+        out = list(injected)
+        for x in rows:
+            if x["id"] not in seen_ids:
+                out.append({"id": x["id"], "title": x["title"], "when_to_use": x.get("when_to_use"),
+                            "do_not_use": x.get("do_not_use"), "payload": x.get("payload")})
+        return out[:limit]
     return json.dumps(_bus.run(frame, handler=handler))
 
 
@@ -567,14 +606,28 @@ def forge_guide(
             root = cand if cand.is_absolute() else prof.projects_root / repo_path
         try:
             if mode == "guide":
+                refinery = _refinery_query(prof.rag2_url, task, limit=4)
                 patterns = _rag2_search(prof.rag2_url, task, "distilled_patterns", limit=3)
+                # Inject pure_steel ingots and active bloom_steel traps first
+                refinery_patterns = [
+                    {"id": p["id"], "title": p["title"], "when_to_use": f"Pure Steel: {p.get('tool_name', '')}",
+                     "do_not_use": p.get("sop_rule") or p.get("root_cause_rule", ""), "payload": p}
+                    for p in refinery["pure_steel"]
+                ] + [
+                    {"id": b["id"], "title": f"Bloom Trap: {b.get('tool_name', '')}",
+                     "when_to_use": f"Active trap: {b.get('error_code', '')}",
+                     "do_not_use": b.get("root_cause_rule", ""), "payload": b}
+                    for b in refinery["bloom_traps"]
+                ]
+                merged_patterns = refinery_patterns + patterns
                 contract_hits = _rag2_search(prof.rag2_url, task, "mcp_tool_contracts", limit=3)
                 state = guide.scan_project(root)
-                brief = guide.briefing(task, state, patterns, usage_log.recent_usage_summary(10), error_context)
+                brief = guide.briefing(task, state, merged_patterns, usage_log.recent_usage_summary(10), error_context)
                 ask = _chat_ask(model_role)
                 plan_prompt = ("/no_think\nBriefing: " + json.dumps(brief)[:3500] + "\nGive a tight execution plan: (1) exact "
                                "tool call order, (2) rules that apply, (3) traps to avoid. Max 12 lines.")
-                out.update({"model_role": model_role, "briefing": brief, "patterns": patterns, "contracts": contract_hits,
+                out.update({"model_role": model_role, "briefing": brief, "pure_steel": refinery["pure_steel"],
+                            "bloom_traps": refinery["bloom_traps"], "patterns": merged_patterns, "contracts": contract_hits,
                             "recent_usage_summary": usage_log.recent_usage_summary(10), "guidance": ask(plan_prompt),
                             "drafted_specs": guide.draft_specs(_chat_ask(model_role, "studio_steps"), task, brief, root)})
             elif mode == "audit":

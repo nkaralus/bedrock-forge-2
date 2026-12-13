@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .bus import Rejected
-from . import contracts, fences, gates, guide, os_profile, pack, studio, textures, usage_log, worker_manager
+from . import contracts, fences, gates, guide, os_profile, pack, scrapyard, studio, textures, usage_log, worker_manager
 
 READ_ONLY_OPS = studio.READ_ONLY
 FORBIDDEN_URL = "/api/rag/query"
@@ -452,13 +452,16 @@ class ToolHarness:
 
     def call(self, tool: str, args: Dict[str, Any], fn: Callable[[], Any]) -> Any:
         op = args.get("op") if tool == "studio_build" else None
-        proj = args.get("project") or args.get("name") or ""
+        proj = args.get("project") or args.get("name") or args.get("repo_path") or ""
         budget = (contracts.OPS[op] if op in contracts.OPS else contracts.TOOLS.get(tool))
         probe = bool(budget and budget.vram_budget["peak_mb"] > 0)
         before = self.vram_probe() if probe else None
         t0 = time.monotonic()
         token = usage_log.HARNESS_ACTIVE.set(True)
         label = f"{tool}.{op}" if op else tool
+        tok_args = scrapyard.SCRAPYARD_ARGS.set(args)
+        tok_tool = scrapyard.SCRAPYARD_TOOL.set(label)
+        tok_logged = scrapyard.SCRAPYARD_LOGGED.set(False)
         try:
             validate_call_args(tool, args, op)
             stage_gate(tool, args)
@@ -466,13 +469,22 @@ class ToolHarness:
         except BaseException as e:
             code = failure_code(e)
             self._record(tool, op, proj, args, False, t0, code, str(e), before, probe)
+            if not scrapyard.SCRAPYARD_LOGGED.get():
+                scrapyard.append_trajectory(
+                    label, args, "TRAP", repo_path=str(proj), error_code=code, error_detail=str(e),
+                )
             warn = loop_warning(tool, op, code, usage_log.read_recent(12))
             if warn and e.args:
                 e.args = (f"{e.args[0]}\n{warn}",) + tuple(e.args[1:])
             raise
         finally:
             usage_log.HARNESS_ACTIVE.reset(token)
+            scrapyard.SCRAPYARD_ARGS.reset(tok_args)
+            scrapyard.SCRAPYARD_TOOL.reset(tok_tool)
+            scrapyard.SCRAPYARD_LOGGED.reset(tok_logged)
         self._record(tool, op, proj, args, True, t0, "", "", before, probe)
+        if not scrapyard.SCRAPYARD_LOGGED.get():
+            scrapyard.append_trajectory(label, args, "PASS", repo_path=str(proj))
         return result
 
     def _record(self, tool: str, op: Optional[str], proj: str, args: Dict[str, Any], ok: bool, t0: float, code: str,

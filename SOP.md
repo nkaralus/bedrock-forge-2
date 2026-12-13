@@ -34,6 +34,7 @@ Authoritative for every agent (Claude Code, Antigravity, any Forge 2 session) be
 4. Build with the bump flag (`-Bump`) so the `UUID + version` pair is new; Bedrock skips or cache-collides on duplicates. Bump header, modules and dependencies in both manifests.
 5. Commit, push to `origin main`, confirm remote head equals local head.
 6. Select the archive in Explorer: `explorer.exe /select,"<path>.mcaddon"` (exit code 1 is normal).
+7. Record CLI generator/validator/packaging runs (`gen_content.py`, `make_art.py`, `validate.py`, `build_pack.ps1`) into the Forge Scrapyard via `C:\Users\Nkara\bedrock-forge-2\.venv\Scripts\python.exe C:\Users\Nkara\bedrock-forge-2\scripts\record_cli_step.py --run -- <cmd>` (Antigravity) or the `PostToolUse` hook (Claude Code).
 If any step fails, fix the root cause and restart from that step. Never package or open a stale archive.
 
 ## 5. NEGATIVE RULES: what we never do
