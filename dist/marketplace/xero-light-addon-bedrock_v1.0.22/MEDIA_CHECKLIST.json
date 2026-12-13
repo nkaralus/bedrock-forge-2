@@ -1,0 +1,31 @@
+{
+  "pack_icons": {
+    "BP": {
+      "exists": true,
+      "width": 256,
+      "height": 256,
+      "meets_256x256": true
+    },
+    "RP": {
+      "exists": true,
+      "width": 256,
+      "height": 256,
+      "meets_256x256": true
+    }
+  },
+  "showcase_renders_found": 12,
+  "showcase_files": [
+    "showcase_output/dragon_alert_pose.png",
+    "showcase_output/dragon_attack_pose.png",
+    "showcase_output/dragon_pass0_base.png",
+    "showcase_output/dragon_pass8_refined.png",
+    "showcase_output/dragon_som_2x2.png",
+    "showcase_output/dragon_turnaround.png",
+    "showcase_output/warden_alert_pose.png",
+    "showcase_output/warden_attack_pose.png",
+    "showcase_output/warden_pass0_base.png",
+    "showcase_output/warden_pass8_refined.png",
+    "showcase_output/warden_som_2x2.png",
+    "showcase_output/warden_turnaround.png"
+  ]
+}

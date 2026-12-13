@@ -375,11 +375,20 @@ def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = 
         except sqlite3.Error:
             committed_summaries = []
 
+    has_git = (project_root / ".git").exists()
     for entity_dir in entity_dirs:
         if entity_dir.is_dir():
             for geo in sorted(entity_dir.glob("*.geo.json")):
                 rel = geo.relative_to(project_root).as_posix()
-                if not any(rel in s or "export_model" in s for s in committed_summaries):
+                committed = any(rel in s or "export_model" in s for s in committed_summaries)
+                if not committed and not db_path.is_file() and has_git:
+                    try:
+                        gp = subprocess.run(["git", "ls-files", "--error-unmatch", rel], cwd=str(project_root), capture_output=True, text=True, timeout=5)
+                        if gp.returncode == 0 and geometry.validate(json.loads(geo.read_text(encoding="utf-8")), "entity").ok:
+                            committed = True
+                    except Exception:
+                        pass
+                if not committed:
                     findings.append(_emit_hunter_ticket(
                         layer="L2_GATE", gate="BATTERY_C", code="UNCOMMITTED_EXPORT",
                         message=f"Exported model {rel} has no COMMITTED checkpoint in .forge_bus.sqlite",

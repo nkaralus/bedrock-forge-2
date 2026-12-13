@@ -33,6 +33,23 @@
         "parity": 0
       },
       "timestamp": "2026-12-13T23:17:50.392578+00:00"
+    },
+    "minecraft-tech-crafting-bedrock": {
+      "addon": "minecraft-tech-crafting-bedrock",
+      "addon_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock",
+      "mcaddon_path": "C:\\Users\\Nkara\\bedrock-forge-2\\dist\\minecraft-tech-crafting-bedrock-release.mcaddon",
+      "mcaddon_sha256": "7ef61a664271517bab665b664703136e41bd02149e839f5b3d251338696e9291",
+      "git_commit_sha": "8c6fe74a19d11c59f244fa296ccf1c6d53c44db5",
+      "battery_gate_fingerprint": "6c326724a55b3f2e1212f32b5d622d9825d81afa7798ad63e3381a3c6f4c6b57",
+      "battery_counts": {
+        "A": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0,
+        "parity": 0
+      },
+      "timestamp": "2026-12-13T23:36:17.015133+00:00"
     }
   }
 }
