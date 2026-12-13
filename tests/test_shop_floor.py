@@ -51,7 +51,7 @@ def test_shop_floor_promotes_valid_and_quarantines_rejected(tmp_path: Path) -> N
         """INSERT INTO bloom_steel
            (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
             root_cause_rule, created_at, frequency_count, ticket_status)
-           VALUES ('b-fail', 'model_validate', 'DETACHED_HIERARCHY', 'floating', '{}', '{}', 'attach part', '2026-12-13', 1, 'OPEN')""",
+           VALUES ('b-fail', 'model_validate', 'CUSTOM_UNSYNTHESIZABLE_TRAP', 'unknown trap', '{}', '{}', 'manual fix', '2026-12-13', 1, 'OPEN')""",
     )
     conn.commit()
     conn.close()
@@ -166,3 +166,70 @@ def test_shop_floor_execute_live_graceful_offline_escalation_and_patch_synthesis
     c.close()
     assert json.loads(golden)["fixed"] is True
     assert bt_cnt >= 1
+
+
+def test_shop_floor_rung0_synthesizer_and_ephemeral_llama_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sf = _load_shop_floor()
+    db_path = tmp_path / "rag2.sqlite"
+    sop_path = tmp_path / "SOP.md"
+    sop_path.write_text("# SOP\n\n## 5. NEGATIVE RULES\n\n## 6. End\n", encoding="utf-8")
+
+    conn = ensure_rag2_db(db_path)
+    tkt = {
+        "schema": "mule.shop_ticket/v1",
+        "fault": {"layer": "L3_VISUAL", "gate": "model_validate", "code": "COPLANAR_Z_FIGHT", "severity": "ERROR", "message": "coplanar"},
+        "locus": {"target_file": "ship.geo.json", "entity_or_bone": "wing", "measured": {"delta_px": 0.0001, "axis": "x"}},
+        "remediation": {},
+    }
+    conn.execute(
+        """INSERT INTO bloom_steel
+           (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
+            root_cause_rule, repo_path, ai_family, created_at, frequency_count, ticket_status)
+           VALUES ('b-syn', 'model_validate', 'COPLANAR_Z_FIGHT', 'coplanar', ?, '{}', 'offset wing', 'demo_bedrock', 'antigravity', '2026-12-13', 3, 'OPEN')""",
+        (json.dumps(tkt),),
+    )
+    conn.commit()
+    conn.close()
+
+    res = sf.run_shop_floor(
+        limit=5,
+        engine="bedrock",
+        db_path=db_path,
+        sop_path=sop_path,
+        tests_dir=tmp_path / "tests",
+        deterministic_verify_fn=lambda item, chosen: (True, "ok"),
+    )
+    assert res["promoted"] == ["b-syn"]
+    assert res["rung_counts"]["rung_0"] == 1
+    assert res["rung_0_hit_rate"] == 1.0
+
+    # Test _EphemeralLlamaServer start & terminate cleanup
+    fake_llama = tmp_path / "llama-server.exe"
+    fake_llama.write_text("exe", encoding="utf-8")
+    fake_gguf = tmp_path / "qwen-2.5-coder.gguf"
+    fake_gguf.write_bytes(b"gguf")
+    monkeypatch.setenv("FORGE2_LLAMA_SERVER", str(fake_llama))
+    monkeypatch.setenv("FORGE2_MODELS_DIR", str(tmp_path))
+
+    events = []
+
+    class _FakeProc:
+        returncode = None
+        def poll(self):
+            return None
+        def terminate(self):
+            events.append("terminated")
+        def wait(self, timeout=5):
+            events.append("waited")
+        def kill(self):
+            events.append("killed")
+
+    def _fake_popen(cmd, **kw):
+        events.append(cmd)
+        return _FakeProc()
+
+    srv = sf._EphemeralLlamaServer("http://127.0.0.1:59998", popen_fn=_fake_popen, wait_timeout=0.05)
+    with srv:
+        pass
+    assert any("--ctx-size" in e and "4096" in e and "-ngl" in e and "99" in e for e in events if isinstance(e, list))
+    assert "terminated" in events

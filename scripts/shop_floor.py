@@ -27,10 +27,12 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
+from bedrock_forge_2 import os_profile, worker_manager  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 from mule.constrain import to_gbnf, to_json_schema  # noqa: E402
 from mule_protocol.branch_report import record_branch_event  # noqa: E402
 from mule_protocol.smelt import promote_bloom_to_pure_steel  # noqa: E402
+from mule_protocol.ticket import synthesize_patch_from_ticket  # noqa: E402
 
 SEVERITY_RANK = {"CRITICAL": 4, "ERROR": 3, "WARNING": 2, "INFO": 1}
 SUBPROCESS_TIMEOUT_S = 60
@@ -41,12 +43,82 @@ RUNG1_CODES = {"GI_1", "GI_2", "GI_3", "H_PARAM", "MULE", "MANIFEST_UUID", "SING
 def _select_rung(item: Dict[str, Any]) -> int:
     ticket = item.get("shop_ticket") or {}
     rem = ticket.get("remediation") or {}
-    if rem.get("computed_valid_patch"):
+    if rem.get("computed_valid_patch") or synthesize_patch_from_ticket(ticket):
         return 0
     code = str(item.get("error_code") or "").upper()
     if any(c in code for c in RUNG1_CODES):
         return 1
     return 2
+
+
+class _EphemeralLlamaServer:
+    """Starts headless llama-server for Rung 1 if :8080 is offline, and terminates it in __exit__ (0 MB VRAM)."""
+
+    def __init__(
+        self,
+        url: str = "",
+        *,
+        popen_fn: Optional[Callable[..., Any]] = None,
+        wait_timeout: float = 20.0,
+    ) -> None:
+        self.url = (url or os.environ.get("FORGE2_LOCAL_LLM_URL") or "http://127.0.0.1:8080").rstrip("/")
+        self.popen_fn = popen_fn or subprocess.Popen
+        self.wait_timeout = wait_timeout
+        self.proc: Any = None
+
+    def _healthy(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self.url}/health", timeout=1.0) as r:
+                return getattr(r, "status", 200) == 200
+        except Exception:
+            return False
+
+    def __enter__(self) -> "_EphemeralLlamaServer":
+        if self._healthy():
+            return self
+        try:
+            exe = worker_manager.resolve_llama_server(os_profile.detect())
+            inv = worker_manager.discover_models()
+            if not exe or not inv:
+                return self
+            try:
+                spec, _ = worker_manager.match_model("router", inv)
+            except Exception:
+                spec, _ = worker_manager.match_model("coder", inv)
+            port = int(self.url.rsplit(":", 1)[-1].split("/")[0]) if ":" in self.url else 8080
+            cmd = [str(exe), "-m", str(spec.path), "--port", str(port), "--ctx-size", "4096", "-ngl", "99"]
+            self.proc = self.popen_fn(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + self.wait_timeout
+            while time.monotonic() < deadline:
+                if self.proc.poll() is not None:
+                    break
+                if self._healthy():
+                    break
+                time.sleep(0.25)
+        except Exception:
+            pass
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            if self.proc is not None and self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=5)
+                except Exception:
+                    self.proc.kill()
+        finally:
+            try:
+                worker_manager.release_all()
+            except Exception:
+                pass
+
+
+class _NullCtx:
+    def __enter__(self) -> "_NullCtx":
+        return self
+    def __exit__(self, *exc: Any) -> None:
+        pass
 
 
 def _run_in_detached_worktree(repo_dir: Path, fn: Callable[[Path], Tuple[bool, str]]) -> Tuple[bool, str]:
@@ -279,82 +351,175 @@ def run_shop_floor(
     dedup_skipped: List[str] = []
     simulated: List[Dict[str, Any]] = []
     rung_counts = {"rung_0": 0, "rung_1": 0, "rung_2": 0}
+    rung_0_hits = 0
     seen_loci: Set[Tuple[str, str, str]] = set()
 
-    for item in items:
-        t0 = time.monotonic()
-        bid = item["id"]
-        ticket = item["shop_ticket"]
-        locus = ticket.get("locus") or {}
-        locus_sig = (str(item["tool_name"]), str(locus.get("entity_or_bone") or ""), str(item["error_code"]))
-        if locus_sig in seen_loci:
-            dedup_skipped.append(bid)
-            continue
-        seen_loci.add(locus_sig)
+    has_rung1 = execute_live and not dry_run and any(_select_rung(it) == 1 for it in items)
+    with (_EphemeralLlamaServer() if has_rung1 else _NullCtx()):
+        for item in items:
+            t0 = time.monotonic()
+            bid = item["id"]
+            ticket = item["shop_ticket"]
+            locus = ticket.get("locus") or {}
+            locus_sig = (str(item["tool_name"]), str(locus.get("entity_or_bone") or ""), str(item["error_code"]))
+            if locus_sig in seen_loci:
+                dedup_skipped.append(bid)
+                continue
+            seen_loci.add(locus_sig)
 
-        rung = _select_rung(item)
-        rung_counts[f"rung_{rung}"] += 1
-        eff_builder = "local" if rung == 1 else (
-            "claude_code" if (rung == 2 and item.get("ai_family") == "antigravity") else builder_family
-        )
-        eff_inspector = "antigravity" if eff_builder == "claude_code" else inspector_family
+            rung = _select_rung(item)
+            rung_counts[f"rung_{rung}"] += 1
+            eff_builder = "local" if rung == 1 else (
+                "claude_code" if (rung == 2 and item.get("ai_family") == "antigravity") else builder_family
+            )
+            eff_inspector = "antigravity" if eff_builder == "claude_code" else inspector_family
 
-        chosen_block = item["chosen_block"] or "{}"
-        patched = False
-        attempts_used = 0
-        if rung == 0:
-            attempts_used = 1
-            rem_patch = (ticket.get("remediation") or {}).get("computed_valid_patch")
-            if rem_patch:
-                chosen_block = json.dumps(rem_patch, ensure_ascii=False)
-                patched = True
-        elif rung == 1:
-            escalate_to_rung2 = False
-            for attempt in range(1, 3):  # max 2 tries for Rung 1 local specialist
-                attempts_used = attempt
-                if rung1_fn is not None:
-                    ok_r1, cand = rung1_fn(ticket, attempt)
-                    offline = False
-                elif execute_live:
-                    ok_r1, cand, offline = _live_rung1_worker(ticket, attempt)
-                else:
-                    ok_r1, cand, offline = False, "{}", False
-                if ok_r1 and cand:
-                    chosen_block = cand
+            chosen_block = item["chosen_block"] or "{}"
+            patched = False
+            attempts_used = 0
+            if rung == 0:
+                attempts_used = 1
+                rem_patch = (ticket.get("remediation") or {}).get("computed_valid_patch") or synthesize_patch_from_ticket(ticket)
+                if rem_patch:
+                    chosen_block = json.dumps(rem_patch, ensure_ascii=False)
                     patched = True
-                    break
-                if offline:
-                    escalate_to_rung2 = True
-                    break
-            if not patched and escalate_to_rung2:
-                rung = 2
-                rung_counts["rung_2"] += 1
-                eff_builder = "claude_code" if item.get("ai_family") == "antigravity" else builder_family
-                eff_inspector = "antigravity" if eff_builder == "claude_code" else inspector_family
-                for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):
+                    rung_0_hits += 1
+            elif rung == 1:
+                escalate_to_rung2 = False
+                for attempt in range(1, 3):  # max 2 tries for Rung 1 local specialist
+                    attempts_used = attempt
+                    if rung1_fn is not None:
+                        ok_r1, cand = rung1_fn(ticket, attempt)
+                        offline = False
+                    elif execute_live:
+                        ok_r1, cand, offline = _live_rung1_worker(ticket, attempt)
+                    else:
+                        ok_r1, cand, offline = False, "{}", False
+                    if ok_r1 and cand:
+                        chosen_block = cand
+                        patched = True
+                        break
+                    if offline:
+                        escalate_to_rung2 = True
+                        break
+                if not patched and escalate_to_rung2:
+                    rung = 2
+                    rung_counts["rung_2"] += 1
+                    eff_builder = "claude_code" if item.get("ai_family") == "antigravity" else builder_family
+                    eff_inspector = "antigravity" if eff_builder == "claude_code" else inspector_family
+                    for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):
+                        attempts_used = attempt
+                        ok_b, cand = b_fn(ticket, attempt)
+                        if ok_b and cand:
+                            chosen_block = cand
+                            patched = True
+                            break
+            else:
+                for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):  # max 3 attempts
                     attempts_used = attempt
                     ok_b, cand = b_fn(ticket, attempt)
                     if ok_b and cand:
                         chosen_block = cand
                         patched = True
                         break
-        else:
-            for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):  # max 3 attempts
-                attempts_used = attempt
-                ok_b, cand = b_fn(ticket, attempt)
-                if ok_b and cand:
-                    chosen_block = cand
-                    patched = True
-                    break
 
-        if not patched:
-            quarantined.append(bid)
+            if not patched:
+                quarantined.append(bid)
+                if not dry_run:
+                    c = ensure_rag2_db(db_path)
+                    try:
+                        c.execute(
+                            "UPDATE bloom_steel SET ticket_status = 'QUARANTINED', builder_ai_family = ? WHERE id = ?",
+                            (eff_builder, bid),
+                        )
+                        c.commit()
+                    finally:
+                        c.close()
+                    record_branch_event(
+                        tool_branch=str(item["tool_name"]),
+                        ai_family=eff_builder,
+                        model_tier="9B" if rung == 1 else "frontier",
+                        rung=rung,
+                        pass_at_1=0.0,
+                        retry_count=attempts_used,
+                        latency_ms=(time.monotonic() - t0) * 1000.0,
+                        error_code=str(item["error_code"] or "BUILDER_FAIL"),
+                        db_path=db_path,
+                    )
+                else:
+                    simulated.append({"id": bid, "rung": rung, "final_status": "QUARANTINED", "reason": "builder_failed"})
+                continue
+
             if not dry_run:
                 c = ensure_rag2_db(db_path)
                 try:
                     c.execute(
-                        "UPDATE bloom_steel SET ticket_status = 'QUARANTINED', builder_ai_family = ? WHERE id = ?",
-                        (eff_builder, bid),
+                        "UPDATE bloom_steel SET ticket_status = 'PATCHED', chosen_args_json = ?, builder_ai_family = ? WHERE id = ?",
+                        (chosen_block, eff_builder, bid),
+                    )
+                    c.commit()
+                finally:
+                    c.close()
+
+            det_ok, det_reason = v_fn(item, chosen_block)
+            insp = i_fn(ticket, chosen_block, eff_builder, eff_inspector)
+            verdict = str(insp.get("verdict") or "REJECT").upper()
+            if not det_ok or verdict != "APPROVE":
+                quarantined.append(bid)
+                if not dry_run:
+                    c = ensure_rag2_db(db_path)
+                    try:
+                        c.execute(
+                            "UPDATE bloom_steel SET ticket_status = 'QUARANTINED', inspector_ai_family = ? WHERE id = ?",
+                            (eff_inspector, bid),
+                        )
+                        c.commit()
+                    finally:
+                        c.close()
+                    record_branch_event(
+                        tool_branch=str(item["tool_name"]),
+                        ai_family=eff_inspector,
+                        model_tier="9B" if rung == 1 else "frontier",
+                        rung=rung,
+                        pass_at_1=0.0,
+                        retry_count=attempts_used,
+                        latency_ms=(time.monotonic() - t0) * 1000.0,
+                        error_code=str(item["error_code"] or "INSPECTOR_REJECT"),
+                        db_path=db_path,
+                    )
+                else:
+                    simulated.append({
+                        "id": bid,
+                        "rung": rung,
+                        "final_status": "QUARANTINED",
+                        "reason": det_reason if not det_ok else insp.get("reason", "rejected"),
+                    })
+                continue
+
+            if not dry_run:
+                c = ensure_rag2_db(db_path)
+                try:
+                    c.execute(
+                        "UPDATE bloom_steel SET ticket_status = 'DUAL_VERIFIED', inspector_ai_family = ? WHERE id = ?",
+                        (eff_inspector, bid),
+                    )
+                    c.commit()
+                finally:
+                    c.close()
+
+                promote_bloom_to_pure_steel(
+                    bid,
+                    db_path=db_path,
+                    sop_path=sop_path if sop_path is not None else (REPO_ROOT / "SOP.md"),
+                    tests_dir=tests_dir if tests_dir is not None else (REPO_ROOT / "tests"),
+                )
+                rung0_patch = _synthesize_rung0_patch(ticket, chosen_block)
+                c = ensure_rag2_db(db_path)
+                try:
+                    c.execute("UPDATE bloom_steel SET ticket_status = 'PURE_STEEL' WHERE id = ?", (bid,))
+                    c.execute(
+                        "UPDATE rag_recipes_fts SET golden_packet_json = ? WHERE error_code = ?",
+                        (rung0_patch, str(item["error_code"] or item["tool_name"])),
                     )
                     c.commit()
                 finally:
@@ -364,106 +529,18 @@ def run_shop_floor(
                     ai_family=eff_builder,
                     model_tier="9B" if rung == 1 else "frontier",
                     rung=rung,
-                    pass_at_1=0.0,
+                    pass_at_1=1.0,
                     retry_count=attempts_used,
                     latency_ms=(time.monotonic() - t0) * 1000.0,
-                    error_code=str(item["error_code"] or "BUILDER_FAIL"),
+                    error_code="",
                     db_path=db_path,
                 )
             else:
-                simulated.append({"id": bid, "rung": rung, "final_status": "QUARANTINED", "reason": "builder_failed"})
-            continue
+                simulated.append({"id": bid, "rung": rung, "final_status": "PURE_STEEL"})
 
-        if not dry_run:
-            c = ensure_rag2_db(db_path)
-            try:
-                c.execute(
-                    "UPDATE bloom_steel SET ticket_status = 'PATCHED', chosen_args_json = ?, builder_ai_family = ? WHERE id = ?",
-                    (chosen_block, eff_builder, bid),
-                )
-                c.commit()
-            finally:
-                c.close()
+            promoted.append(bid)
 
-        det_ok, det_reason = v_fn(item, chosen_block)
-        insp = i_fn(ticket, chosen_block, eff_builder, eff_inspector)
-        verdict = str(insp.get("verdict") or "REJECT").upper()
-        if not det_ok or verdict != "APPROVE":
-            quarantined.append(bid)
-            if not dry_run:
-                c = ensure_rag2_db(db_path)
-                try:
-                    c.execute(
-                        "UPDATE bloom_steel SET ticket_status = 'QUARANTINED', inspector_ai_family = ? WHERE id = ?",
-                        (eff_inspector, bid),
-                    )
-                    c.commit()
-                finally:
-                    c.close()
-                record_branch_event(
-                    tool_branch=str(item["tool_name"]),
-                    ai_family=eff_inspector,
-                    model_tier="9B" if rung == 1 else "frontier",
-                    rung=rung,
-                    pass_at_1=0.0,
-                    retry_count=attempts_used,
-                    latency_ms=(time.monotonic() - t0) * 1000.0,
-                    error_code=str(item["error_code"] or "INSPECTOR_REJECT"),
-                    db_path=db_path,
-                )
-            else:
-                simulated.append({
-                    "id": bid,
-                    "rung": rung,
-                    "final_status": "QUARANTINED",
-                    "reason": det_reason if not det_ok else insp.get("reason", "rejected"),
-                })
-            continue
-
-        if not dry_run:
-            c = ensure_rag2_db(db_path)
-            try:
-                c.execute(
-                    "UPDATE bloom_steel SET ticket_status = 'DUAL_VERIFIED', inspector_ai_family = ? WHERE id = ?",
-                    (eff_inspector, bid),
-                )
-                c.commit()
-            finally:
-                c.close()
-
-            promote_bloom_to_pure_steel(
-                bid,
-                db_path=db_path,
-                sop_path=sop_path if sop_path is not None else (REPO_ROOT / "SOP.md"),
-                tests_dir=tests_dir if tests_dir is not None else (REPO_ROOT / "tests"),
-            )
-            rung0_patch = _synthesize_rung0_patch(ticket, chosen_block)
-            c = ensure_rag2_db(db_path)
-            try:
-                c.execute("UPDATE bloom_steel SET ticket_status = 'PURE_STEEL' WHERE id = ?", (bid,))
-                c.execute(
-                    "UPDATE rag_recipes_fts SET golden_packet_json = ? WHERE error_code = ?",
-                    (rung0_patch, str(item["error_code"] or item["tool_name"])),
-                )
-                c.commit()
-            finally:
-                c.close()
-            record_branch_event(
-                tool_branch=str(item["tool_name"]),
-                ai_family=eff_builder,
-                model_tier="9B" if rung == 1 else "frontier",
-                rung=rung,
-                pass_at_1=1.0,
-                retry_count=attempts_used,
-                latency_ms=(time.monotonic() - t0) * 1000.0,
-                error_code="",
-                db_path=db_path,
-            )
-        else:
-            simulated.append({"id": bid, "rung": rung, "final_status": "PURE_STEEL"})
-
-        promoted.append(bid)
-
+    rung_0_hit_rate = round(rung_0_hits / max(len(items), 1), 4)
     return {
         "ok": True,
         "engine": engine,
@@ -471,6 +548,7 @@ def run_shop_floor(
         "execute_live": execute_live,
         "harvested": len(items),
         "rung_counts": rung_counts,
+        "rung_0_hit_rate": rung_0_hit_rate,
         "dedup_skipped": dedup_skipped,
         "promoted": promoted,
         "quarantined": quarantined,
