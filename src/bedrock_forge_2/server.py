@@ -133,6 +133,14 @@ def forge_status(
         }
         if hunt:
             out["issue_hunter"] = _run_issue_hunter_all(root)
+        rp = Path(__file__).resolve().parent.parent.parent / "data" / "branch_routing.json"
+        if rp.is_file():
+            try:
+                alerts = json.loads(rp.read_text(encoding="utf-8")).get("alerts") or []
+                if alerts:
+                    out["missing_jig_alerts"] = alerts
+            except Exception:
+                pass
         return out
 
     return json.dumps(_bus.run(frame, handler=_probe_status))

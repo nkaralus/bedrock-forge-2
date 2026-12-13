@@ -396,18 +396,122 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
     return findings
 
 
+def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
+    """Battery E: Multi-Bone Kinematic & Molang Jigs across .geo.json, .animation.json, and BP/entities/*.json."""
+    findings: List[Dict[str, Any]] = []
+    entity_dir = project_root / "RP" / "models" / "entity"
+    if entity_dir.is_dir():
+        for geo_path in sorted(entity_dir.glob("*.geo.json")):
+            rel = geo_path.relative_to(project_root).as_posix()
+            try:
+                model = json.loads(geo_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            geos = model.get("minecraft:geometry") or []
+            bones = geos[0].get("bones", []) if geos and isinstance(geos[0], dict) else []
+            by_name = {str(b.get("name") or ""): b for b in bones}
+            for b in bones:
+                bname = str(b.get("name") or "bone")
+                par = b.get("parent")
+                # 1. HIERARCHY_CYCLE_OR_ORPHAN
+                seen_chain = {bname}
+                cur_par = par
+                bad_hier = False
+                while cur_par:
+                    if cur_par not in by_name or cur_par in seen_chain:
+                        bad_hier = True
+                        break
+                    seen_chain.add(cur_par)
+                    cur_par = by_name[cur_par].get("parent")
+                if bad_hier:
+                    findings.append(_emit_hunter_ticket(
+                        layer="L3_VISUAL", gate="BATTERY_E", code="HIERARCHY_CYCLE_OR_ORPHAN",
+                        message=f"Bone {bname} has cyclic or orphan parent {par!r} in {rel}",
+                        project_root=project_root, target_file=rel, entity_or_bone=bname,
+                        measured={"parent": par}, expected_bound="acyclic existing parent bone",
+                    ) if emit else {"code": "HIERARCHY_CYCLE_OR_ORPHAN", "bone": bname, "target": rel})
+
+                # 2. PIVOT_SOCKET_DETACH
+                piv = b.get("pivot")
+                if par and par in by_name and isinstance(piv, list) and len(piv) == 3 and (by_name[par].get("cubes") or []):
+                    pc = by_name[par]["cubes"][0]
+                    po, ps = pc.get("origin", [0, 0, 0]), pc.get("size", [0, 0, 0])
+                    dist = max(0.0, *(max(float(po[k]) - float(piv[k]), float(piv[k]) - (float(po[k]) + float(ps[k]))) for k in range(3)))
+                    if dist > 4.0:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_E", code="PIVOT_SOCKET_DETACH",
+                            message=f"Bone {bname} pivot {piv} detached by {dist:.2f} px from parent {par}",
+                            project_root=project_root, target_file=rel, entity_or_bone=bname,
+                            measured={"pivot": piv, "distance_px": round(dist, 3)},
+                            expected_bound={"parent_socket": [float(po[k]) + float(ps[k]) / 2.0 for k in range(3)]},
+                        ) if emit else {"code": "PIVOT_SOCKET_DETACH", "bone": bname, "target": rel})
+
+    # 3. COMPOUND_KINEMATIC_CLIP & MOLANG_QUERY_OR_LINK_BROKEN in animations & controllers
+    anim_ids: set[str] = set()
+    anim_dir = project_root / "RP" / "animations"
+    if anim_dir.is_dir():
+        for ap in sorted(anim_dir.rglob("*.animation.json")):
+            rel = ap.relative_to(project_root).as_posix()
+            try:
+                adoc = json.loads(ap.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for aname, abody in (adoc.get("animations") or {}).items():
+                anim_ids.add(aname)
+                for bname, bdata in (abody.get("bones") or {}).items():
+                    for ts, rot in (bdata.get("rotation") or {}).items():
+                        if isinstance(rot, list):
+                            if any(isinstance(v, (int, float)) and abs(float(v)) >= 90.0 for v in rot):
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L3_VISUAL", gate="BATTERY_E", code="COMPOUND_KINEMATIC_CLIP",
+                                    message=f"Extreme rotation {rot} on {bname} at {ts}s in {rel}",
+                                    project_root=project_root, target_file=rel, entity_or_bone=bname,
+                                    measured={"rotation": rot, "time": ts}, expected_bound="[-90, 90] deg",
+                                ) if emit else {"code": "COMPOUND_KINEMATIC_CLIP", "bone": bname, "target": rel})
+                            if any(isinstance(v, str) and v.count("(") != v.count(")") for v in rot):
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L2_GATE", gate="BATTERY_E", code="MOLANG_QUERY_OR_LINK_BROKEN",
+                                    message=f"Malformed Molang parentheses in {rel} ({aname}/{bname})",
+                                    project_root=project_root, target_file=rel, entity_or_bone=bname,
+                                    measured={"expr": rot}, expected_bound="balanced Molang expression",
+                                ) if emit else {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "bone": bname, "target": rel})
+
+    # 4. Check RP/entity/*.entity.json animation short-name links
+    rp_ent = project_root / "RP" / "entity"
+    if rp_ent.is_dir() and anim_ids:
+        for ep in sorted(rp_ent.rglob("*.json")):
+            rel = ep.relative_to(project_root).as_posix()
+            try:
+                edoc = json.loads(ep.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            desc = (edoc.get("minecraft:client_entity") or {}).get("description") or {}
+            for short_k, anim_ref in (desc.get("animations") or {}).items():
+                if isinstance(anim_ref, str) and anim_ref.startswith("animation.") and anim_ref not in anim_ids:
+                    findings.append(_emit_hunter_ticket(
+                        layer="L2_GATE", gate="BATTERY_E", code="MOLANG_QUERY_OR_LINK_BROKEN",
+                        message=f"Entity {rel} links missing animation {anim_ref!r} ({short_k})",
+                        project_root=project_root, target_file=rel, entity_or_bone=short_k,
+                        measured={"missing_animation": anim_ref}, expected_bound="existing animation ID",
+                    ) if emit else {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "link": anim_ref, "target": rel})
+
+    return findings
+
+
 def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = True) -> Dict[str, Any]:
     root = Path(project_root)
     a = run_battery_a(root, emit=emit)
     c = run_battery_c(root, check_locks=check_locks, emit=emit)
     d = run_battery_d(root, emit=emit)
+    e = run_battery_e(root, emit=emit)
     return {
         "project": root.name,
         "battery_a_count": len(a),
         "battery_c_count": len(c),
         "battery_d_count": len(d),
-        "total_issues": len(a) + len(c) + len(d),
-        "issues": (a + c + d)[:10],
+        "battery_e_count": len(e),
+        "total_issues": len(a) + len(c) + len(d) + len(e),
+        "issues": (a + c + d + e)[:10],
     }
 
 

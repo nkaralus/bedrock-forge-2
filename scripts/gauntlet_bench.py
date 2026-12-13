@@ -30,6 +30,7 @@ if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
 
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 from mule.constrain import compute_gbnf_forced_token_rate  # noqa: E402
+from mule_protocol.branch_policy import compile_branch_policy  # noqa: E402
 from mule_protocol.branch_report import branch_scorecard, record_branch_event  # noqa: E402
 from mule_protocol.eval_adapter import build_blind_vision_prompt  # noqa: E402
 from mule_protocol.ticket import emit_shop_ticket  # noqa: E402
@@ -258,8 +259,7 @@ def run_gauntlet(
                 os.environ["FORGE2_PROJECTS"] = old_proj
 
     yield_rate = round(first_pass_yields / max(1, int(fixtures)), 4)
-    sc = branch_scorecard(db_path=db_path)
-    routing_doc = compute_branch_routing(sc)
+    routing_doc = compile_branch_policy(db_path=db_path, out_paths=[odir / "branch_routing.json"])
 
     baseline = {
         "ok": True,
@@ -274,7 +274,6 @@ def run_gauntlet(
     baseline_path = odir / "gauntlet_baseline.json"
     routing_path = odir / "branch_routing.json"
     baseline_path.write_text(json.dumps(baseline, indent=2), encoding="utf-8", newline="\n")
-    routing_path.write_text(json.dumps(routing_doc, indent=2), encoding="utf-8", newline="\n")
 
     return {
         **baseline,
