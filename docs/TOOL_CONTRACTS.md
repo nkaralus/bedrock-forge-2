@@ -310,7 +310,9 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 **Parameters**
 
-_No parameters._
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `hunt` | boolean |  | false |  |
 
 **Returns**
 

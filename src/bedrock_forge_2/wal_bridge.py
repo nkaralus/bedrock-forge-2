@@ -250,3 +250,53 @@ def build_rag_remediation(gate: str, error: str, rag2_url: str = "") -> Dict[str
     if top_fixes:
         out["verified_recipes"] = top_fixes[:3]
     return out
+
+
+def build_shop_ticket(
+    *,
+    layer: str,
+    gate: str,
+    code: str,
+    message: str,
+    root: Optional[Path] = None,
+    target_file: str = "",
+    entity_or_bone: str = "",
+    measured: Any = None,
+    expected_bound: Any = None,
+    model_fingerprint: str = "",
+    rag2_url: str = "",
+    next_tool_hint: str = "",
+) -> Dict[str, Any]:
+    """Build a canonical mule.shop_ticket/v1 rejection payload for bedrock-forge-2."""
+    rev, sha = current_state(root)
+    rem = build_rag_remediation(gate, message, rag2_url=rag2_url)
+    tid = "tkt-" + hashlib.sha256(f"{layer}|{code}|{entity_or_bone}|{target_file}|{message[:160]}".encode()).hexdigest()[:16]
+    return {
+        "schema": "mule.shop_ticket/v1",
+        "ticket_id": tid,
+        "state_anchor": {
+            "engine": "bedrock-forge-2",
+            "base_revision": rev,
+            "scene_sha256": sha,
+            "model_fingerprint": model_fingerprint,
+        },
+        "fault": {
+            "layer": layer,
+            "gate": gate,
+            "code": code,
+            "severity": "ERROR",
+            "message": message[:600],
+        },
+        "locus": {
+            "target_file": target_file,
+            "node_ip": "",
+            "entity_or_bone": entity_or_bone,
+            "measured": measured,
+            "expected_bound": expected_bound,
+        },
+        "remediation": {
+            "computed_valid_patch": rem.get("computed_valid_patch"),
+            "top_rag_recipes": rem.get("verified_recipes", [])[:3],
+            "next_tool_hint": next_tool_hint,
+        },
+    }

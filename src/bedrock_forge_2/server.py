@@ -78,9 +78,38 @@ def _probe(url: str) -> bool:
         return False
 
 
+def _run_issue_hunter(project_root: Path) -> Dict[str, Any]:
+    """Run scripts/issue_hunter.py post-export / on-demand audit without adding an 11th MCP tool."""
+    import importlib.util
+    ih_path = Path(__file__).resolve().parent.parent.parent / "scripts" / "issue_hunter.py"
+    if not ih_path.is_file():
+        return {"total_issues": 0, "issues": []}
+    spec = importlib.util.spec_from_file_location("issue_hunter", ih_path)
+    if not spec or not spec.loader:
+        return {"total_issues": 0, "issues": []}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.hunt_project(project_root, check_locks=False, emit=True)
+
+
+def _run_issue_hunter_all(projects_root: Path) -> Dict[str, Any]:
+    import importlib.util
+    ih_path = Path(__file__).resolve().parent.parent.parent / "scripts" / "issue_hunter.py"
+    if not ih_path.is_file():
+        return {"projects_scanned": 0, "total_issues": 0, "results": []}
+    spec = importlib.util.spec_from_file_location("issue_hunter", ih_path)
+    if not spec or not spec.loader:
+        return {"projects_scanned": 0, "total_issues": 0, "results": []}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.hunt_all(projects_root, check_locks=False, emit=True)
+
+
 @mcp.tool()
 @harnessed("forge_status")
-def forge_status() -> str:
+def forge_status(
+    hunt: Annotated[bool, Field(description="If true, run zero-LLM Issue Hunter probes (Battery A & C) across projects.")] = False,
+) -> str:
     """Report resolved paths, bus nodes, existing projects and whether the vision and RAG 2 servers answer.
 
     WHEN TO USE: first call of a session, or when a path or service problem is suspected.
@@ -92,17 +121,25 @@ def forge_status() -> str:
     models = {k: v.to_dict() for k, v in worker_manager.discover_models().items()}
     llama_exe = worker_manager.resolve_llama_server(p)
     frame = _bus.frame("env_probe", "%EnvProbe")
-    return json.dumps(_bus.run(frame, handler=lambda: {
-        "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
-        "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
-        "llama_server": str(llama_exe) if llama_exe else None, "models": models,
-        "recent_usage_summary": usage_log.recent_usage_summary(10),
-        "loops": harness.detect_loops(usage_log.read_recent(50)),
-        "sop": sop.summary()}))
+
+    def _probe_status() -> Dict[str, Any]:
+        out: Dict[str, Any] = {
+            "profile": p.to_dict(), "subnet": "10.2.2.0/24", "projects": projects,
+            "eyes_up": _probe(f"{p.eyes_url}/health"), "rag2_up": _probe(f"{p.rag2_url}/api/rag2/manifest"),
+            "llama_server": str(llama_exe) if llama_exe else None, "models": models,
+            "recent_usage_summary": usage_log.recent_usage_summary(10),
+            "loops": harness.detect_loops(usage_log.read_recent(50)),
+            "sop": sop.summary(),
+        }
+        if hunt:
+            out["issue_hunter"] = _run_issue_hunter_all(root)
+        return out
+
+    return json.dumps(_bus.run(frame, handler=_probe_status))
 
 
 def _refinery_query(url: str, query: str, limit: int = 3) -> Dict[str, Any]:
-    """Query RAG 2 Forge Refinery for top 3 relevant verified fixes (pure_steel, rag_recipes_fts, bloom_traps)."""
+    """Query RAG 2 Forge Refinery for top 3 relevant verified fixes + unfixed issue_hunter tickets."""
     try:
         qs = urllib.parse.urlencode({"q": query, "limit": min(limit, 3)})
         with urllib.request.urlopen(f"{url}/api/refinery/query?{qs}", timeout=4) as r:
@@ -112,10 +149,11 @@ def _refinery_query(url: str, query: str, limit: int = 3) -> Dict[str, Any]:
                     "pure_steel": list(data.get("pure_steel") or [])[:3],
                     "bloom_traps": list(data.get("bloom_traps") or [])[:3],
                     "recipes": list(data.get("recipes") or [])[:3],
+                    "issue_hunter_tickets": list(data.get("issue_hunter_tickets") or [])[:5],
                 }
     except Exception:
         pass
-    return {"pure_steel": [], "bloom_traps": [], "recipes": []}
+    return {"pure_steel": [], "bloom_traps": [], "recipes": [], "issue_hunter_tickets": []}
 
 
 @mcp.tool()
@@ -228,7 +266,22 @@ def model_validate(
         res = {**rep.to_dict(), "fingerprint": _project_fp(root, model)}
         wal_bridge.sync_geo_nodes(model)
         if not rep.ok:
-            res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]), rag2_url=os_profile.detect().rag2_url)
+            rurl = os_profile.detect().rag2_url
+            res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]), rag2_url=rurl)
+            res["shop_ticket"] = wal_bridge.build_shop_ticket(
+                layer="L3_VISUAL",
+                gate="model_validate",
+                code="MODEL_VALIDATE_FAIL",
+                message="; ".join(rep.errors[:5]),
+                root=root,
+                target_file=model_file,
+                entity_or_bone=Path(model_file).stem,
+                measured={"errors": rep.errors[:5], "bounds": rep.to_dict().get("bounds")},
+                expected_bound="valid Bedrock geometry, UV, and texture_set",
+                model_fingerprint=res["fingerprint"],
+                rag2_url=rurl,
+                next_tool_hint="studio_build(op='patch_rig') or model_validate",
+            )
         return res
 
     paths = tuple(p for p in (model_file, block_file, local_lighting_file) if p)
@@ -307,8 +360,23 @@ def visual_gate_check(
     def verify(v: eyes.Verdict) -> None:
         if not v.passed:
             wal_bridge.record_checkpoint(root, "visual_gate_check", status="REJECTED", summary=v.reason, slot="SLOT_4_JUDGE")
-            rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason, rag2_url=os_profile.detect().rag2_url)
-            raise ValueError(f"visual gate FAILED: {v.reason} | rag_remediation={json.dumps(rem)}")
+            rurl = os_profile.detect().rag2_url
+            rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason, rag2_url=rurl)
+            tkt = wal_bridge.build_shop_ticket(
+                layer="L3_VISUAL",
+                gate="visual_gate_check",
+                code="VISUAL_GATE_FAIL",
+                message=v.reason,
+                root=root,
+                target_file=model_file,
+                entity_or_bone=stem,
+                measured={"reason": v.reason, "kind": kind},
+                expected_bound="passed visual & deterministic quality gate",
+                model_fingerprint=gate_fp,
+                rag2_url=rurl,
+                next_tool_hint="studio_build(op='paint_pbr') or studio_build(op='patch_rig')",
+            )
+            raise ValueError(f"visual gate FAILED: {v.reason} | rag_remediation={json.dumps(rem)} | shop_ticket={json.dumps(tkt)}")
 
     critique: list = []
 
@@ -361,7 +429,8 @@ def export_model(project: Project, model_file: ModelFile,
                    handler=lambda: pack.export_model(root, model, export_name))
     wal_bridge.sync_geo_nodes(model)
     wal_bridge.record_mutation(root, "export_model", rel)
-    return json.dumps({"exported": rel, "fingerprint": fp})
+    hunt_res = _run_issue_hunter(root)
+    return json.dumps({"exported": rel, "fingerprint": fp, "issue_hunter": hunt_res})
 
 
 @mcp.tool()
@@ -515,7 +584,10 @@ def studio_build(
             raise
         if paths:
             wal_bridge.record_mutation(root, f"studio_build:{op}", ",".join(sorted(plan.writes)[:4]))
-        return {**plan.result, "wrote": sorted(plan.writes)}
+        out = {**plan.result, "wrote": sorted(plan.writes)}
+        if op in ("compile_geo", "compile_entity"):
+            out["issue_hunter"] = _run_issue_hunter(root)
+        return out
 
     def _restore() -> None:
         for rel, text in previous.items():
@@ -629,6 +701,7 @@ def forge_guide(
                                "tool call order, (2) rules that apply, (3) traps to avoid. Max 12 lines.")
                 out.update({"model_role": model_role, "briefing": brief, "pure_steel": refinery["pure_steel"][:3],
                             "bloom_traps": refinery["bloom_traps"][:3], "rag_recipes": refinery.get("recipes", [])[:3],
+                            "issue_hunter_tickets": refinery.get("issue_hunter_tickets", [])[:5],
                             "patterns": merged_patterns, "contracts": contract_hits,
                             "recent_usage_summary": usage_log.recent_usage_summary(10), "guidance": ask(plan_prompt),
                             "drafted_specs": guide.draft_specs(_chat_ask(model_role, "studio_steps"), task, brief, root)})

@@ -252,7 +252,7 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
           ["Nothing exported yet.", "A model changed after its visual pass.", "A fenced identifier anywhere in the pack."],
           {"project": EX, "version": "0.1.0"}),
     _tool("forge_status", "First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags.",
-          obj({}), _out({"profile": {"type": "object"}, "subnet": string(), "projects": arr(string()), "eyes_up": boolean(),
+          obj({"hunt": boolean(False)}), _out({"profile": {"type": "object"}, "subnet": string(), "projects": arr(string()), "eyes_up": boolean(),
                          "rag2_up": boolean(), "models": {"type": "object"}, "recent_usage_summary": {"type": "object"},
                          "loops": arr({"type": "object"})}, ["profile", "subnet", "projects", "eyes_up", "rag2_up", "loops"]),
           ["Read-only.", "loops lists repeated rejections and repeated calls from ai_usage.jsonl."], ["Services down are reported, not raised."],

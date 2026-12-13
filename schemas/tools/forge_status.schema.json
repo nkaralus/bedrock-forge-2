@@ -7,7 +7,12 @@
   "when": "First call of a session or when a path/service problem is suspected: resolved paths, workers, RAG 2, loop flags.",
   "inputs": {
     "type": "object",
-    "properties": {},
+    "properties": {
+      "hunt": {
+        "type": "boolean",
+        "default": false
+      }
+    },
     "additionalProperties": false
   },
   "outputs": {
