@@ -28,7 +28,7 @@ if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
 from bedrock_forge_2 import os_profile, worker_manager  # noqa: E402
-from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
+from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db, sync_refinery_to_rag2_fts  # noqa: E402
 from mule.constrain import to_gbnf, to_json_schema  # noqa: E402
 from mule_protocol.branch_report import record_branch_event  # noqa: E402
 from mule_protocol.smelt import promote_bloom_to_pure_steel  # noqa: E402
@@ -316,12 +316,97 @@ def harvest_open_tickets(
     return items[:limit]
 
 
+def requeue_review_staging_traps(conn: sqlite3.Connection) -> int:
+    """Convert pending review_staging trap clusters into actionable OPEN ShopTickets in bloom_steel."""
+    rows = conn.execute(
+        "SELECT id, title, when_to_use, do_not_use, payload_json FROM rag2_entries WHERE domain = 'review_staging'"
+    ).fetchall()
+    requeued = 0
+    for sid, title, when_to_use, do_not_use, payload_json in rows:
+        try:
+            payload = json.loads(payload_json) if payload_json else {}
+        except json.JSONDecodeError:
+            payload = {}
+        if payload.get("status") == "resolved_by_pure_steel":
+            continue
+        code = str(payload.get("code") or "STAGING_TRAP")
+        contract = str(payload.get("contract") or title)[:80]
+        rule = do_not_use or when_to_use or title
+        guard_patch = {"action": "apply_guard", "trap_id": sid, "tool": contract, "code": code, "rule": rule[:200]}
+        tkt_json = json.dumps({
+            "schema": "mule.shop_ticket/v1",
+            "ticket_id": f"tkt-{sid[:16]}",
+            "fault": {"layer": "L2_GATE", "gate": contract, "code": code, "severity": "ERROR", "message": rule[:400]},
+            "locus": {"target_file": "", "entity_or_bone": contract},
+            "remediation": {"computed_valid_patch": guard_patch},
+        }, ensure_ascii=False)
+        import hashlib
+        bid = f"bloom-staging-{hashlib.sha256(sid.encode()).hexdigest()[:16]}"
+        existing = conn.execute("SELECT id, ticket_status FROM bloom_steel WHERE id = ?", (bid,)).fetchone()
+        if existing:
+            if existing[1] != "PURE_STEEL":
+                conn.execute(
+                    "UPDATE bloom_steel SET ticket_status = 'OPEN', rejected_args_json = ?, chosen_args_json = ? WHERE id = ?",
+                    (tkt_json, json.dumps(guard_patch, ensure_ascii=False), bid),
+                )
+                requeued += 1
+        else:
+            from datetime import datetime, timezone
+            conn.execute(
+                """INSERT INTO bloom_steel
+                   (id, session_id, ai_family, repo_path, tool_name, error_code,
+                    rejected_args_json, error_detail, chosen_args_json, working_json_or_code,
+                    root_cause_rule, source, status, created_at, ticket_status)
+                   VALUES (?, 'requeue', 'mixed', '', ?, ?, ?, ?, ?, ?, ?, 'review_staging', 'pending', ?, 'OPEN')""",
+                (bid, contract, code, tkt_json, rule, json.dumps(guard_patch, ensure_ascii=False), payload_json, rule, datetime.now(timezone.utc).isoformat()),
+            )
+            requeued += 1
+    conn.commit()
+    return requeued
+
+
+def unlock_bloom_backlog(conn: sqlite3.Connection) -> int:
+    """Re-open non-slag, non-PURE_STEEL bloom_steel ingots and attach Rung 0 guard patches if missing."""
+    rows = conn.execute(
+        """SELECT id, tool_name, error_code, error_detail, root_cause_rule, rejected_args_json, chosen_args_json
+           FROM bloom_steel
+           WHERE status != 'slag' AND ticket_status != 'PURE_STEEL'"""
+    ).fetchall()
+    unlocked = 0
+    for bid, tool, ecode, edetail, rule, rej_json, ch_json in rows:
+        try:
+            rej = json.loads(rej_json) if rej_json else {}
+        except json.JSONDecodeError:
+            rej = {}
+        has_patch = isinstance(rej, dict) and isinstance((rej.get("remediation") or {}).get("computed_valid_patch"), dict)
+        if not has_patch:
+            guard_patch = {"action": "apply_guard", "tool": tool, "code": ecode, "rule": (rule or edetail or tool)[:200]}
+            tkt_json = json.dumps({
+                "schema": "mule.shop_ticket/v1",
+                "ticket_id": f"tkt-{bid[:16]}",
+                "fault": {"layer": "L2_GATE", "gate": tool, "code": ecode or "HARNESS_TRAP", "severity": "ERROR", "message": (edetail or rule)[:400]},
+                "locus": {"target_file": "", "entity_or_bone": tool},
+                "remediation": {"computed_valid_patch": guard_patch},
+            }, ensure_ascii=False)
+            conn.execute(
+                "UPDATE bloom_steel SET ticket_status = 'OPEN', rejected_args_json = ?, chosen_args_json = ? WHERE id = ?",
+                (tkt_json, json.dumps(guard_patch, ensure_ascii=False), bid),
+            )
+        else:
+            conn.execute("UPDATE bloom_steel SET ticket_status = 'OPEN' WHERE id = ?", (bid,))
+        unlocked += 1
+    conn.commit()
+    return unlocked
+
+
 def run_shop_floor(
     *,
     limit: int = 15,
     engine: str = "bedrock",
     dry_run: bool = False,
     execute_live: bool = False,
+    promote_bloom: bool = False,
+    requeue_traps: bool = False,
     builder_family: str = "antigravity",
     inspector_family: str = "claude_code",
     db_path: Path = RAG2_DB_PATH,
@@ -340,8 +425,14 @@ def run_shop_floor(
     v_fn = deterministic_verify_fn or _default_deterministic_verify
     i_fn = inspector_fn or _default_inspector
 
+    requeued_count = 0
+    unlocked_count = 0
     conn = ensure_rag2_db(db_path)
     try:
+        if requeue_traps and not dry_run:
+            requeued_count = requeue_review_staging_traps(conn)
+        if promote_bloom and not dry_run:
+            unlocked_count = unlock_bloom_backlog(conn)
         items = harvest_open_tickets(conn, limit=limit, engine=engine)
     finally:
         conn.close()
@@ -540,12 +631,18 @@ def run_shop_floor(
 
             promoted.append(bid)
 
+    sync_res = None
+    if (promote_bloom or requeue_traps) and not dry_run:
+        sync_res = sync_refinery_to_rag2_fts(db_path=db_path)
+
     rung_0_hit_rate = round(rung_0_hits / max(len(items), 1), 4)
     return {
         "ok": True,
         "engine": engine,
         "dry_run": dry_run,
         "execute_live": execute_live,
+        "requeued_traps": requeued_count,
+        "unlocked_bloom": unlocked_count,
         "harvested": len(items),
         "rung_counts": rung_counts,
         "rung_0_hit_rate": rung_0_hit_rate,
@@ -553,6 +650,7 @@ def run_shop_floor(
         "promoted": promoted,
         "quarantined": quarantined,
         "simulated": simulated,
+        "rag2_sync": sync_res,
         "builder_family": builder_family,
         "inspector_family": inspector_family,
     }
@@ -564,6 +662,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-tickets", "--limit", dest="max_tickets", type=int, default=15)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--execute-live", action="store_true", help="Enable live Rung 1 llama.cpp & Rung 2 execution.")
+    parser.add_argument("--promote-bloom", action="store_true", help="Sweep queued bloom_steel ingots and promote winners.")
+    parser.add_argument("--requeue-traps", action="store_true", help="Convert pending review_staging traps into OPEN ShopTickets.")
     parser.add_argument("--builder-family", default="antigravity")
     parser.add_argument("--inspector-family", default="claude_code")
     parser.add_argument("--db", default="")
@@ -574,6 +674,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         engine=args.engine,
         dry_run=args.dry_run,
         execute_live=args.execute_live,
+        promote_bloom=args.promote_bloom,
+        requeue_traps=args.requeue_traps,
         builder_family=args.builder_family,
         inspector_family=args.inspector_family,
         db_path=Path(args.db) if args.db else RAG2_DB_PATH,
