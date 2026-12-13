@@ -6,11 +6,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -24,6 +28,8 @@ if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
+from mule.constrain import to_gbnf, to_json_schema  # noqa: E402
+from mule_protocol.branch_report import record_branch_event  # noqa: E402
 from mule_protocol.smelt import promote_bloom_to_pure_steel  # noqa: E402
 
 SEVERITY_RANK = {"CRITICAL": 4, "ERROR": 3, "WARNING": 2, "INFO": 1}
@@ -82,12 +88,62 @@ def _default_builder(ticket: Dict[str, Any], attempt: int) -> Tuple[bool, str]:
     return False, "{}"
 
 
-def _default_rung1_specialist(ticket: Dict[str, Any], attempt: int) -> Tuple[bool, str]:
-    """Rung 1 local specialist (Qwen 2.5 Coder under mule.constrain.to_json_schema, max 2 tries)."""
+def _live_rung1_worker(
+    ticket: Dict[str, Any],
+    attempt: int,
+    *,
+    llm_url: Optional[str] = None,
+) -> Tuple[bool, str, bool]:
+    """Call local llama.cpp endpoint with dynamic per-call GBNF clamps; returns (ok, json_str, offline)."""
     rem = ticket.get("remediation") or {}
     if rem.get("computed_valid_patch"):
-        return True, json.dumps(rem["computed_valid_patch"], ensure_ascii=False)
-    return False, "{}"
+        return True, json.dumps(rem["computed_valid_patch"], ensure_ascii=False), False
+    url = (llm_url or os.environ.get("FORGE2_LOCAL_LLM_URL") or "http://127.0.0.1:8080").rstrip("/")
+    grammar_str = to_gbnf(ticket_context=ticket)
+    schema_obj = to_json_schema(ticket_context=ticket)
+    fault = ticket.get("fault") or {}
+    locus = ticket.get("locus") or {}
+    body = json.dumps({
+        "messages": [{
+            "role": "user",
+            "content": (
+                f"/no_think\nFix {fault.get('code')} at {locus.get('entity_or_bone')} "
+                f"in {locus.get('target_file')}: {fault.get('message', '')[:200]}"
+            ),
+        }],
+        "temperature": 0,
+        "max_tokens": 256,
+        "grammar": grammar_str,
+        "response_format": {"type": "json_schema", "json_schema": {"schema": schema_obj}},
+    }).encode("utf-8")
+    req = urllib.request.Request(f"{url}/v1/chat/completions", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            resp = json.loads(r.read())
+        content = resp["choices"][0]["message"]["content"].strip()
+        json.loads(content)
+        return True, content, False
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return False, "{}", True
+    except Exception:
+        return False, "{}", False
+
+
+def _synthesize_rung0_patch(ticket: Dict[str, Any], chosen_block: str) -> str:
+    """Ensure a valid JSON computed_valid_patch is stored in rag_recipes_fts for future Rung 0 resolution."""
+    try:
+        doc = json.loads(chosen_block)
+        if isinstance(doc, dict) and doc:
+            return json.dumps(doc, ensure_ascii=False)
+    except Exception:
+        pass
+    fault = ticket.get("fault") or {}
+    locus = ticket.get("locus") or {}
+    return json.dumps({
+        "action": "patch_rig",
+        "code": fault.get("code", ""),
+        "target": locus.get("entity_or_bone", ""),
+    }, ensure_ascii=False)
 
 
 def _default_inspector(
@@ -193,6 +249,7 @@ def run_shop_floor(
     limit: int = 15,
     engine: str = "bedrock",
     dry_run: bool = False,
+    execute_live: bool = False,
     builder_family: str = "antigravity",
     inspector_family: str = "claude_code",
     db_path: Path = RAG2_DB_PATH,
@@ -208,7 +265,6 @@ def run_shop_floor(
         raise ValueError("builder_family and inspector_family must differ for cross-family Dual-Inspector Gate")
 
     b_fn = builder_fn or _default_builder
-    r1_fn = rung1_fn or _default_rung1_specialist
     v_fn = deterministic_verify_fn or _default_deterministic_verify
     i_fn = inspector_fn or _default_inspector
 
@@ -226,6 +282,7 @@ def run_shop_floor(
     seen_loci: Set[Tuple[str, str, str]] = set()
 
     for item in items:
+        t0 = time.monotonic()
         bid = item["id"]
         ticket = item["shop_ticket"]
         locus = ticket.get("locus") or {}
@@ -244,20 +301,46 @@ def run_shop_floor(
 
         chosen_block = item["chosen_block"] or "{}"
         patched = False
+        attempts_used = 0
         if rung == 0:
+            attempts_used = 1
             rem_patch = (ticket.get("remediation") or {}).get("computed_valid_patch")
             if rem_patch:
                 chosen_block = json.dumps(rem_patch, ensure_ascii=False)
                 patched = True
         elif rung == 1:
+            escalate_to_rung2 = False
             for attempt in range(1, 3):  # max 2 tries for Rung 1 local specialist
-                ok_r1, cand = r1_fn(ticket, attempt)
+                attempts_used = attempt
+                if rung1_fn is not None:
+                    ok_r1, cand = rung1_fn(ticket, attempt)
+                    offline = False
+                elif execute_live:
+                    ok_r1, cand, offline = _live_rung1_worker(ticket, attempt)
+                else:
+                    ok_r1, cand, offline = False, "{}", False
                 if ok_r1 and cand:
                     chosen_block = cand
                     patched = True
                     break
+                if offline:
+                    escalate_to_rung2 = True
+                    break
+            if not patched and escalate_to_rung2:
+                rung = 2
+                rung_counts["rung_2"] += 1
+                eff_builder = "claude_code" if item.get("ai_family") == "antigravity" else builder_family
+                eff_inspector = "antigravity" if eff_builder == "claude_code" else inspector_family
+                for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):
+                    attempts_used = attempt
+                    ok_b, cand = b_fn(ticket, attempt)
+                    if ok_b and cand:
+                        chosen_block = cand
+                        patched = True
+                        break
         else:
             for attempt in range(1, MAX_ATTEMPTS_PER_TICKET + 1):  # max 3 attempts
+                attempts_used = attempt
                 ok_b, cand = b_fn(ticket, attempt)
                 if ok_b and cand:
                     chosen_block = cand
@@ -276,6 +359,17 @@ def run_shop_floor(
                     c.commit()
                 finally:
                     c.close()
+                record_branch_event(
+                    tool_branch=str(item["tool_name"]),
+                    ai_family=eff_builder,
+                    model_tier="9B" if rung == 1 else "frontier",
+                    rung=rung,
+                    pass_at_1=0.0,
+                    retry_count=attempts_used,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    error_code=str(item["error_code"] or "BUILDER_FAIL"),
+                    db_path=db_path,
+                )
             else:
                 simulated.append({"id": bid, "rung": rung, "final_status": "QUARANTINED", "reason": "builder_failed"})
             continue
@@ -306,6 +400,17 @@ def run_shop_floor(
                     c.commit()
                 finally:
                     c.close()
+                record_branch_event(
+                    tool_branch=str(item["tool_name"]),
+                    ai_family=eff_inspector,
+                    model_tier="9B" if rung == 1 else "frontier",
+                    rung=rung,
+                    pass_at_1=0.0,
+                    retry_count=attempts_used,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    error_code=str(item["error_code"] or "INSPECTOR_REJECT"),
+                    db_path=db_path,
+                )
             else:
                 simulated.append({
                     "id": bid,
@@ -332,12 +437,28 @@ def run_shop_floor(
                 sop_path=sop_path if sop_path is not None else (REPO_ROOT / "SOP.md"),
                 tests_dir=tests_dir if tests_dir is not None else (REPO_ROOT / "tests"),
             )
+            rung0_patch = _synthesize_rung0_patch(ticket, chosen_block)
             c = ensure_rag2_db(db_path)
             try:
                 c.execute("UPDATE bloom_steel SET ticket_status = 'PURE_STEEL' WHERE id = ?", (bid,))
+                c.execute(
+                    "UPDATE rag_recipes_fts SET golden_packet_json = ? WHERE error_code = ?",
+                    (rung0_patch, str(item["error_code"] or item["tool_name"])),
+                )
                 c.commit()
             finally:
                 c.close()
+            record_branch_event(
+                tool_branch=str(item["tool_name"]),
+                ai_family=eff_builder,
+                model_tier="9B" if rung == 1 else "frontier",
+                rung=rung,
+                pass_at_1=1.0,
+                retry_count=attempts_used,
+                latency_ms=(time.monotonic() - t0) * 1000.0,
+                error_code="",
+                db_path=db_path,
+            )
         else:
             simulated.append({"id": bid, "rung": rung, "final_status": "PURE_STEEL"})
 
@@ -347,6 +468,7 @@ def run_shop_floor(
         "ok": True,
         "engine": engine,
         "dry_run": dry_run,
+        "execute_live": execute_live,
         "harvested": len(items),
         "rung_counts": rung_counts,
         "dedup_skipped": dedup_skipped,
@@ -363,6 +485,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--engine", default="bedrock", choices=["bedrock", "all"])
     parser.add_argument("--max-tickets", "--limit", dest="max_tickets", type=int, default=15)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--execute-live", action="store_true", help="Enable live Rung 1 llama.cpp & Rung 2 execution.")
     parser.add_argument("--builder-family", default="antigravity")
     parser.add_argument("--inspector-family", default="claude_code")
     parser.add_argument("--db", default="")
@@ -372,6 +495,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         limit=args.max_tickets,
         engine=args.engine,
         dry_run=args.dry_run,
+        execute_live=args.execute_live,
         builder_family=args.builder_family,
         inspector_family=args.inspector_family,
         db_path=Path(args.db) if args.db else RAG2_DB_PATH,

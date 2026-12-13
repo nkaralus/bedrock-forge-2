@@ -127,3 +127,42 @@ def test_shop_floor_bedrock_scoping_rungs_and_dedup(tmp_path: Path) -> None:
     assert res["dedup_skipped"] == ["b-r1-dup"]
     assert res["rung_counts"]["rung_1"] == 1
     assert "b-cg" not in res["promoted"] and "b-cg" not in res["quarantined"]
+
+
+def test_shop_floor_execute_live_graceful_offline_escalation_and_patch_synthesis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sf = _load_shop_floor()
+    db_path = tmp_path / "rag2.sqlite"
+    sop_path = tmp_path / "SOP.md"
+    sop_path.write_text("# SOP\n\n## 5. NEGATIVE RULES\n\n## 6. End\n", encoding="utf-8")
+    conn = ensure_rag2_db(db_path)
+    conn.execute(
+        """INSERT INTO bloom_steel
+           (id, tool_name, error_code, error_detail, rejected_args_json, chosen_args_json,
+            root_cause_rule, repo_path, ai_family, created_at, frequency_count, ticket_status)
+           VALUES ('b-live', 'model_validate', 'GI_3', 'offline test', '{}', '{}', 'fix gi3', 'demo_bedrock', 'antigravity', '2026-12-13', 4, 'OPEN')"""
+    )
+    conn.commit()
+    conn.close()
+
+    # Point local LLM to a closed port so Rung 1 gracefully escalates to Rung 2
+    monkeypatch.setenv("FORGE2_LOCAL_LLM_URL", "http://127.0.0.1:59999")
+    res = sf.run_shop_floor(
+        limit=5,
+        engine="bedrock",
+        execute_live=True,
+        db_path=db_path,
+        sop_path=sop_path,
+        tests_dir=tmp_path / "tests",
+        builder_fn=lambda tkt, attempt: (True, '{"action":"patch_rig","fixed":true}'),
+        deterministic_verify_fn=lambda item, chosen: (True, "ok"),
+    )
+    assert res["execute_live"] is True
+    assert res["promoted"] == ["b-live"]
+    assert res["rung_counts"]["rung_2"] >= 1
+
+    c = ensure_rag2_db(db_path)
+    golden = c.execute("SELECT golden_packet_json FROM rag_recipes_fts WHERE error_code = 'GI_3'").fetchone()[0]
+    bt_cnt = c.execute("SELECT COUNT(*) FROM branch_telemetry WHERE tool_branch = 'model_validate'").fetchone()[0]
+    c.close()
+    assert json.loads(golden)["fixed"] is True
+    assert bt_cnt >= 1
