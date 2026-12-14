@@ -9,58 +9,8 @@
   "all_compatible": true,
   "bundles": [
     {
-      "bundle": "bedrock_master_block_v1.4.1",
-      "mcaddon": "bedrock_master_block_v1.4.1.mcaddon",
-      "min_engine_version": [
-        1,
-        26,
-        30
-      ],
-      "counts": {
-        "block_ids": 808,
-        "item_ids": 0,
-        "entity_ids": 0,
-        "recipe_ids": 2106,
-        "loot_tables": 1835,
-        "script_entrypoints": 1,
-        "rp_geometries": 28,
-        "rp_textures": 82,
-        "rp_animations": 0
-      },
-      "compatible_with": [
-        "minecraft-tech-crafting-bedrock_v1.3.5",
-        "xero-light-addon-bedrock_v1.1.0"
-      ],
-      "conflicts": []
-    },
-    {
-      "bundle": "minecraft-tech-crafting-bedrock_v1.3.5",
-      "mcaddon": "minecraft-tech-crafting-bedrock_v1.3.5.mcaddon",
-      "min_engine_version": [
-        1,
-        26,
-        30
-      ],
-      "counts": {
-        "block_ids": 49,
-        "item_ids": 157,
-        "entity_ids": 1,
-        "recipe_ids": 77,
-        "loot_tables": 54,
-        "script_entrypoints": 1,
-        "rp_geometries": 3,
-        "rp_textures": 580,
-        "rp_animations": 0
-      },
-      "compatible_with": [
-        "bedrock_master_block_v1.4.1",
-        "xero-light-addon-bedrock_v1.1.0"
-      ],
-      "conflicts": []
-    },
-    {
-      "bundle": "xero-light-addon-bedrock_v1.1.0",
-      "mcaddon": "xero-light-addon-bedrock_v1.1.0.mcaddon",
+      "bundle": "Xero-Light-Addon-bedrock",
+      "mcaddon": "xero-light-addon.mcaddon",
       "min_engine_version": [
         1,
         21,
@@ -78,22 +28,72 @@
         "rp_animations": 0
       },
       "compatible_with": [
-        "bedrock_master_block_v1.4.1",
-        "minecraft-tech-crafting-bedrock_v1.3.5"
+        "minecraft-tech-crafting-bedrock",
+        "bedrock_master_block"
+      ],
+      "conflicts": []
+    },
+    {
+      "bundle": "minecraft-tech-crafting-bedrock",
+      "mcaddon": "minecraft-tech-crafting.mcaddon",
+      "min_engine_version": [
+        1,
+        26,
+        30
+      ],
+      "counts": {
+        "block_ids": 49,
+        "item_ids": 157,
+        "entity_ids": 1,
+        "recipe_ids": 77,
+        "loot_tables": 54,
+        "script_entrypoints": 1,
+        "rp_geometries": 3,
+        "rp_textures": 580,
+        "rp_animations": 0
+      },
+      "compatible_with": [
+        "Xero-Light-Addon-bedrock",
+        "bedrock_master_block"
+      ],
+      "conflicts": []
+    },
+    {
+      "bundle": "bedrock_master_block",
+      "mcaddon": "bedrock_master_block.mcaddon",
+      "min_engine_version": [
+        1,
+        26,
+        30
+      ],
+      "counts": {
+        "block_ids": 808,
+        "item_ids": 0,
+        "entity_ids": 0,
+        "recipe_ids": 2106,
+        "loot_tables": 1835,
+        "script_entrypoints": 1,
+        "rp_geometries": 28,
+        "rp_textures": 82,
+        "rp_animations": 0
+      },
+      "compatible_with": [
+        "Xero-Light-Addon-bedrock",
+        "minecraft-tech-crafting-bedrock"
       ],
       "conflicts": []
     }
   ],
   "pairwise": {
-    "bedrock_master_block_v1.4.1<->minecraft-tech-crafting-bedrock_v1.3.5": {
+    "Xero-Light-Addon-bedrock<->minecraft-tech-crafting-bedrock": {
       "compatible": true,
       "collisions": {}
     },
-    "bedrock_master_block_v1.4.1<->xero-light-addon-bedrock_v1.1.0": {
+    "Xero-Light-Addon-bedrock<->bedrock_master_block": {
       "compatible": true,
       "collisions": {}
     },
-    "minecraft-tech-crafting-bedrock_v1.3.5<->xero-light-addon-bedrock_v1.1.0": {
+    "minecraft-tech-crafting-bedrock<->bedrock_master_block": {
       "compatible": true,
       "collisions": {}
     }

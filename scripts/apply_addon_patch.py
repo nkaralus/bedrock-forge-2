@@ -33,7 +33,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import wal_bridge  # noqa: E402
+from bedrock_forge_2 import addon_rules, wal_bridge  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 
 
@@ -427,6 +427,13 @@ def apply_addon_patch(
         return {"ok": False, "error": f"patch_file not found: {patch_file}"}
 
     ih = _load_script("issue_hunter")
+    rules = addon_rules.load_addon_rules(addon_path)
+    pdir = addon_rules.resolve_patches_dir(addon_path)
+    out_patch = addon_rules.assert_path_contained(
+        Path(verified_out) if verified_out else (pdir / f"{addon_path.name}_verified.patch"),
+        pdir,
+        label="verified_patch",
+    )
     hunks = parse_patch_hunks(patch_file.read_text(encoding="utf-8"))
 
     temp_ctx = None
@@ -456,6 +463,10 @@ def apply_addon_patch(
 
         for idx, h in enumerate(hunks):
             rel = h["file"]
+            rule_errs = addon_rules.check_rulebook_overrides(addon_path, [rel]) if rel else []
+            if rule_errs:
+                rejected.append({"index": idx, "file": rel, "code": h["code"], "reason": rule_errs[0]})
+                continue
             target = work_root / rel
             existed = target.exists()
             before_bytes = target.read_bytes() if (existed and target.is_file()) else None
@@ -473,8 +484,11 @@ def apply_addon_patch(
             after_counts = _measure_worktree(ih, work_root)
             regressed = [k for k in ("A", "C", "D", "E", "F", "parity") if after_counts[k] > cur_counts[k]]
             strictly_decreased = after_counts["total"] < cur_counts["total"]
+            checks_ok, check_errs = (True, [])
+            if strictly_decreased and not regressed and rules.get("local_checks"):
+                checks_ok, check_errs = addon_rules.run_local_checks(work_root, rules)
 
-            if strictly_decreased and not regressed:
+            if strictly_decreased and not regressed and checks_ok:
                 after_text = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
                 udiff = _render_unified_hunk(rel, before_text, after_text)
                 if udiff:
@@ -499,12 +513,11 @@ def apply_addon_patch(
                     "index": idx,
                     "file": rel,
                     "code": h["code"],
-                    "reason": f"battery_regression:{regressed}" if regressed else "no_defect_reduction",
+                    "reason": (check_errs[0] if not checks_ok else (f"battery_regression:{regressed}" if regressed else "no_defect_reduction")),
                     "before_total": cur_counts["total"],
                     "after_total": after_counts["total"],
                 })
 
-        out_patch = Path(verified_out) if verified_out else (REPO_ROOT / "data" / "addon_patches" / f"{addon_path.name}_verified.patch")
         out_patch.parent.mkdir(parents=True, exist_ok=True)
         header_lines = [
             f"# Monotonicity-Verified Patch for {addon_path.name}",

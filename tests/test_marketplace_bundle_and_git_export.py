@@ -73,7 +73,7 @@ def test_build_marketplace_bundle_requires_stamp_and_outputs_all_artifacts(tmp_p
 
     manifest_path = tmp_path / "release_manifest.json"
     db_path = tmp_path / "rag2.sqlite"
-    out_root = tmp_path / "marketplace"
+    out_root = proj / "dist"
 
     # 1. Fail closed when unstamped
     fail_res = bmb.build_marketplace_bundle(proj, manifest_path=manifest_path, out_root=out_root)

@@ -23,15 +23,27 @@ from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 
 
 def _extract_verified_cases(
-    patches_dir: Path,
+    patches_dir: Optional[Path],
     db_path: Path,
 ) -> List[Dict[str, Any]]:
     cases: List[Dict[str, Any]] = []
     seen_keys: set[str] = set()
+    scan_dirs: List[Path] = []
+    if patches_dir is not None and patches_dir.is_dir():
+        scan_dirs.append(patches_dir)
+    cfg_path = REPO_ROOT / "config" / "flagship_addons.json"
+    if cfg_path.is_file():
+        try:
+            for item in (json.loads(cfg_path.read_text(encoding="utf-8")).get("flagships") or []):
+                lp = Path(item.get("local_path") or "")
+                if (lp / "patches").is_dir() and (lp / "patches") not in scan_dirs:
+                    scan_dirs.append(lp / "patches")
+        except Exception:
+            pass
 
-    # 1. Scan data/addon_patches/*_verified.patch for real unified diff recoveries
-    if patches_dir.is_dir():
-        for pf in sorted(patches_dir.glob("*_verified.patch")):
+    # 1. Scan <addon_path>/patches/*_verified.patch for real unified diff recoveries
+    for sdir in scan_dirs:
+        for pf in sorted(sdir.glob("*_verified.patch")):
             txt = pf.read_text(encoding="utf-8", errors="ignore")
             cur_file = ""
             for ln in txt.splitlines():
@@ -124,7 +136,7 @@ def crystallize_tests(
     db_path: Path = RAG2_DB_PATH,
     out_test_file: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    pdir = Path(patches_dir) if patches_dir else (REPO_ROOT / "data" / "addon_patches")
+    pdir = Path(patches_dir) if patches_dir else None
     out_path = Path(out_test_file) if out_test_file else (REPO_ROOT / "tests" / "test_crystallized_regressions.py")
     cases = _extract_verified_cases(pdir, db_path)
 
@@ -137,7 +149,7 @@ def crystallize_tests(
         "import sys",
         "from pathlib import Path",
         "",
-        "from bedrock_forge_2 import wal_bridge",
+        "from bedrock_forge_2 import addon_rules, wal_bridge",
         "",
         "",
         "def _load_ih():",
@@ -183,9 +195,30 @@ def crystallize_tests(
             "",
         ])
 
+    lines.extend([
+        "def test_crystallized_path_invention_trap_and_addon_rule_violation(tmp_path: Path) -> None:",
+        "    import pytest",
+        '    addon = tmp_path / "my_addon"',
+        '    (addon / "patches").mkdir(parents=True)',
+        '    (addon / "dist").mkdir(parents=True)',
+        '    (addon / "FORGE_RULES.json").write_text(json.dumps({',
+        '        "patches_dir": "patches",',
+        '        "dist_dir": "dist",',
+        '        "forbidden_overrides": ["pack_RP/textures/blocks/stone.png"],',
+        '    }), encoding="utf-8")',
+        '    with pytest.raises(addon_rules.PathInventionTrap, match="PATH_INVENTION_TRAP"):',
+        '        addon_rules.resolve_patches_dir(addon, tmp_path / "outside_patches")',
+        '    with pytest.raises(addon_rules.PathInventionTrap, match="PATH_INVENTION_TRAP"):',
+        '        addon_rules.resolve_dist_dir(addon, tmp_path / "outside_dist")',
+        '    errs = addon_rules.check_rulebook_overrides(addon, ["pack_RP/textures/blocks/stone.png"])',
+        '    assert errs and "ADDON_RULE_VIOLATION" in errs[0]',
+        '    assert addon_rules.check_rulebook_overrides(addon, ["pack_RP/textures/blocks/xero_light/stone.png"]) == []',
+        "",
+    ])
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-    return {"ok": True, "cases_crystallized": len(cases), "out_test_file": str(out_path), "case_names": [c["name"] for c in cases]}
+    return {"ok": True, "cases_crystallized": len(cases) + 2, "out_test_file": str(out_path), "case_names": [c["name"] for c in cases] + ["path_invention_trap", "addon_rule_violation"]}
 
 
 def main(argv: Optional[List[str]] = None) -> int:

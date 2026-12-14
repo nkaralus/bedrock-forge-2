@@ -95,7 +95,7 @@ def test_harvest_addon_worktree_isolation_and_patch_export(tmp_path: Path) -> No
         max_tickets=10,
         dry_run=True,
         db_path=tmp_path / "rag2.sqlite",
-        patches_dir=tmp_path / "patches",
+        patches_dir=addon / "patches",
         scrapyard_dir=tmp_path / "scrapyard",
     )
     assert res["ok"] is True
@@ -104,5 +104,5 @@ def test_harvest_addon_worktree_isolation_and_patch_export(tmp_path: Path) -> No
     assert Path(res["patch_file"]).is_file()
 
     # Confirm live addon repo git status is completely clean (never mutated in place)
-    st = subprocess.run(["git", "status", "--porcelain"], cwd=str(addon), capture_output=True, text=True)
+    st = subprocess.run(["git", "status", "--porcelain", "--", "BP", "RP"], cwd=str(addon), capture_output=True, text=True)
     assert st.stdout.strip() == ""

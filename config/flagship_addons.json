@@ -4,6 +4,7 @@
       "name": "Xero-Light-Addon-bedrock",
       "repo_url": "https://github.com/nkaralus/Xero-Light-Addon-bedrock",
       "local_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
+      "rules_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock\\FORGE_RULES.json",
       "focus": "Dynamic Lighting & PBR Surfaces",
       "primary_batteries": ["D", "visual_gate_check"]
     },
@@ -11,6 +12,7 @@
       "name": "minecraft-tech-crafting-bedrock",
       "repo_url": "https://github.com/nkaralus/minecraft-tech-crafting-bedrock",
       "local_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock",
+      "rules_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock\\FORGE_RULES.json",
       "focus": "Tech Machines, Recipes, Loot & @minecraft/server Scripting",
       "primary_batteries": ["F", "check_bp_rp_parity"]
     },
@@ -18,6 +20,7 @@
       "name": "air-ship-mincraft-addon",
       "repo_url": "https://github.com/nkaralus/air-ship-mincraft-addon",
       "local_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon",
+      "rules_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon\\FORGE_RULES.json",
       "focus": "Multi-Bone Articulated Vehicles & Airships",
       "primary_batteries": ["A", "E"]
     },
@@ -25,6 +28,7 @@
       "name": "bedrock_master_block",
       "repo_url": "https://github.com/nkaralus/bedrock_master_block",
       "local_path": "C:\\Users\\Nkara\\bedrock_master_block",
+      "rules_path": "C:\\Users\\Nkara\\bedrock_master_block\\FORGE_RULES.json",
       "focus": "808 Stackable Custom Blocks & Diagonal Slabs",
       "primary_batteries": ["A", "D", "F"]
     }

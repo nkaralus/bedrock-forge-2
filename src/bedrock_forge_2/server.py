@@ -559,6 +559,8 @@ def package_pack(project: Project,
     wal_bridge.check_drift(root)
     frame = _bus.frame("package_pack", "%PackExporter")
     out = _bus.run(frame, handler=_do_package)
+    from . import addon_rules
+    addon_rules.assert_path_contained(out, root / "dist", label="package_pack")
     try:
         import importlib.util as _ilu_rg
         _rg_path = Path(__file__).resolve().parents[2] / "scripts" / "release_gate.py"

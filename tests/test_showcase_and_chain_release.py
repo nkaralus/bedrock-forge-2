@@ -69,7 +69,8 @@ def test_render_showcase_in_marketplace_bundle_and_chain_release(tmp_path: Path)
     subprocess.run(["git", "add", "-A"], cwd=str(proj), check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "init"], cwd=str(proj), check=True, capture_output=True)
 
-    esc_file = tmp_path / "hero_esc.json"
+    (proj / "patches").mkdir(parents=True, exist_ok=True)
+    esc_file = proj / "patches" / "hero_esc.json"
     esc_file.write_text(json.dumps({
         "addon": "hero_addon",
         "escalations": [{"code": "PIVOT_SOCKET_DETACH", "target_file": "pack_RP/models/entity/hero.geo.json"}],
@@ -77,7 +78,7 @@ def test_render_showcase_in_marketplace_bundle_and_chain_release(tmp_path: Path)
 
     dbp = tmp_path / "rag2.sqlite"
     mpath = tmp_path / "release_manifest.json"
-    out_root = tmp_path / "marketplace"
+    out_root = proj / "dist"
 
     # Resolve + chain release -> stamps + builds showcase bundle!
     # First stamp? No, chain_release runs release_gate -> build_marketplace_bundle(render_showcase=True)!

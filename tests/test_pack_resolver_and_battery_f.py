@@ -132,7 +132,7 @@ def test_harvest_addon_scans_pack_bp_rp_and_writes_patch(tmp_path: Path) -> None
         max_tickets=10,
         dry_run=True,
         db_path=tmp_path / "rag2.sqlite",
-        patches_dir=tmp_path / "patches",
+        patches_dir=proj / "patches",
         scrapyard_dir=tmp_path / "scrapyard",
     )
     assert res["ok"] is True

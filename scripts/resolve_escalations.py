@@ -28,6 +28,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
+from bedrock_forge_2 import addon_rules  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH  # noqa: E402
 
 
@@ -53,7 +54,12 @@ def resolve_addon_escalations(
     bundle_out_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     addon_path = Path(addon_path)
-    esc_path = Path(escalations_file) if escalations_file else (REPO_ROOT / "data" / "addon_patches" / f"{addon_path.name}_rung2_escalations.json")
+    pdir = addon_rules.resolve_patches_dir(addon_path)
+    esc_path = addon_rules.assert_path_contained(
+        Path(escalations_file) if escalations_file else (pdir / "rung2_escalations.json"),
+        pdir,
+        label="escalations",
+    )
     if not esc_path.is_file():
         return {"ok": True, "addon": addon_path.name, "skipped": True, "reason": f"no escalations file at {esc_path}", "total": 0, "resolved": 0, "remaining": 0}
 

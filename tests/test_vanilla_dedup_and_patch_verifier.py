@@ -127,7 +127,7 @@ def test_apply_addon_patch_monotonicity_accepts_fix_and_rejects_regression(tmp_p
     )
 
     db_path = tmp_path / "rag2.sqlite"
-    verified_out = tmp_path / "verified.patch"
+    verified_out = proj / "patches" / "verified.patch"
     res = ap.apply_addon_patch(proj, patch_file, dry_run=False, db_path=db_path, verified_out=verified_out)
     assert res["ok"] is True
     assert res["hunks_accepted"] == 2

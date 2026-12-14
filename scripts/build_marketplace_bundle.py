@@ -27,7 +27,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from bedrock_forge_2 import pack_resolver  # noqa: E402
+from bedrock_forge_2 import addon_rules, pack_resolver  # noqa: E402
 
 FORBIDDEN_ARCHIVE_SUFFIXES = (".bak", ".tmp", ".part", ".swp")
 
@@ -233,12 +233,15 @@ def build_marketplace_bundle(
                 pass
 
     slug = re.sub(r"[^a-z0-9_-]+", "-", addon_path.name.lower()).strip("-") or "addon"
-    dest_root = Path(out_root) if out_root else (REPO_ROOT / "dist" / "marketplace")
-    bundle_dir = dest_root / f"{slug}_v{semver}"
-    bundle_dir.mkdir(parents=True, exist_ok=True)
+    rules = addon_rules.load_addon_rules(addon_path)
+    bundle_dir = addon_rules.resolve_dist_dir(addon_path, Path(out_root) if out_root else None)
 
-    mcaddon_out = bundle_dir / f"{slug}_v{semver}.mcaddon"
+    canonical_name = str(rules.get("canonical_mcaddon_name") or f"{slug}_v{semver}.mcaddon")
+    mcaddon_out = addon_rules.assert_path_contained(bundle_dir / canonical_name, bundle_dir, label="mcaddon")
     rg.build_mcaddon_from_addon(addon_path, mcaddon_out)
+    versioned_mcaddon = addon_rules.assert_path_contained(bundle_dir / f"{slug}_v{semver}.mcaddon", bundle_dir, label="versioned_mcaddon")
+    if versioned_mcaddon != mcaddon_out:
+        rg.build_mcaddon_from_addon(addon_path, versioned_mcaddon)
 
     split_packs: List[str] = []
     if bp_root and bp_root.is_dir():

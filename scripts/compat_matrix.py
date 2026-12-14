@@ -13,11 +13,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from bedrock_forge_2 import addon_rules  # noqa: E402
 
 SYMBOL_CATEGORIES = (
     "block_ids",
@@ -134,27 +140,59 @@ def _recompute_sha256sums(bundle_dir: Path) -> None:
     (bundle_dir / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def build_compat_matrix(bundles_dir: Path) -> Dict[str, Any]:
-    bundles_dir = Path(bundles_dir)
-    if not bundles_dir.is_dir():
-        return {"ok": False, "error": f"bundles_dir not found: {bundles_dir}"}
-
-    bundle_entries: List[Dict[str, Any]] = []
-    for sub in sorted(bundles_dir.iterdir()):
-        if not sub.is_dir():
+def _collect_flagship_bundle_entries() -> List[Dict[str, Any]]:
+    cfg_path = REPO_ROOT / "config" / "flagship_addons.json"
+    if not cfg_path.is_file():
+        return []
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    entries: List[Dict[str, Any]] = []
+    for item in cfg.get("flagships") or []:
+        lp = Path(item.get("local_path") or "")
+        if not lp.is_dir():
             continue
-        mcaddons = sorted(sub.glob("*.mcaddon"))
-        if not mcaddons:
-            continue
-        extracted = extract_bundle_symbols(mcaddons[0])
-        bundle_entries.append({
-            "bundle": sub.name,
-            "dir": sub,
-            "mcaddon": mcaddons[0].name,
+        rules = addon_rules.load_addon_rules(lp)
+        dist_dir = addon_rules.resolve_dist_dir(lp)
+        cand = dist_dir / str(rules.get("canonical_mcaddon_name") or f"{lp.name}.mcaddon")
+        if not cand.is_file():
+            mcaddons = sorted(dist_dir.glob("*.mcaddon"))
+            if not mcaddons:
+                continue
+            cand = mcaddons[0]
+        extracted = extract_bundle_symbols(cand)
+        entries.append({
+            "bundle": lp.name,
+            "dir": dist_dir,
+            "mcaddon": cand.name,
             "min_engine_version": extracted["min_engine_version"],
             "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
             "counts": extracted["counts"],
         })
+    return entries
+
+
+def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: Optional[Path] = None) -> Dict[str, Any]:
+    bundle_entries: List[Dict[str, Any]] = []
+    if bundles_dir is not None:
+        bundles_dir = Path(bundles_dir)
+        if not bundles_dir.is_dir():
+            return {"ok": False, "error": f"bundles_dir not found: {bundles_dir}"}
+        for sub in sorted(bundles_dir.iterdir()):
+            if not sub.is_dir():
+                continue
+            mcaddons = sorted(sub.glob("*.mcaddon"))
+            if not mcaddons:
+                continue
+            extracted = extract_bundle_symbols(mcaddons[0])
+            bundle_entries.append({
+                "bundle": sub.name,
+                "dir": sub,
+                "mcaddon": mcaddons[0].name,
+                "min_engine_version": extracted["min_engine_version"],
+                "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
+                "counts": extracted["counts"],
+            })
+    else:
+        bundle_entries = _collect_flagship_bundle_entries()
 
     if not bundle_entries:
         return {"ok": True, "bundles_count": 0, "all_compatible": True, "bundles": []}
@@ -229,7 +267,10 @@ def build_compat_matrix(bundles_dir: Path) -> Dict[str, Any]:
         "pairwise": pairwise,
         "global_collisions": {k: v for k, v in global_collisions.items() if v},
     }
-    out_path = bundles_dir / "COMPATIBILITY_MATRIX.json"
+    out_path = Path(out_matrix_path) if out_matrix_path else (
+        (bundles_dir / "COMPATIBILITY_MATRIX.json") if bundles_dir is not None else (REPO_ROOT / "data" / "COMPATIBILITY_MATRIX.json")
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(matrix, indent=2) + "\n", encoding="utf-8", newline="\n")
     matrix["matrix_path"] = str(out_path)
     return matrix
@@ -237,9 +278,9 @@ def build_compat_matrix(bundles_dir: Path) -> Dict[str, Any]:
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cross-Pack Bedrock Compatibility Matrix.")
-    parser.add_argument("--bundles-dir", default=str(REPO_ROOT / "dist" / "marketplace"))
+    parser.add_argument("--bundles-dir", default="", help="Optional bundles directory; defaults to canonical flagship dist/ folders.")
     args = parser.parse_args(argv)
-    res = build_compat_matrix(Path(args.bundles_dir))
+    res = build_compat_matrix(Path(args.bundles_dir) if args.bundles_dir else None)
     print(json.dumps(res, indent=2))
     return 0 if res.get("ok") else 1
 

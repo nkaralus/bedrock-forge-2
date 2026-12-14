@@ -46,7 +46,7 @@ def test_flagship_addons_config_and_r2_escalation_export(tmp_path: Path) -> None
         max_tickets=10,
         dry_run=True,
         db_path=tmp_path / "rag2.sqlite",
-        patches_dir=tmp_path / "patches",
+        patches_dir=proj / "patches",
         scrapyard_dir=tmp_path / "scrapyard",
     )
     assert res["rung2_escalations"] >= 1

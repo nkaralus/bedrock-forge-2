@@ -59,7 +59,8 @@ def test_coupled_solver_and_resolve_escalations_solver_only(tmp_path: Path) -> N
         "animations": {"animation.mech.walk": {"bones": {"arm": {"rotation": {"0.0": [120.0, 0.0, 0.0]}}}}},
     }, indent=2), encoding="utf-8")
 
-    esc_file = tmp_path / "esc.json"
+    (proj / "patches").mkdir(parents=True, exist_ok=True)
+    esc_file = proj / "patches" / "esc.json"
     esc_file.write_text(json.dumps({
         "addon": "mech_addon",
         "escalations": [

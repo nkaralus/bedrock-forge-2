@@ -24,6 +24,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
+from bedrock_forge_2 import addon_rules  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 
 
@@ -90,6 +91,7 @@ def promote_verified_patch(
     patch_file = Path(patch_file)
 
     ap = _load_script("apply_addon_patch")
+    pdir = addon_rules.resolve_patches_dir(addon_path)
     verify_res = ap.apply_addon_patch(addon_path, patch_file, dry_run=True, db_path=db_path)
     if not verify_res.get("ok"):
         return verify_res
@@ -184,6 +186,18 @@ def promote_verified_patch(
         conn.commit()
     finally:
         conn.close()
+
+    # Append promotion log strictly inside <addon_path>/patches/
+    log_path = pdir / "promotion_log.jsonl"
+    with log_path.open("a", encoding="utf-8", newline="\n") as lf:
+        lf.write(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "addon": addon_path.name,
+            "safety_tag": safety_tag,
+            "commit_sha": commit_sha,
+            "applied_hunks": applied_count,
+            "verified_patch": str(verified_patch),
+        }) + "\n")
 
     return {
         "ok": True,

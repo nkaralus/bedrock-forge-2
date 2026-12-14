@@ -34,7 +34,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import pack_resolver, wal_bridge  # noqa: E402
+from bedrock_forge_2 import addon_rules, pack_resolver, wal_bridge  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 
 PLACEHOLDER_DESCRIPTIONS = {"", "todo", "placeholder", "description", "my pack", "pack description"}
@@ -194,14 +194,21 @@ def build_mcaddon_from_addon(addon_path: Path, out_path: Path) -> Path:
 def verify_release_stamp(
     addon_path: Path,
     *,
-    manifest_path: Path = RELEASE_MANIFEST_PATH,
+    manifest_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Verify the cryptographic release stamp; invalidates automatically if any pack file changed."""
     addon_path = Path(addon_path)
-    if not manifest_path.is_file():
-        return {"valid": False, "reason": "release_manifest_missing"}
-    doc = json.loads(manifest_path.read_text(encoding="utf-8"))
-    rec = (doc.get("releases") or {}).get(addon_path.name)
+    dist_dir = addon_rules.resolve_dist_dir(addon_path)
+    local_stamp = dist_dir / "release_stamp.json"
+    rec = None
+    if manifest_path is not None and Path(manifest_path).is_file():
+        doc = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        rec = (doc.get("releases") or {}).get(addon_path.name)
+    if rec is None and local_stamp.is_file():
+        rec = json.loads(local_stamp.read_text(encoding="utf-8"))
+    if rec is None and RELEASE_MANIFEST_PATH.is_file():
+        doc = json.loads(RELEASE_MANIFEST_PATH.read_text(encoding="utf-8"))
+        rec = (doc.get("releases") or {}).get(addon_path.name)
     if not rec:
         return {"valid": False, "reason": "addon_not_stamped"}
     current_fp = compute_pack_fingerprint(addon_path)
@@ -230,6 +237,13 @@ def run_release_gate(
     ih = _load_script("issue_hunter")
     errors: List[str] = []
 
+    rules = addon_rules.load_addon_rules(addon_path)
+    dist_dir = addon_rules.resolve_dist_dir(addon_path)
+
+    # 0. Per-add-on rulebook forbidden_overrides check
+    rel_files = [p.relative_to(addon_path).as_posix() for p in addon_path.rglob("*") if p.is_file() and ".git" not in p.parts]
+    errors.extend(addon_rules.check_rulebook_overrides(addon_path, rel_files))
+
     # 1. Zero Battery A-F + parity defects
     a = ih.run_battery_a(addon_path, emit=False)
     c = ih.run_battery_c(addon_path, check_locks=False, emit=False)
@@ -245,8 +259,12 @@ def run_release_gate(
     # 2. Manifest & Format Integrity
     errors.extend(validate_manifests_and_icons(addon_path))
 
-    # 3. Clean .mcaddon Archive Hygiene
-    arc_path = Path(mcaddon_path) if mcaddon_path else (REPO_ROOT / "dist" / f"{addon_path.name}-release.mcaddon")
+    # 3. Clean .mcaddon Archive Hygiene (strictly inside <addon_path>/dist/)
+    arc_path = addon_rules.assert_path_contained(
+        Path(mcaddon_path) if mcaddon_path else (dist_dir / str(rules.get("canonical_mcaddon_name") or f"{addon_path.name}.mcaddon")),
+        dist_dir,
+        label="mcaddon",
+    )
     if mcaddon_path is None:
         build_mcaddon_from_addon(addon_path, arc_path)
     errors.extend(inspect_mcaddon_archive(arc_path))
@@ -280,6 +298,8 @@ def run_release_gate(
     }
 
     if stamp:
+        local_stamp_path = dist_dir / "release_stamp.json"
+        local_stamp_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         existing = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {"releases": {}}
         existing.setdefault("releases", {})[addon_path.name] = record

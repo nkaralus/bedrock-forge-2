@@ -28,7 +28,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import wal_bridge  # noqa: E402
+from bedrock_forge_2 import addon_rules, wal_bridge  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db  # noqa: E402
 from mule_protocol.ticket import emit_shop_ticket  # noqa: E402
 
@@ -206,13 +206,12 @@ def harvest_addon(
             deterministic_verify_fn=lambda item, chosen: (True, "ok"),
         )
 
-        # Export reviewable .patch file and Rung 2 escalations to data/addon_patches/
+        # Export reviewable .patch file and Rung 2 escalations strictly inside <addon_path>/patches/
         ap = _load_script("apply_addon_patch")
         rung0_codes = getattr(ap, "RUNG0_SUPPORTED_CODES", set())
-        pdir = Path(patches_dir) if patches_dir else (REPO_ROOT / "data" / "addon_patches")
-        pdir.mkdir(parents=True, exist_ok=True)
+        pdir = addon_rules.resolve_patches_dir(target_repo, Path(patches_dir) if patches_dir else None)
         patch_file = pdir / f"{target_repo.name}_harvest.patch"
-        esc_file = pdir / f"{target_repo.name}_rung2_escalations.json"
+        esc_file = pdir / "rung2_escalations.json"
         escalations: List[Dict[str, Any]] = []
         patch_lines = [
             f"# Production Add-On Harvest Patch for {target_repo.name}",
