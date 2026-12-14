@@ -405,3 +405,60 @@ def check_bp_rp_parity(root: Path) -> List[Dict[str, Any]]:
                             "message": f"Pinned module {mod} uses forbidden -beta version {pinned[mod]}",
                         })
     return errors
+
+
+def build_session_grammar_context(
+    geo_path: Path | str,
+    bus_db_path: Optional[Path | str] = None,
+) -> Dict[str, Any]:
+    """Extract exact valid bone_names, cube_identifiers, bounds, and free subnetbus IPs for GBNF compilation."""
+    gp = Path(geo_path)
+    bone_names: List[str] = []
+    cube_identifiers: List[str] = []
+    tw = th = 0
+    vb_w = vb_h = 0.0
+    if gp.is_file():
+        try:
+            doc = json.loads(gp.read_text(encoding="utf-8"))
+            geos = doc.get("minecraft:geometry") or []
+            if isinstance(geos, list) and geos and isinstance(geos[0], dict):
+                desc = geos[0].get("description") or {}
+                tw = int(desc.get("texture_width") or 0)
+                th = int(desc.get("texture_height") or 0)
+                vb_w = float(desc.get("visible_bounds_width") or 0.0)
+                vb_h = float(desc.get("visible_bounds_height") or 0.0)
+                for b in geos[0].get("bones") or []:
+                    bname = str(b.get("name") or "").strip()
+                    if bname and bname not in bone_names:
+                        bone_names.append(bname)
+                    for idx, _c in enumerate(b.get("cubes") or []):
+                        if bname:
+                            cube_identifiers.append(f"{bname}[{idx}]")
+        except Exception:
+            pass
+
+    used_ips: set[str] = set()
+    if bus_db_path is not None and Path(bus_db_path).is_file():
+        try:
+            conn = sqlite3.connect(str(bus_db_path))
+            try:
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "node_registry" in tables:
+                    for (ip,) in conn.execute("SELECT ip FROM node_registry WHERE ip IS NOT NULL").fetchall():
+                        used_ips.add(str(ip))
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    pool = [f"10.2.2.{i}" for i in range(10, 26)]
+    free_ips = [ip for ip in pool if ip not in used_ips][:8]
+    return {
+        "geo_path": str(gp),
+        "bone_names": bone_names,
+        "cube_identifiers": cube_identifiers,
+        "texture_width": tw,
+        "texture_height": th,
+        "visible_bounds_width": vb_w,
+        "visible_bounds_height": vb_h,
+        "available_subnetbus_ips": free_ips,
+    }

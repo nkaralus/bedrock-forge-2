@@ -27,7 +27,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import geometry, os_profile, render, server, worker_manager  # noqa: E402
+from bedrock_forge_2 import geometry, os_profile, render, server, wal_bridge, worker_manager  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db, sync_refinery_to_rag2_fts  # noqa: E402
 from mule.constrain import compute_gbnf_forced_token_rate, to_gbnf, to_json_schema  # noqa: E402
 from mule_protocol.branch_report import record_branch_event  # noqa: E402
@@ -256,34 +256,53 @@ def build_inspector_payload(
 
 
 def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[str, Any]) -> bool:
-    """Apply a deterministic Rung-0 computed_valid_patch (clamp_uv_origin / clamp_cube_origin) to a .geo.json file."""
+    """Apply a deterministic Rung-0 computed_valid_patch (clamp_uv_origin / clamp_cube_origin / offset_coplanar_face)."""
     if not target_file or not isinstance(patch, dict):
         return False
     p = Path(target_root) / target_file
     if not p.is_file():
         return False
     op = patch.get("op")
-    if op not in ("clamp_uv_origin", "clamp_cube_origin"):
+    if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face"):
         return False
     doc = json.loads(p.read_text(encoding="utf-8"))
     geos = doc.get("minecraft:geometry") or []
     if not isinstance(geos, list) or not geos:
         return False
-    bname = patch.get("bone")
-    cidx = int(patch.get("cube_index", 0))
+    args = patch.get("args") if isinstance(patch.get("args"), dict) else patch
+    bname = args.get("bone")
+    cidx = int(args.get("cube_index", 0))
     for bone in geos[0].get("bones") or []:
         if bone.get("name") == bname:
             cubes = bone.get("cubes") or []
             if 0 <= cidx < len(cubes):
-                if op == "clamp_uv_origin" and isinstance(patch.get("uv_new"), list):
-                    cubes[cidx]["uv"] = list(patch["uv_new"])
-                elif op == "clamp_cube_origin" and isinstance(patch.get("origin_new"), list):
-                    cubes[cidx]["origin"] = list(patch["origin_new"])
+                if op == "clamp_uv_origin" and isinstance(args.get("uv_new"), list):
+                    cubes[cidx]["uv"] = list(args["uv_new"])
+                elif op == "clamp_cube_origin" and isinstance(args.get("origin_new"), list):
+                    cubes[cidx]["origin"] = list(args["origin_new"])
+                elif op == "offset_coplanar_face":
+                    ax = {"x": 0, "y": 1, "z": 2}.get(str(args.get("axis") or "").lower())
+                    if ax is None or not isinstance(cubes[cidx].get("origin"), list):
+                        return False
+                    ori = [float(v) for v in cubes[cidx]["origin"]]
+                    ori[ax] = round(ori[ax] + float(args.get("delta", 0.002)), 6)
+                    cubes[cidx]["origin"] = ori
                 else:
                     return False
                 p.write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="\n")
                 return True
     return False
+
+
+def resolve_coplanar_z_fight_rung0(
+    project: str,
+    model_file: str,
+    ticket: Dict[str, Any],
+    *,
+    kind: str = "block",
+) -> Dict[str, Any]:
+    """Rung 0 (0-token) fast-path for COPLANAR_Z_FIGHT: apply offset_coplanar_face and re-run gates."""
+    return resolve_viewport_clip_rung0(project, model_file, ticket, kind=kind)
 
 
 def resolve_viewport_clip_rung0(
@@ -347,10 +366,10 @@ def _default_deterministic_verify(item: Dict[str, Any], chosen_block: str) -> Tu
     target_file = str(((item.get("shop_ticket") or {}).get("locus") or {}).get("target_file") or "")
     if repo and Path(repo).is_dir() and (
         (Path(repo) / "RP" / "models" / "entity").is_dir()
-        or (isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin"))
+        or (isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face"))
     ):
         def _check_dir(target_root: Path) -> Tuple[bool, str]:
-            if isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin") and target_file:
+            if isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face") and target_file:
                 if not apply_computed_valid_patch(target_root, target_file, patch_doc):
                     return False, f"failed to apply Rung-0 patch to {target_file}"
                 model_path = target_root / target_file
@@ -362,6 +381,8 @@ def _default_deterministic_verify(item: Dict[str, Any], chosen_block: str) -> Tu
                         return False, "; ".join(rep.errors[:3])
                     if geometry.inspect_viewport_bounds_clip(model, scale=1.0) is not None:
                         return False, "VIEWPORT_BOUNDS_CLIP still present after Rung-0 patch"
+                    if geometry.inspect_coplanar_z_fight(model, scales=(0.5, 1.0, 2.0)) is not None:
+                        return False, "COPLANAR_Z_FIGHT still present after Rung-0 patch"
             if (target_root / "RP" / "models" / "entity").is_dir():
                 try:
                     import importlib.util
@@ -425,6 +446,10 @@ def harvest_open_tickets(
             "frequency_count": int(r[9] or 1),
             "ticket_status": r[10],
             "shop_ticket": ticket,
+            "session_grammar_context": (
+                wal_bridge.build_session_grammar_context(Path(r[7]), bus_db_path=Path(r[7]).parent / ".forge_bus.sqlite")
+                if str(r[7] or "").endswith(".geo.json") else None
+            ),
         })
     items.sort(
         key=lambda x: (
@@ -781,7 +806,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--engine", default="bedrock", choices=["bedrock", "all"])
     parser.add_argument("--max-tickets", "--limit", dest="max_tickets", type=int, default=15)
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--execute-live", action="store_true", help="Enable live Rung 1 llama.cpp & Rung 2 execution.")
+    parser.add_argument("--execute-live", "--live", dest="execute_live", action="store_true", help="Enable live Rung 1 llama.cpp & Rung 2 execution.")
     parser.add_argument("--promote-bloom", action="store_true", help="Sweep queued bloom_steel ingots and promote winners.")
     parser.add_argument("--requeue-traps", action="store_true", help="Convert pending review_staging traps into OPEN ShopTickets.")
     parser.add_argument("--builder-family", default="antigravity")

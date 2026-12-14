@@ -323,3 +323,78 @@ def inspect_viewport_bounds_clip(model: Dict[str, Any], *, scale: float = 1.0) -
                         },
                     }
     return None
+
+
+def inspect_coplanar_z_fight(
+    model: Dict[str, Any],
+    *,
+    scales: Tuple[float, ...] = (0.5, 1.0, 2.0),
+    eps: float = 0.001,
+) -> Optional[Dict[str, Any]]:
+    """Detect two distinct faces on separate cubes within < 0.001 units plane distance across scales."""
+    geos = model.get("minecraft:geometry") or []
+    if not isinstance(geos, list) or not geos or not isinstance(geos[0], dict):
+        return None
+    bones = geos[0].get("bones") or []
+    raw_cubes: List[Tuple[str, int, List[float], List[float]]] = []
+    for b in bones:
+        bname = str(b.get("name") or "bone")
+        for cidx, c in enumerate(b.get("cubes") or []):
+            o, s = c.get("origin"), c.get("size")
+            if _num3(o) and _num3(s):
+                raw_cubes.append((bname, cidx, [float(v) for v in o], [float(v) for v in s]))
+
+    axes = ("x", "y", "z")
+    for sc in scales:
+        scaled = [
+            (bn, ci, [v * sc for v in o], [v * sc for v in s])
+            for bn, ci, o, s in raw_cubes
+        ]
+        for i in range(len(scaled)):
+            b1, ci1, o1, s1 = scaled[i]
+            m1 = [o1[k] + s1[k] for k in range(3)]
+            for j in range(i + 1, len(scaled)):
+                b2, ci2, o2, s2 = scaled[j]
+                m2 = [o2[k] + s2[k] for k in range(3)]
+                for ax in range(3):
+                    other = [k for k in range(3) if k != ax]
+                    if not all(min(m1[k], m2[k]) - max(o1[k], o2[k]) > eps for k in other):
+                        continue
+                    for f1 in (o1[ax], m1[ax]):
+                        for f2 in (o2[ax], m2[ax]):
+                            delta = abs(f1 - f2)
+                            if 0.0 < delta < eps:
+                                # Pick the cube with the larger face coordinate so +0.002 always increases separation
+                                if f2 >= f1:
+                                    t_bone, t_cidx = b2, ci2
+                                else:
+                                    t_bone, t_cidx = b1, ci1
+                                cube_a = f"{b1}[{ci1}]"
+                                cube_b = f"{b2}[{ci2}]"
+                                ax_name = axes[ax]
+                                return {
+                                    "code": "COPLANAR_Z_FIGHT",
+                                    "bone": t_bone,
+                                    "scale": float(sc),
+                                    "message": (
+                                        f"Coplanar z-fighting ({round(delta, 6)} px < {eps}) on {ax_name} "
+                                        f"between {cube_a} and {cube_b} at scale={sc}"
+                                    ),
+                                    "measured": {
+                                        "cube_a": cube_a,
+                                        "cube_b": cube_b,
+                                        "axis": ax_name,
+                                        "plane_distance": round(delta, 6),
+                                    },
+                                    "expected_bound": {"min_plane_separation": 0.002},
+                                    "computed_valid_patch": {
+                                        "op": "offset_coplanar_face",
+                                        "args": {
+                                            "bone": t_bone,
+                                            "cube_index": t_cidx,
+                                            "axis": ax_name,
+                                            "delta": 0.002,
+                                        },
+                                    },
+                                }
+    return None

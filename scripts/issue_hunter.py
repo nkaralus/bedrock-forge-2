@@ -317,14 +317,22 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
             sub_geos = sub_model.get("minecraft:geometry") or []
             bones = sub_geos[0].get("bones", []) if sub_geos and isinstance(sub_geos[0], dict) else []
 
-            # 1. Coplanar z-fighting check (< 0.001 px)
-            for zf in _check_coplanar_z_fighting(bones):
-                msg = f"Coplanar z-fighting ({zf['delta_px']} px < {Z_FIGHT_EPS}) on {zf['axis']} between {zf['bone']}"
+            # 1. Coplanar z-fighting check (< 0.001 px across 0.5x / 1.0x / 2.0x scales)
+            zf_hit = geometry.inspect_coplanar_z_fight(sub_model, scales=SCALE_FACTORS, eps=Z_FIGHT_EPS)
+            if zf_hit:
                 findings.append(_emit_hunter_ticket(
-                    layer="L3_VISUAL", gate="BATTERY_A", code="Z_FIGHTING", message=msg,
-                    project_root=project_root, target_file=rel, entity_or_bone=zf["bone"],
-                    measured=zf, expected_bound=f">= {Z_FIGHT_EPS} px separation", model_fingerprint=fp,
-                ) if emit else {"code": "Z_FIGHTING", "locus": zf, "target": rel})
+                    layer="L3_VISUAL", gate="BATTERY_A", code="COPLANAR_Z_FIGHT",
+                    message=zf_hit["message"],
+                    project_root=project_root, target_file=rel, entity_or_bone=zf_hit["bone"],
+                    measured=zf_hit["measured"], expected_bound=zf_hit["expected_bound"],
+                    model_fingerprint=fp, computed_valid_patch=zf_hit["computed_valid_patch"],
+                ) if emit else {
+                    "code": "COPLANAR_Z_FIGHT",
+                    "target": rel,
+                    "measured": zf_hit["measured"],
+                    "expected_bound": zf_hit["expected_bound"],
+                    "computed_valid_patch": zf_hit["computed_valid_patch"],
+                })
 
             # 2. Scale sweep (0.5x, 1.0x, 2.0x) + Pose sweep ([-180..+180] in 45 deg steps)
             is_atlas = len(geo_entries) > 1
