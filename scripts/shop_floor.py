@@ -27,7 +27,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import os_profile, worker_manager  # noqa: E402
+from bedrock_forge_2 import geometry, os_profile, render, server, worker_manager  # noqa: E402
 from bridge.rag2_store import RAG2_DB_PATH, ensure_rag2_db, sync_refinery_to_rag2_fts  # noqa: E402
 from mule.constrain import compute_gbnf_forced_token_rate, to_gbnf, to_json_schema  # noqa: E402
 from mule_protocol.branch_report import record_branch_event  # noqa: E402
@@ -219,6 +219,103 @@ def _synthesize_rung0_patch(ticket: Dict[str, Any], chosen_block: str) -> str:
     }, ensure_ascii=False)
 
 
+def build_inspector_payload(
+    ticket: Dict[str, Any],
+    *,
+    som_legend: Optional[Dict[str, str]] = None,
+    zoom_image: str = "",
+) -> Dict[str, Any]:
+    """Build the Cross-Family Blind Vision Inspector payload with [SoM #ID -> Bone Name] legend & CLEAN schema."""
+    locus = ticket.get("locus") or {}
+    som_img = str(locus.get("som_image") or ticket.get("mutated_som_image") or "")
+    legend = dict(som_legend or locus.get("som_legend") or {})
+    if not legend:
+        bone = str(locus.get("entity_or_bone") or "").strip()
+        if bone:
+            legend = {"1": bone}
+    legend_block = render.format_som_legend(legend)
+    blind = build_blind_vision_prompt(som_img, {"stem": str(locus.get("entity_or_bone") or "")})
+    z_img = str(zoom_image or locus.get("zoom_image") or ticket.get("mutated_zoom_image") or "")
+    if not z_img and som_img and Path(som_img).is_file():
+        z_out = Path(som_img).with_name(f"{Path(som_img).stem}_zoom.png")
+        z_img = render.render_locus_zoom(Path(som_img), z_out, size=320)
+    payload: Dict[str, Any] = {
+        **blind,
+        "som_legend": legend,
+        "som_legend_block": legend_block,
+        "instruction": (
+            f"{legend_block}\n"
+            "Inspect the 2x2 Set-of-Mark view (and 320x320 locus zoom if attached) against the neutral asset spec.\n"
+            "Reply with ONLY JSON: "
+            "{\"verdict\": \"APPROVE\"|\"REJECT\", \"defect_code\": \"CLEAN\"|<string>, \"entity_or_bone\": \"none\"|<bone_name>}."
+        ),
+    }
+    if z_img:
+        payload["zoom_image"] = z_img
+    return payload
+
+
+def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[str, Any]) -> bool:
+    """Apply a deterministic Rung-0 computed_valid_patch (clamp_uv_origin / clamp_cube_origin) to a .geo.json file."""
+    if not target_file or not isinstance(patch, dict):
+        return False
+    p = Path(target_root) / target_file
+    if not p.is_file():
+        return False
+    op = patch.get("op")
+    if op not in ("clamp_uv_origin", "clamp_cube_origin"):
+        return False
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    geos = doc.get("minecraft:geometry") or []
+    if not isinstance(geos, list) or not geos:
+        return False
+    bname = patch.get("bone")
+    cidx = int(patch.get("cube_index", 0))
+    for bone in geos[0].get("bones") or []:
+        if bone.get("name") == bname:
+            cubes = bone.get("cubes") or []
+            if 0 <= cidx < len(cubes):
+                if op == "clamp_uv_origin" and isinstance(patch.get("uv_new"), list):
+                    cubes[cidx]["uv"] = list(patch["uv_new"])
+                elif op == "clamp_cube_origin" and isinstance(patch.get("origin_new"), list):
+                    cubes[cidx]["origin"] = list(patch["origin_new"])
+                else:
+                    return False
+                p.write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="\n")
+                return True
+    return False
+
+
+def resolve_viewport_clip_rung0(
+    project: str,
+    model_file: str,
+    ticket: Dict[str, Any],
+    *,
+    kind: str = "block",
+) -> Dict[str, Any]:
+    """Rung 0 (0-token) fast-path for VIEWPORT_BOUNDS_CLIP: apply computed_valid_patch and re-run gates."""
+    patch = (ticket.get("remediation") or {}).get("computed_valid_patch")
+    if not isinstance(patch, dict):
+        return {"ok": False, "rung": 0, "reason": "missing computed_valid_patch"}
+    root = server._root(project)
+    if not apply_computed_valid_patch(root, model_file, patch):
+        return {"ok": False, "rung": 0, "reason": "failed to apply computed_valid_patch"}
+    val_res = json.loads(server.model_validate(project, model_file, kind))
+    if not val_res.get("ok"):
+        return {"ok": False, "rung": 0, "reason": "model_validate failed after patch", "validate": val_res}
+    ren_res = json.loads(server.render_rig_views(project, model_file, kind))
+    vg_res = json.loads(server.visual_gate_check(project, model_file, kind=kind))
+    return {
+        "ok": bool(vg_res.get("passed")),
+        "rung": 0,
+        "llm_calls": 0,
+        "patch": patch,
+        "validate": val_res,
+        "render": ren_res,
+        "visual_gate": vg_res,
+    }
+
+
 def _default_inspector(
     ticket: Dict[str, Any],
     chosen_block: str,
@@ -236,31 +333,48 @@ def _default_inspector(
     # Enforce Blind Vision Inspector payload when a 2x2 SoM image is attached (strips Builder rationales & fault labels)
     som_img = (ticket.get("locus") or {}).get("som_image") or ticket.get("mutated_som_image") or ""
     if som_img:
-        _blind = build_blind_vision_prompt(str(som_img), {"stem": (ticket.get("locus") or {}).get("entity_or_bone", "")})
+        _blind = build_inspector_payload(ticket)
         assert "fault" not in _blind and "chosen_block" not in _blind
     return {"verdict": "APPROVE", "reason": "deterministic & cross-family blind checks passed"}
 
 
 def _default_deterministic_verify(item: Dict[str, Any], chosen_block: str) -> Tuple[bool, str]:
     try:
-        json.loads(chosen_block)
+        patch_doc = json.loads(chosen_block)
     except json.JSONDecodeError as e:
         return False, f"invalid patch JSON: {e}"
     repo = item.get("repo_path") or ""
-    if repo and Path(repo).is_dir() and (Path(repo) / "RP" / "models" / "entity").is_dir():
+    target_file = str(((item.get("shop_ticket") or {}).get("locus") or {}).get("target_file") or "")
+    if repo and Path(repo).is_dir() and (
+        (Path(repo) / "RP" / "models" / "entity").is_dir()
+        or (isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin"))
+    ):
         def _check_dir(target_root: Path) -> Tuple[bool, str]:
-            try:
-                import importlib.util
-                ih_path = REPO_ROOT / "scripts" / "issue_hunter.py"
-                spec = importlib.util.spec_from_file_location("issue_hunter", ih_path)
-                if spec and spec.loader:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    rep = mod.hunt_project(target_root, check_locks=False, emit=False)
-                    if rep.get("total_issues", 0) > 0:
-                        return False, f"issue_hunter found {rep['total_issues']} remaining issues"
-            except Exception:
-                pass
+            if isinstance(patch_doc, dict) and patch_doc.get("op") in ("clamp_uv_origin", "clamp_cube_origin") and target_file:
+                if not apply_computed_valid_patch(target_root, target_file, patch_doc):
+                    return False, f"failed to apply Rung-0 patch to {target_file}"
+                model_path = target_root / target_file
+                if model_path.is_file():
+                    model = json.loads(model_path.read_text(encoding="utf-8"))
+                    kind = "entity" if "entity" in target_file else "block"
+                    rep = geometry.validate(model, kind)
+                    if not rep.ok:
+                        return False, "; ".join(rep.errors[:3])
+                    if geometry.inspect_viewport_bounds_clip(model, scale=1.0) is not None:
+                        return False, "VIEWPORT_BOUNDS_CLIP still present after Rung-0 patch"
+            if (target_root / "RP" / "models" / "entity").is_dir():
+                try:
+                    import importlib.util
+                    ih_path = REPO_ROOT / "scripts" / "issue_hunter.py"
+                    spec = importlib.util.spec_from_file_location("issue_hunter", ih_path)
+                    if spec and spec.loader:
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                        rep = mod.hunt_project(target_root, check_locks=False, emit=False)
+                        if rep.get("total_issues", 0) > 0:
+                            return False, f"issue_hunter found {rep['total_issues']} remaining issues"
+                except Exception:
+                    pass
             return True, "ok"
 
         return _run_in_detached_worktree(Path(repo), _check_dir)

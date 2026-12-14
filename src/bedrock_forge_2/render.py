@@ -69,6 +69,29 @@ def _color(name: str) -> Tuple[int, int, int]:
     return (80 + h[0] % 150, 80 + h[1] % 150, 80 + h[2] % 150)
 
 
+def format_som_legend(som_legend: Dict[str, str]) -> str:
+    """Format a canonical [SoM #ID -> Bone Name] legend block."""
+    lines = ["[SoM #ID -> Bone Name]"]
+    for sid, bname in som_legend.items():
+        lines.append(f"#{sid} -> {bname}")
+    return "\n".join(lines)
+
+
+def render_locus_zoom(sheet_path: Path, out_path: Path, *, size: int = 320) -> str:
+    """Crop a 320x320 locus zoom panel from the FRONT quadrant of a 2x2 SoM sheet."""
+    sheet_path = Path(sheet_path)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(sheet_path) as im:
+        w, h = im.size
+        qw, qh = max(64, w // 2), max(64, h // 2)
+        cw, ch = max(32, qw // 2), max(32, qh // 2)
+        cx, cy = qw // 2, qh // 2
+        box = (max(0, cx - cw // 2), max(0, cy - ch // 2), min(qw, cx + cw // 2), min(qh, cy + ch // 2))
+        im.crop(box).resize((size, size), Image.NEAREST).save(out_path, format="PNG")
+    return str(out_path)
+
+
 def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture: Optional[Image.Image] = None) -> Dict[str, Any]:
     """With `texture` (RGBA albedo) every face is mapped through its box-UV, so reviewers see the real surface."""
     geo = geometry_of(model)
@@ -77,6 +100,9 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
     cube_meta = [c for _, c, _ in cube_rows]
     if not cubes:
         raise ValueError("nothing to render: model has no cubes")
+    bone_names = list(dict.fromkeys(name for name, _ in cubes))
+    som_legend = {str(i + 1): bname for i, bname in enumerate(bone_names)}
+    som_legend_block = format_som_legend(som_legend)
     allb = [aabb_of_corners(pts) for _, pts in cubes]
     ext = {"w": max(b[3] for b in allb) - min(b[0] for b in allb),
            "h": max(b[4] for b in allb) - min(b[1] for b in allb),
@@ -126,4 +152,11 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path)
-    return {"sheet": out_path.name, "views": list(VIEWS), "bbox": ext, "cubes": len(cubes)}
+    return {
+        "sheet": out_path.name,
+        "views": list(VIEWS),
+        "bbox": ext,
+        "cubes": len(cubes),
+        "som_legend": som_legend,
+        "som_legend_block": som_legend_block,
+    }
