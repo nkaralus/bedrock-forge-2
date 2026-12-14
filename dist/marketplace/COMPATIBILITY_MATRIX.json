@@ -6,7 +6,7 @@
     26,
     30
   ],
-  "all_compatible": false,
+  "all_compatible": true,
   "bundles": [
     {
       "bundle": "bedrock_master_block_v1.4.1",
@@ -28,25 +28,10 @@
         "rp_animations": 0
       },
       "compatible_with": [
-        "minecraft-tech-crafting-bedrock_v1.3.5"
+        "minecraft-tech-crafting-bedrock_v1.3.5",
+        "xero-light-addon-bedrock_v1.1.0"
       ],
-      "conflicts": [
-        {
-          "with": "xero-light-addon-bedrock_v1.0.22",
-          "collisions": {
-            "rp_textures": [
-              "textures/blocks/blackstone.png",
-              "textures/blocks/cobbled_deepslate.png",
-              "textures/blocks/cobblestone.png",
-              "textures/blocks/cut_copper.png",
-              "textures/blocks/polished_blackstone.png",
-              "textures/blocks/polished_deepslate.png",
-              "textures/blocks/stone.png",
-              "textures/blocks/tuff.png"
-            ]
-          }
-        }
-      ]
+      "conflicts": []
     },
     {
       "bundle": "minecraft-tech-crafting-bedrock_v1.3.5",
@@ -69,13 +54,13 @@
       },
       "compatible_with": [
         "bedrock_master_block_v1.4.1",
-        "xero-light-addon-bedrock_v1.0.22"
+        "xero-light-addon-bedrock_v1.1.0"
       ],
       "conflicts": []
     },
     {
-      "bundle": "xero-light-addon-bedrock_v1.0.22",
-      "mcaddon": "xero-light-addon-bedrock_v1.0.22.mcaddon",
+      "bundle": "xero-light-addon-bedrock_v1.1.0",
+      "mcaddon": "xero-light-addon-bedrock_v1.1.0.mcaddon",
       "min_engine_version": [
         1,
         21,
@@ -93,25 +78,10 @@
         "rp_animations": 0
       },
       "compatible_with": [
+        "bedrock_master_block_v1.4.1",
         "minecraft-tech-crafting-bedrock_v1.3.5"
       ],
-      "conflicts": [
-        {
-          "with": "bedrock_master_block_v1.4.1",
-          "collisions": {
-            "rp_textures": [
-              "textures/blocks/blackstone.png",
-              "textures/blocks/cobbled_deepslate.png",
-              "textures/blocks/cobblestone.png",
-              "textures/blocks/cut_copper.png",
-              "textures/blocks/polished_blackstone.png",
-              "textures/blocks/polished_deepslate.png",
-              "textures/blocks/stone.png",
-              "textures/blocks/tuff.png"
-            ]
-          }
-        }
-      ]
+      "conflicts": []
     }
   ],
   "pairwise": {
@@ -119,41 +89,14 @@
       "compatible": true,
       "collisions": {}
     },
-    "bedrock_master_block_v1.4.1<->xero-light-addon-bedrock_v1.0.22": {
-      "compatible": false,
-      "collisions": {
-        "rp_textures": [
-          "textures/blocks/blackstone.png",
-          "textures/blocks/cobbled_deepslate.png",
-          "textures/blocks/cobblestone.png",
-          "textures/blocks/cut_copper.png",
-          "textures/blocks/polished_blackstone.png",
-          "textures/blocks/polished_deepslate.png",
-          "textures/blocks/stone.png",
-          "textures/blocks/tuff.png"
-        ]
-      }
+    "bedrock_master_block_v1.4.1<->xero-light-addon-bedrock_v1.1.0": {
+      "compatible": true,
+      "collisions": {}
     },
-    "minecraft-tech-crafting-bedrock_v1.3.5<->xero-light-addon-bedrock_v1.0.22": {
+    "minecraft-tech-crafting-bedrock_v1.3.5<->xero-light-addon-bedrock_v1.1.0": {
       "compatible": true,
       "collisions": {}
     }
   },
-  "global_collisions": {
-    "rp_textures": [
-      {
-        "pair": "bedrock_master_block_v1.4.1<->xero-light-addon-bedrock_v1.0.22",
-        "collisions": [
-          "textures/blocks/blackstone.png",
-          "textures/blocks/cobbled_deepslate.png",
-          "textures/blocks/cobblestone.png",
-          "textures/blocks/cut_copper.png",
-          "textures/blocks/polished_blackstone.png",
-          "textures/blocks/polished_deepslate.png",
-          "textures/blocks/stone.png",
-          "textures/blocks/tuff.png"
-        ]
-      }
-    ]
-  }
+  "global_collisions": {}
 }

@@ -1,9 +1,9 @@
-# Release Notes — Xero-Light-Addon-bedrock v1.0.22
+# Release Notes — Xero-Light-Addon-bedrock v1.1.0
 
-- **Timestamp (UTC):** 2026-12-13T23:17:24.311423+00:00
+- **Timestamp (UTC):** 2026-12-14T00:43:34.006969+00:00
 - **Git Commit SHA:** `2b5914e9c617742a0dfdea93de556c2ae71a0ee2`
-- **Release Stamp `.mcaddon` SHA-256:** `86f7e7af29ed47758a002de562d70b29075b6ae514bb59ef09602ce835f2f5e3`
-- **Battery Gate Fingerprint:** `061cf7be2bf6e1ba8a57b9ee98eeaa3067b67fd57c226cccb7a287ce1a5a5ff7`
+- **Release Stamp `.mcaddon` SHA-256:** `86d132be9ed6e80e54599df46618327fe0ee0cf33578d7447287713ccee10ab2`
+- **Battery Gate Fingerprint:** `779c8b1bcd057acdd4ebbf8dd4a99859a1c31fdb467a1091ba8570223ff7be79`
 
 ## Feature Summary
 - Custom Blocks: 32

@@ -24,7 +24,7 @@
   ],
   "compatible_with": [
     "bedrock_master_block_v1.4.1",
-    "xero-light-addon-bedrock_v1.0.22"
+    "xero-light-addon-bedrock_v1.1.0"
   ],
   "conflicts": [],
   "tested_world_min_engine": [

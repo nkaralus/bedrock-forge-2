@@ -1,7 +1,7 @@
 {
   "addon_name": "Xero-Light-Addon-bedrock",
   "slug": "xero-light-addon-bedrock",
-  "version": "1.0.22",
+  "version": "1.1.0",
   "min_engine_version": [
     1,
     21,
@@ -23,25 +23,10 @@
     }
   ],
   "compatible_with": [
+    "bedrock_master_block_v1.4.1",
     "minecraft-tech-crafting-bedrock_v1.3.5"
   ],
-  "conflicts": [
-    {
-      "with": "bedrock_master_block_v1.4.1",
-      "collisions": {
-        "rp_textures": [
-          "textures/blocks/blackstone.png",
-          "textures/blocks/cobbled_deepslate.png",
-          "textures/blocks/cobblestone.png",
-          "textures/blocks/cut_copper.png",
-          "textures/blocks/polished_blackstone.png",
-          "textures/blocks/polished_deepslate.png",
-          "textures/blocks/stone.png",
-          "textures/blocks/tuff.png"
-        ]
-      }
-    }
-  ],
+  "conflicts": [],
   "tested_world_min_engine": [
     1,
     26,

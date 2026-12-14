@@ -423,6 +423,14 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
             except Exception:
                 continue
             ts_body = ts_doc.get("minecraft:texture_set") or {}
+            if ts_body.get("normal") and ts_body.get("heightmap"):
+                findings.append(_emit_hunter_ticket(
+                    layer="L3_VISUAL", gate="BATTERY_D", code="PBR_RELIEF_CONFLICT",
+                    message=f"Texture set {rel} names both normal and heightmap (Bedrock ignores entire set)",
+                    project_root=project_root, target_file=rel, entity_or_bone=ts_path.stem,
+                    measured={"normal": ts_body.get("normal"), "heightmap": ts_body.get("heightmap")},
+                    expected_bound="at most one relief layer (normal OR heightmap)",
+                ) if emit else {"code": "PBR_RELIEF_CONFLICT", "target": rel})
             color_stem = str(ts_body.get("color") or ts_path.name.replace(".texture_set.json", ""))
             color_png = ts_path.parent / (color_stem if color_stem.endswith(".png") else f"{color_stem}.png")
             if not color_png.is_file():
@@ -462,6 +470,22 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         ) if emit else {"code": "MERS_CHANNEL_OUT_OF_RANGE", "target": rel})
 
     for rp in rps:
+      for vv_sub in ("lighting", "water", "color_grading"):
+        vv_dir = rp / vv_sub
+        if vv_dir.is_dir():
+          for vp in sorted(vv_dir.rglob("*.json")):
+            rel = vp.relative_to(project_root).as_posix()
+            try:
+              vdoc = json.loads(vp.read_text(encoding="utf-8"))
+              if not isinstance(vdoc, dict) or not vdoc.get("format_version"):
+                raise ValueError("missing format_version")
+            except Exception as e:
+              findings.append(_emit_hunter_ticket(
+                  layer="L3_VISUAL", gate="BATTERY_D", code="SHADER_CONFIG_INVALID",
+                  message=f"Invalid Vibrant Visuals {vv_sub} config {rel}: {e}",
+                  project_root=project_root, target_file=rel, entity_or_bone=vp.stem,
+                  measured=str(e), expected_bound="valid JSON with format_version",
+              ) if emit else {"code": "SHADER_CONFIG_INVALID", "target": rel})
       entity_dir = rp / "models" / "entity"
       if entity_dir.is_dir():
         for geo_path in sorted(entity_dir.glob("*.geo.json")):
@@ -619,6 +643,68 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         project_root=project_root, target_file=rel, entity_or_bone=short_k,
                         measured={"missing_animation": anim_ref}, expected_bound="existing animation ID",
                     ) if emit else {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "link": anim_ref, "target": rel})
+
+    # 5. Check RP/particles/*.json (format_version, basic_render_parameters, emitter rate/lifetime, Molang)
+    for rp in rps:
+      p_dir = rp / "particles"
+      if p_dir.is_dir():
+        for pp in sorted(p_dir.rglob("*.json")):
+          rel = pp.relative_to(project_root).as_posix()
+          try:
+            pdoc = json.loads(pp.read_text(encoding="utf-8"))
+          except Exception as e:
+            findings.append(_emit_hunter_ticket(
+                layer="L2_GATE", gate="BATTERY_E", code="PARTICLE_SPEC_INVALID",
+                message=f"Invalid particle JSON {rel}: {e}",
+                project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                measured=str(e), expected_bound="valid particle JSON",
+            ) if emit else {"code": "PARTICLE_SPEC_INVALID", "target": rel})
+            continue
+          peff = pdoc.get("particle_effect") or {}
+          pdesc = peff.get("description") or {}
+          brp = pdesc.get("basic_render_parameters") or {}
+          pcomps = peff.get("components") or {}
+          if not pdoc.get("format_version") or not pdesc.get("identifier"):
+            findings.append(_emit_hunter_ticket(
+                layer="L2_GATE", gate="BATTERY_E", code="PARTICLE_SPEC_INVALID",
+                message=f"Particle {rel} missing format_version or description.identifier",
+                project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                measured={"format_version": pdoc.get("format_version")}, expected_bound="valid format_version and identifier",
+            ) if emit else {"code": "PARTICLE_SPEC_INVALID", "target": rel})
+          ptex = str(brp.get("texture") or "")
+          if not brp.get("material") or not ptex:
+            findings.append(_emit_hunter_ticket(
+                layer="L3_VISUAL", gate="BATTERY_E", code="PARTICLE_SPEC_INVALID",
+                message=f"Particle {rel} missing basic_render_parameters material or texture",
+                project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                measured=brp, expected_bound="material and texture in basic_render_parameters",
+            ) if emit else {"code": "PARTICLE_SPEC_INVALID", "target": rel})
+          elif not is_vanilla_symbol("textures", ptex):
+            tbase = rp / ptex
+            if not tbase.is_file() and not any(tbase.with_suffix(ext).is_file() for ext in (".png", ".tga", ".jpg")):
+              findings.append(_emit_hunter_ticket(
+                  layer="L3_VISUAL", gate="BATTERY_E", code="DANGLING_RESOURCE_REF",
+                  message=f"Particle {rel} references missing texture {ptex!r}",
+                  project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                  measured={"missing_texture": ptex}, expected_bound="existing RP particle texture",
+              ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": ptex, "target": rel})
+          has_rate = any(k.startswith("minecraft:emitter_rate_") for k in pcomps)
+          has_life = any(k.startswith("minecraft:emitter_lifetime_") for k in pcomps)
+          if not (has_rate and has_life):
+            findings.append(_emit_hunter_ticket(
+                layer="L2_GATE", gate="BATTERY_E", code="PARTICLE_SPEC_INVALID",
+                message=f"Particle {rel} missing emitter_rate_* or emitter_lifetime_* component",
+                project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                measured={"has_rate": has_rate, "has_life": has_life}, expected_bound="emitter rate + lifetime components",
+            ) if emit else {"code": "PARTICLE_SPEC_INVALID", "target": rel})
+          init_expr = ((pcomps.get("minecraft:particle_initialization") or {}).get("creation_expression") or "")
+          if isinstance(init_expr, str) and init_expr.count("(") != init_expr.count(")"):
+            findings.append(_emit_hunter_ticket(
+                layer="L2_GATE", gate="BATTERY_E", code="MOLANG_QUERY_OR_LINK_BROKEN",
+                message=f"Malformed Molang parentheses in particle {rel} creation_expression",
+                project_root=project_root, target_file=rel, entity_or_bone=pp.stem,
+                measured={"expr": init_expr}, expected_bound="balanced Molang expression",
+            ) if emit else {"code": "MOLANG_QUERY_OR_LINK_BROKEN", "target": rel})
 
     return findings
 
@@ -821,6 +907,35 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                             measured={"missing_icon": icon_name}, expected_bound="registered in RP/textures/item_texture.json",
                         ) if emit else {"code": "SCRIPT_OR_ITEM_REF_ORPHAN", "icon": icon_name, "target": rel})
 
+            # 5. Off-hand / Attachable geometry & texture bindings
+            if rp_root and (rp_root / "attachables").is_dir():
+                for atp in sorted((rp_root / "attachables").rglob("*.json")):
+                    arel = atp.relative_to(project_root).as_posix()
+                    try:
+                        adoc = json.loads(atp.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    adesc = (adoc.get("minecraft:attachable") or {}).get("description") or {}
+                    aid = str(adesc.get("identifier") or atp.stem)
+                    for gk, gv in (adesc.get("geometry") or {}).items():
+                        if isinstance(gv, str) and geo_ids and gv not in geo_ids and not is_vanilla_symbol("geometries", gv):
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                message=f"Attachable {arel} references missing geometry {gv!r} ({gk})",
+                                project_root=project_root, target_file=arel, entity_or_bone=f"{aid}:{gk}",
+                                measured={"missing_geometry": gv}, expected_bound="existing .geo.json identifier",
+                            ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": gv, "target": arel})
+                    for tk, tv in (adesc.get("textures") or {}).items():
+                        if isinstance(tv, str) and tv.startswith("textures/") and not is_vanilla_symbol("textures", tv):
+                            tbase = rp_root / tv
+                            if not tbase.is_file() and not any(tbase.with_suffix(ext).is_file() for ext in (".png", ".tga", ".jpg")):
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L3_VISUAL", gate="BATTERY_F", code="DANGLING_RESOURCE_REF",
+                                    message=f"Attachable {arel} references missing texture {tv!r} ({tk})",
+                                    project_root=project_root, target_file=arel, entity_or_bone=f"{aid}:{tk}",
+                                    measured={"missing_texture": tv}, expected_bound="existing RP texture file",
+                                ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": tv, "target": arel})
+
     return findings
 
 
@@ -865,12 +980,15 @@ def hunt_all(projects_root: Optional[Path] = None, *, check_locks: bool = False,
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Zero-LLM Issue Hunter Stress-Prober.")
     parser.add_argument("--project", default="", help="Project name under FORGE2_PROJECTS.")
+    parser.add_argument("--addon-path", default="", help="Direct path to an add-on repository.")
     parser.add_argument("--all", action="store_true", help="Scan all projects under FORGE2_PROJECTS.")
     parser.add_argument("--check-locks", action="store_true", help="Enforce icacls write-lock check.")
     args = parser.parse_args(argv)
 
     prof = os_profile.detect()
-    if args.project:
+    if args.addon_path:
+        res = hunt_project(Path(args.addon_path), check_locks=args.check_locks, emit=False)
+    elif args.project:
         res = hunt_project(prof.projects_root / args.project, check_locks=args.check_locks)
     else:
         res = hunt_all(prof.projects_root, check_locks=args.check_locks)

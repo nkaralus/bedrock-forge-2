@@ -4,9 +4,9 @@
       "addon": "Xero-Light-Addon-bedrock",
       "addon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
       "mcaddon_path": "C:\\Users\\Nkara\\bedrock-forge-2\\dist\\Xero-Light-Addon-bedrock-release.mcaddon",
-      "mcaddon_sha256": "86f7e7af29ed47758a002de562d70b29075b6ae514bb59ef09602ce835f2f5e3",
+      "mcaddon_sha256": "86d132be9ed6e80e54599df46618327fe0ee0cf33578d7447287713ccee10ab2",
       "git_commit_sha": "2b5914e9c617742a0dfdea93de556c2ae71a0ee2",
-      "battery_gate_fingerprint": "061cf7be2bf6e1ba8a57b9ee98eeaa3067b67fd57c226cccb7a287ce1a5a5ff7",
+      "battery_gate_fingerprint": "779c8b1bcd057acdd4ebbf8dd4a99859a1c31fdb467a1091ba8570223ff7be79",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -15,7 +15,7 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-13T23:17:24.311423+00:00"
+      "timestamp": "2026-12-14T00:43:34.006969+00:00"
     },
     "bedrock_master_block": {
       "addon": "bedrock_master_block",
