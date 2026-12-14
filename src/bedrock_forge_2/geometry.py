@@ -192,3 +192,134 @@ def validate(model: Dict[str, Any], kind: str = "block") -> Report:
     if len({find(i) for i in range(len(boxes))}) > 1:
         r.errors.append("floating parts: cubes do not form one connected body")
     return r
+
+
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def inspect_viewport_bounds_clip(model: Dict[str, Any], *, scale: float = 1.0) -> Optional[Dict[str, Any]]:
+    """Inspect a .geo.json model for VIEWPORT_BOUNDS_CLIP (Subtype A UV overflow, Subtype B render-box clip).
+
+    Returns structured {subtype, bone, message, measured, expected_bound, computed_valid_patch} or None.
+    """
+    geos = model.get("minecraft:geometry") or []
+    if not isinstance(geos, list) or not geos or not isinstance(geos[0], dict):
+        return None
+    geo = geos[0]
+    desc = geo.get("description") or {}
+    tw = desc.get("texture_width")
+    th = desc.get("texture_height")
+    vb_w = desc.get("visible_bounds_width")
+    vb_h = desc.get("visible_bounds_height")
+    vb_off = desc.get("visible_bounds_offset")
+    ox, oy, oz = (
+        (float(vb_off[0]), float(vb_off[1]), float(vb_off[2]))
+        if isinstance(vb_off, list) and len(vb_off) == 3 and all(_num(v) for v in vb_off)
+        else (0.0, 0.0, 0.0)
+    )
+
+    # Subtype A: UV Canvas Overflow
+    if isinstance(tw, int) and isinstance(th, int) and tw > 0 and th > 0:
+        for bone in geo.get("bones") or []:
+            bname = str(bone.get("name") or "bone")
+            for cidx, c in enumerate(bone.get("cubes") or []):
+                uv = c.get("uv")
+                sz = c.get("size")
+                if (
+                    isinstance(uv, list) and len(uv) == 2 and all(isinstance(v, int) for v in uv)
+                    and isinstance(sz, list) and len(sz) == 3 and all(_num(v) for v in sz)
+                ):
+                    u, v = int(uv[0]), int(uv[1])
+                    du = int(2 * (float(sz[0]) + float(sz[2])))
+                    dv = int(float(sz[1]) + float(sz[2]))
+                    over_u = max(0, (u + du) - tw)
+                    over_v = max(0, (v + dv) - th)
+                    if u < 0 or v < 0 or over_u > 0 or over_v > 0:
+                        u_new = max(0, tw - du) if over_u > 0 else max(0, u)
+                        v_new = max(0, th - dv) if over_v > 0 else max(0, v)
+                        return {
+                            "subtype": "UV_CANVAS_OVERFLOW",
+                            "bone": bname,
+                            "message": f"{bname} cube[{cidx}] UV [{u},{v}]+[{du},{dv}] overflows {tw}x{th} canvas",
+                            "measured": {
+                                "subtype": "UV_CANVAS_OVERFLOW",
+                                "u": u,
+                                "v": v,
+                                "du": du,
+                                "dv": dv,
+                                "overflow_u": over_u,
+                                "overflow_v": over_v,
+                            },
+                            "expected_bound": {
+                                "max_u": tw,
+                                "max_v": th,
+                                "texture_width": tw,
+                                "texture_height": th,
+                            },
+                            "computed_valid_patch": {
+                                "op": "clamp_uv_origin",
+                                "bone": bname,
+                                "cube_index": cidx,
+                                "uv_old": [u, v],
+                                "uv_new": [u_new, v_new],
+                                "u_new": u_new,
+                                "v_new": v_new,
+                            },
+                        }
+
+    # Subtype B: Render-Box / Scale Clip
+    if _num(vb_w) and _num(vb_h) and float(vb_w) > 0 and float(vb_h) > 0:
+        fw, fh = float(vb_w), float(vb_h)
+        min_bx, max_bx = ox * 16.0 - fw * 8.0, ox * 16.0 + fw * 8.0
+        min_by, max_by = oy * 16.0 - fh * 8.0, oy * 16.0 + fh * 8.0
+        min_bz, max_bz = oz * 16.0 - fw * 8.0, oz * 16.0 + fw * 8.0
+        bounds = ((min_bx, max_bx), (min_by, max_by), (min_bz, max_bz))
+        for bone in geo.get("bones") or []:
+            bname = str(bone.get("name") or "bone")
+            for cidx, c in enumerate(bone.get("cubes") or []):
+                ori, sz = c.get("origin"), c.get("size")
+                if not (_num3(ori) and _num3(sz)):
+                    continue
+                cmin = [round(float(ori[k]), 4) for k in range(3)]
+                cmax = [round(float(ori[k]) + float(sz[k]), 4) for k in range(3)]
+                overs = [
+                    round(max(0.0, max(bounds[k][0] - cmin[k], cmax[k] - bounds[k][1])), 4)
+                    for k in range(3)
+                ]
+                if any(o > 1e-4 for o in overs):
+                    deltas = []
+                    for k in range(3):
+                        if cmax[k] > bounds[k][1]:
+                            deltas.append(-(overs[k] + 0.05))
+                        elif cmin[k] < bounds[k][0]:
+                            deltas.append(overs[k] + 0.05)
+                        else:
+                            deltas.append(0.0)
+                    ori_new = [round(float(ori[k]) + deltas[k], 4) for k in range(3)]
+                    return {
+                        "subtype": "RENDER_BOX_SCALE_CLIP",
+                        "bone": bname,
+                        "message": f"{bname} cube[{cidx}] {cmin}..{cmax} clips visible_bounds ({fw}x{fh} at scale={scale})",
+                        "measured": {
+                            "subtype": "RENDER_BOX_SCALE_CLIP",
+                            "cube_min": cmin,
+                            "cube_max": cmax,
+                            "overflow_x": overs[0],
+                            "overflow_y": overs[1],
+                            "overflow_z": overs[2],
+                        },
+                        "expected_bound": {
+                            "visible_bounds_width": fw,
+                            "visible_bounds_height": fh,
+                            "scale": float(scale),
+                        },
+                        "computed_valid_patch": {
+                            "op": "clamp_cube_origin",
+                            "bone": bname,
+                            "cube_index": cidx,
+                            "origin_old": [float(ori[k]) for k in range(3)],
+                            "origin_new": ori_new,
+                        },
+                    }
+    return None

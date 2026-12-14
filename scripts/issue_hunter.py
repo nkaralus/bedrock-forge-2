@@ -154,6 +154,7 @@ def _emit_hunter_ticket(
     measured: Any,
     expected_bound: Any,
     model_fingerprint: str = "",
+    computed_valid_patch: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     rev, sha = wal_bridge.current_state(project_root)
     try:
@@ -171,6 +172,7 @@ def _emit_hunter_ticket(
             entity_or_bone=entity_or_bone,
             measured=measured,
             expected_bound=expected_bound,
+            computed_valid_patch=computed_valid_patch,
             next_tool_hint="studio_build(op='patch_rig') or model_validate",
             ai_family="issue_hunter",
             session_id="issue_hunter",
@@ -261,6 +263,12 @@ def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
                 desc["texture_width"] = max(1, int(round(desc["texture_width"] * scale)))
             if isinstance(desc.get("texture_height"), int):
                 desc["texture_height"] = max(1, int(round(desc["texture_height"] * scale)))
+            if isinstance(desc.get("visible_bounds_width"), (int, float)):
+                desc["visible_bounds_width"] = float(desc["visible_bounds_width"]) * scale
+            if isinstance(desc.get("visible_bounds_height"), (int, float)):
+                desc["visible_bounds_height"] = float(desc["visible_bounds_height"]) * scale
+            if isinstance(desc.get("visible_bounds_offset"), list):
+                desc["visible_bounds_offset"] = [float(v) * scale for v in desc["visible_bounds_offset"]]
         for bone in geo.get("bones") or []:
             if isinstance(bone.get("pivot"), list):
                 bone["pivot"] = [float(v) * scale for v in bone["pivot"]]
@@ -322,6 +330,24 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
             is_atlas = len(geo_entries) > 1
             for scale in SCALE_FACTORS:
                 scaled = _scale_model(sub_model, scale)
+                if not is_atlas:
+                    vp_clip = geometry.inspect_viewport_bounds_clip(scaled, scale=scale)
+                    if vp_clip:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_A", code="VIEWPORT_BOUNDS_CLIP",
+                            message=vp_clip["message"],
+                            project_root=project_root, target_file=rel,
+                            entity_or_bone=f"{vp_clip['bone']}@scale={scale}",
+                            measured=vp_clip["measured"], expected_bound=vp_clip["expected_bound"],
+                            model_fingerprint=fp, computed_valid_patch=vp_clip["computed_valid_patch"],
+                        ) if emit else {
+                            "code": "VIEWPORT_BOUNDS_CLIP",
+                            "scale": scale,
+                            "target": rel,
+                            "measured": vp_clip["measured"],
+                            "expected_bound": vp_clip["expected_bound"],
+                            "computed_valid_patch": vp_clip["computed_valid_patch"],
+                        })
                 rep = geometry.validate(scaled, "entity")
                 errs_s = [
                     e for e in rep.errors

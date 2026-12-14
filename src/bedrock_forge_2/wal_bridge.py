@@ -266,6 +266,7 @@ def build_shop_ticket(
     model_fingerprint: str = "",
     rag2_url: str = "",
     next_tool_hint: str = "",
+    computed_valid_patch: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build a canonical mule.shop_ticket/v1 rejection payload for bedrock-forge-2."""
     rev, sha = current_state(root)
@@ -295,7 +296,7 @@ def build_shop_ticket(
             "expected_bound": expected_bound,
         },
         "remediation": {
-            "computed_valid_patch": rem.get("computed_valid_patch"),
+            "computed_valid_patch": computed_valid_patch if computed_valid_patch is not None else rem.get("computed_valid_patch"),
             "top_rag_recipes": rem.get("verified_recipes", [])[:3],
             "next_tool_hint": next_tool_hint,
         },

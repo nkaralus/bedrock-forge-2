@@ -288,19 +288,22 @@ def model_validate(
         if not rep.ok:
             rurl = os_profile.detect().rag2_url
             res["rag_remediation"] = wal_bridge.build_rag_remediation("model_validate", "; ".join(rep.errors[:3]), rag2_url=rurl)
+            is_kind_bound_err = any("exceed" in e and "px for kind" in e for e in rep.errors)
+            vp_clip = None if is_kind_bound_err else geometry.inspect_viewport_bounds_clip(model, scale=1.0)
             res["shop_ticket"] = wal_bridge.build_shop_ticket(
                 layer="L3_VISUAL",
                 gate="model_validate",
-                code="MODEL_VALIDATE_FAIL",
-                message="; ".join(rep.errors[:5]),
+                code="VIEWPORT_BOUNDS_CLIP" if vp_clip else "MODEL_VALIDATE_FAIL",
+                message=vp_clip["message"] if vp_clip else "; ".join(rep.errors[:5]),
                 root=root,
                 target_file=model_file,
-                entity_or_bone=Path(model_file).stem,
-                measured={"errors": rep.errors[:5], "bounds": rep.to_dict().get("bounds")},
-                expected_bound="valid Bedrock geometry, UV, and texture_set",
+                entity_or_bone=vp_clip["bone"] if vp_clip else Path(model_file).stem,
+                measured=vp_clip["measured"] if vp_clip else {"errors": rep.errors[:5], "bounds": rep.to_dict().get("bounds")},
+                expected_bound=vp_clip["expected_bound"] if vp_clip else "valid Bedrock geometry, UV, and texture_set",
                 model_fingerprint=res["fingerprint"],
                 rag2_url=rurl,
                 next_tool_hint="studio_build(op='patch_rig') or model_validate",
+                computed_valid_patch=vp_clip["computed_valid_patch"] if vp_clip else None,
             )
         return res
 
@@ -382,25 +385,30 @@ def visual_gate_check(
             wal_bridge.record_checkpoint(root, "visual_gate_check", status="REJECTED", summary=v.reason, slot="SLOT_4_JUDGE")
             rurl = os_profile.detect().rag2_url
             rem = wal_bridge.build_rag_remediation("visual_gate_check", v.reason, rag2_url=rurl)
+            vp_clip = geometry.inspect_viewport_bounds_clip(model, scale=1.0)
             tkt = wal_bridge.build_shop_ticket(
                 layer="L3_VISUAL",
                 gate="visual_gate_check",
-                code="VISUAL_GATE_FAIL",
-                message=v.reason,
+                code="VIEWPORT_BOUNDS_CLIP" if vp_clip else "VISUAL_GATE_FAIL",
+                message=vp_clip["message"] if vp_clip else v.reason,
                 root=root,
                 target_file=model_file,
-                entity_or_bone=stem,
-                measured={"reason": v.reason, "kind": kind},
-                expected_bound="passed visual & deterministic quality gate",
+                entity_or_bone=vp_clip["bone"] if vp_clip else stem,
+                measured=vp_clip["measured"] if vp_clip else {"reason": v.reason, "kind": kind},
+                expected_bound=vp_clip["expected_bound"] if vp_clip else "passed visual & deterministic quality gate",
                 model_fingerprint=gate_fp,
                 rag2_url=rurl,
                 next_tool_hint="studio_build(op='paint_pbr') or studio_build(op='patch_rig')",
+                computed_valid_patch=vp_clip["computed_valid_patch"] if vp_clip else None,
             )
             raise ValueError(f"visual gate FAILED: {v.reason} | rag_remediation={json.dumps(rem)} | shop_ticket={json.dumps(tkt)}")
 
     critique: list = []
 
     def _review() -> eyes.Verdict:
+        vp_clip = geometry.inspect_viewport_bounds_clip(model, scale=1.0)
+        if vp_clip:
+            return eyes.Verdict(False, vp_clip["message"])
         why = quality.precheck(model, root, stem, kind)
         if why:
             return eyes.Verdict(False, "deterministic checks failed: " + "; ".join(why))
