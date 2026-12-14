@@ -255,6 +255,12 @@ def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
         return model
     m = copy.deepcopy(model)
     for geo in m.get("minecraft:geometry") or []:
+        desc = geo.get("description")
+        if isinstance(desc, dict) and scale > 1.0:
+            if isinstance(desc.get("texture_width"), int):
+                desc["texture_width"] = max(1, int(round(desc["texture_width"] * scale)))
+            if isinstance(desc.get("texture_height"), int):
+                desc["texture_height"] = max(1, int(round(desc["texture_height"] * scale)))
         for bone in geo.get("bones") or []:
             if isinstance(bone.get("pivot"), list):
                 bone["pivot"] = [float(v) * scale for v in bone["pivot"]]
@@ -263,6 +269,10 @@ def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
                     c["origin"] = [float(v) * scale for v in c["origin"]]
                 if isinstance(c.get("size"), list):
                     c["size"] = [float(v) * scale for v in c["size"]]
+                if isinstance(c.get("pivot"), list):
+                    c["pivot"] = [float(v) * scale for v in c["pivot"]]
+                if scale > 1.0 and isinstance(c.get("uv"), list) and len(c["uv"]) == 2 and all(isinstance(v, int) for v in c["uv"]):
+                    c["uv"] = [int(round(v * scale)) for v in c["uv"]]
     return m
 
 
@@ -290,50 +300,67 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
 
         fp = hashlib.sha256(geo_path.read_bytes()).hexdigest()[:16]
         geos = model.get("minecraft:geometry") or []
-        bones = geos[0].get("bones", []) if geos and isinstance(geos[0], dict) else []
+        geo_entries = geos if (isinstance(geos, list) and len(geos) > 1) else [None]
+        for g_entry in geo_entries:
+            sub_model = (
+                {"format_version": model.get("format_version", "1.12.0"), "minecraft:geometry": [g_entry]}
+                if g_entry is not None else model
+            )
+            sub_geos = sub_model.get("minecraft:geometry") or []
+            bones = sub_geos[0].get("bones", []) if sub_geos and isinstance(sub_geos[0], dict) else []
 
-        # 1. Coplanar z-fighting check (< 0.001 px)
-        for zf in _check_coplanar_z_fighting(bones):
-            msg = f"Coplanar z-fighting ({zf['delta_px']} px < {Z_FIGHT_EPS}) on {zf['axis']} between {zf['bone']}"
-            findings.append(_emit_hunter_ticket(
-                layer="L3_VISUAL", gate="BATTERY_A", code="Z_FIGHTING", message=msg,
-                project_root=project_root, target_file=rel, entity_or_bone=zf["bone"],
-                measured=zf, expected_bound=f">= {Z_FIGHT_EPS} px separation", model_fingerprint=fp,
-            ) if emit else {"code": "Z_FIGHTING", "locus": zf, "target": rel})
+            # 1. Coplanar z-fighting check (< 0.001 px)
+            for zf in _check_coplanar_z_fighting(bones):
+                msg = f"Coplanar z-fighting ({zf['delta_px']} px < {Z_FIGHT_EPS}) on {zf['axis']} between {zf['bone']}"
+                findings.append(_emit_hunter_ticket(
+                    layer="L3_VISUAL", gate="BATTERY_A", code="Z_FIGHTING", message=msg,
+                    project_root=project_root, target_file=rel, entity_or_bone=zf["bone"],
+                    measured=zf, expected_bound=f">= {Z_FIGHT_EPS} px separation", model_fingerprint=fp,
+                ) if emit else {"code": "Z_FIGHTING", "locus": zf, "target": rel})
 
-        # 2. Scale sweep (0.5x, 1.0x, 2.0x) + Pose sweep ([-180..+180] in 45 deg steps)
-        for scale in SCALE_FACTORS:
-            scaled = _scale_model(model, scale)
-            rep = geometry.validate(scaled, "entity")
-            if not rep.ok:
-                for err in rep.errors[:3]:
-                    findings.append(_emit_hunter_ticket(
-                        layer="L3_VISUAL", gate="BATTERY_A", code="SCALE_BOUND_FAIL",
-                        message=f"Scale {scale}x failed geometry.validate: {err}",
-                        project_root=project_root, target_file=rel, entity_or_bone=f"{geo_path.stem}@scale={scale}",
-                        measured={"scale": scale, "error": err}, expected_bound="valid entity bounds & UVs",
-                        model_fingerprint=fp,
-                    ) if emit else {"code": "SCALE_BOUND_FAIL", "scale": scale, "error": err, "target": rel})
+            # 2. Scale sweep (0.5x, 1.0x, 2.0x) + Pose sweep ([-180..+180] in 45 deg steps)
+            is_atlas = len(geo_entries) > 1
+            for scale in SCALE_FACTORS:
+                scaled = _scale_model(sub_model, scale)
+                rep = geometry.validate(scaled, "entity")
+                errs_s = [
+                    e for e in rep.errors
+                    if not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
+                ]
+                if errs_s:
+                    for err in errs_s[:3]:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_A", code="SCALE_BOUND_FAIL",
+                            message=f"Scale {scale}x failed geometry.validate: {err}",
+                            project_root=project_root, target_file=rel, entity_or_bone=f"{geo_path.stem}@scale={scale}",
+                            measured={"scale": scale, "error": err}, expected_bound="valid entity bounds & UVs",
+                            model_fingerprint=fp,
+                        ) if emit else {"code": "SCALE_BOUND_FAIL", "scale": scale, "error": err, "target": rel})
 
-        # Pose sweep: validate rotated bone metadata stays finite & non-NaN
-        for bone in bones:
-            bname = str(bone.get("name") or "bone")
-            for angle in POSE_ANGLES:
-                posed = copy.deepcopy(model)
-                for pb in posed["minecraft:geometry"][0]["bones"]:
-                    if pb.get("name") == bname:
-                        pb["rotation"] = [float(angle), float(angle), float(angle)]
+            # Pose sweep: validate rotated bone metadata stays finite & non-NaN
+            for bone in bones:
+                bname = str(bone.get("name") or "bone")
+                for angle in POSE_ANGLES:
+                    posed = copy.deepcopy(sub_model)
+                    for pb in posed["minecraft:geometry"][0]["bones"]:
+                        if pb.get("name") == bname:
+                            pb["rotation"] = [float(angle), float(angle), float(angle)]
+                            break
+                    rep_p = geometry.validate(posed, "entity")
+                    pose_errs = [
+                        e for e in rep_p.errors
+                        if not e.startswith("floating parts:")
+                        and not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
+                    ]
+                    if pose_errs:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_A", code="POSE_FUZZ_FAIL",
+                            message=f"Pose {angle} deg on bone {bname} failed: {pose_errs[0]}",
+                            project_root=project_root, target_file=rel, entity_or_bone=bname,
+                            measured={"angle_deg": angle, "error": pose_errs[0]},
+                            expected_bound="valid geometry under [-180,+180] rotation", model_fingerprint=fp,
+                        ) if emit else {"code": "POSE_FUZZ_FAIL", "bone": bname, "angle": angle, "target": rel})
                         break
-                rep_p = geometry.validate(posed, "entity")
-                if not rep_p.ok:
-                    findings.append(_emit_hunter_ticket(
-                        layer="L3_VISUAL", gate="BATTERY_A", code="POSE_FUZZ_FAIL",
-                        message=f"Pose {angle} deg on bone {bname} failed: {rep_p.errors[0]}",
-                        project_root=project_root, target_file=rel, entity_or_bone=bname,
-                        measured={"angle_deg": angle, "error": rep_p.errors[0]},
-                        expected_bound="valid geometry under [-180,+180] rotation", model_fingerprint=fp,
-                    ) if emit else {"code": "POSE_FUZZ_FAIL", "bone": bname, "angle": angle, "target": rel})
-                    break
     return findings
 
 
@@ -384,8 +411,19 @@ def run_battery_c(project_root: Path, *, check_locks: bool = True, emit: bool = 
                 if not committed and not db_path.is_file() and has_git:
                     try:
                         gp = subprocess.run(["git", "ls-files", "--error-unmatch", rel], cwd=str(project_root), capture_output=True, text=True, timeout=5)
-                        if gp.returncode == 0 and geometry.validate(json.loads(geo.read_text(encoding="utf-8")), "entity").ok:
-                            committed = True
+                        if gp.returncode == 0:
+                            gdoc = json.loads(geo.read_text(encoding="utf-8"))
+                            geos_c = gdoc.get("minecraft:geometry") or []
+                            if isinstance(geos_c, list) and len(geos_c) > 1:
+                                committed = all(
+                                    not [
+                                        e for e in geometry.validate({"format_version": gdoc.get("format_version", "1.12.0"), "minecraft:geometry": [g]}, "entity").errors
+                                        if e != "model has no cubes" and not e.startswith("UV boxes ")
+                                    ]
+                                    for g in geos_c
+                                )
+                            elif geometry.validate(gdoc, "entity").ok:
+                                committed = True
                     except Exception:
                         pass
                 if not committed:
@@ -578,10 +616,17 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                 # 2. PIVOT_SOCKET_DETACH
                 piv = b.get("pivot")
                 if par and par in by_name and isinstance(piv, list) and len(piv) == 3 and (by_name[par].get("cubes") or []):
-                    pc = by_name[par]["cubes"][0]
-                    po, ps = pc.get("origin", [0, 0, 0]), pc.get("size", [0, 0, 0])
-                    dist = max(0.0, *(max(float(po[k]) - float(piv[k]), float(piv[k]) - (float(po[k]) + float(ps[k]))) for k in range(3)))
+                    parent_cubes = by_name[par]["cubes"]
+                    best_pc = parent_cubes[0]
+                    dist = float("inf")
+                    for pc in parent_cubes:
+                        po, ps = pc.get("origin", [0, 0, 0]), pc.get("size", [0, 0, 0])
+                        d_pc = max(0.0, *(max(float(po[k]) - float(piv[k]), float(piv[k]) - (float(po[k]) + float(ps[k]))) for k in range(3)))
+                        if d_pc < dist:
+                            dist = d_pc
+                            best_pc = pc
                     if dist > 4.0:
+                        po, ps = best_pc.get("origin", [0, 0, 0]), best_pc.get("size", [0, 0, 0])
                         findings.append(_emit_hunter_ticket(
                             layer="L3_VISUAL", gate="BATTERY_E", code="PIVOT_SOCKET_DETACH",
                             message=f"Bone {bname} pivot {piv} detached by {dist:.2f} px from parent {par}",

@@ -50,6 +50,23 @@
         "parity": 0
       },
       "timestamp": "2026-12-14T01:00:48.237827+00:00"
+    },
+    "air-ship-mincraft-addon": {
+      "addon": "air-ship-mincraft-addon",
+      "addon_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon",
+      "mcaddon_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon\\dist\\air-ship-mincraft-addon.mcaddon",
+      "mcaddon_sha256": "d8c937e6aa59406b708685d3c8ff91fc52fdcec2063830aa7b1c2dce0c598771",
+      "git_commit_sha": "54c7cc4b247d88155c424629701481e833f90327",
+      "battery_gate_fingerprint": "37d10e2455a6f0b4b68ed15a27170b0145e3329f8cd94bf8e894d8e601d6ece6",
+      "battery_counts": {
+        "A": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0,
+        "parity": 0
+      },
+      "timestamp": "2026-12-14T18:22:54.261382+00:00"
     }
   }
 }

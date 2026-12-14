@@ -32,6 +32,7 @@
     "textures/entity/skeleton/skeleton",
     "textures/entity/creeper/creeper",
     "textures/misc/enchanted_item_glint",
+    "textures/misc/enchanted_actor_glint",
     "textures/particle/particles"
   ],
   "texture_prefixes": [
@@ -71,7 +72,8 @@
     "animation.humanoid.bob",
     "animation.humanoid.damage_nearby_mobs",
     "animation.humanoid.use_item_progress",
-    "animation.common.look_at_target"
+    "animation.common.look_at_target",
+    "animation.actor.billboard"
   ],
   "animation_prefixes": [
     "animation.humanoid.",

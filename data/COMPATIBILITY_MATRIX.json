@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "bundles_count": 3,
+  "bundles_count": 4,
   "tested_world_min_engine": [
     1,
     26,
@@ -29,6 +29,7 @@
       },
       "compatible_with": [
         "minecraft-tech-crafting-bedrock",
+        "air-ship-mincraft-addon",
         "bedrock_master_block"
       ],
       "conflicts": []
@@ -54,6 +55,33 @@
       },
       "compatible_with": [
         "Xero-Light-Addon-bedrock",
+        "air-ship-mincraft-addon",
+        "bedrock_master_block"
+      ],
+      "conflicts": []
+    },
+    {
+      "bundle": "air-ship-mincraft-addon",
+      "mcaddon": "air-ship-mincraft-addon.mcaddon",
+      "min_engine_version": [
+        1,
+        26,
+        30
+      ],
+      "counts": {
+        "block_ids": 37,
+        "item_ids": 15,
+        "entity_ids": 9,
+        "recipe_ids": 46,
+        "loot_tables": 34,
+        "script_entrypoints": 1,
+        "rp_geometries": 113,
+        "rp_textures": 210,
+        "rp_animations": 9
+      },
+      "compatible_with": [
+        "Xero-Light-Addon-bedrock",
+        "minecraft-tech-crafting-bedrock",
         "bedrock_master_block"
       ],
       "conflicts": []
@@ -79,7 +107,8 @@
       },
       "compatible_with": [
         "Xero-Light-Addon-bedrock",
-        "minecraft-tech-crafting-bedrock"
+        "minecraft-tech-crafting-bedrock",
+        "air-ship-mincraft-addon"
       ],
       "conflicts": []
     }
@@ -89,11 +118,23 @@
       "compatible": true,
       "collisions": {}
     },
+    "Xero-Light-Addon-bedrock<->air-ship-mincraft-addon": {
+      "compatible": true,
+      "collisions": {}
+    },
     "Xero-Light-Addon-bedrock<->bedrock_master_block": {
       "compatible": true,
       "collisions": {}
     },
+    "minecraft-tech-crafting-bedrock<->air-ship-mincraft-addon": {
+      "compatible": true,
+      "collisions": {}
+    },
     "minecraft-tech-crafting-bedrock<->bedrock_master_block": {
+      "compatible": true,
+      "collisions": {}
+    },
+    "air-ship-mincraft-addon<->bedrock_master_block": {
       "compatible": true,
       "collisions": {}
     }
