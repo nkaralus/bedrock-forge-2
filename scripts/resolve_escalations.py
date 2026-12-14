@@ -48,6 +48,9 @@ def resolve_addon_escalations(
     live: bool = False,
     dry_run: bool = False,
     db_path: Path = RAG2_DB_PATH,
+    chain_release: bool = False,
+    release_manifest_path: Optional[Path] = None,
+    bundle_out_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     addon_path = Path(addon_path)
     esc_path = Path(escalations_file) if escalations_file else (REPO_ROOT / "data" / "addon_patches" / f"{addon_path.name}_rung2_escalations.json")
@@ -99,6 +102,16 @@ def resolve_addon_escalations(
             db_path=db_path,
         )
 
+    chained_release = None
+    if chain_release and not dry_run:
+        # Run release_gate + build_marketplace_bundle(render_showcase=True) when clear (or after live clearing)
+        rg = _load_script("release_gate")
+        bmb = _load_script("build_marketplace_bundle")
+        mpath = release_manifest_path or rg.RELEASE_MANIFEST_PATH
+        gate_res = rg.run_release_gate(addon_path, manifest_path=mpath, db_path=db_path, stamp=True)
+        bundle_res = bmb.build_marketplace_bundle(addon_path, manifest_path=mpath, out_root=bundle_out_root, render_showcase=True) if gate_res.get("ok") else None
+        chained_release = {"release_gate": gate_res, "marketplace_bundle": bundle_res}
+
     return {
         "ok": True,
         "addon": addon_path.name,
@@ -110,6 +123,7 @@ def resolve_addon_escalations(
         "remaining_codes": [e.get("code") for e in remaining_items],
         "promoted": promoted_res,
         "live_shop_floor": live_res,
+        "chained_release": chained_release,
     }
 
 
@@ -120,13 +134,14 @@ def resolve_all_flagships(
     dry_run: bool = False,
     db_path: Path = RAG2_DB_PATH,
     config_path: Optional[Path] = None,
+    chain_release: bool = False,
 ) -> Dict[str, Any]:
     ha = _load_script("harvest_addon")
     results: List[Dict[str, Any]] = []
     for entry in ha.load_flagship_addons(config_path):
         lp = Path(entry.get("local_path") or "")
         if lp.is_dir():
-            results.append(resolve_addon_escalations(lp, solver_only=solver_only, live=live, dry_run=dry_run, db_path=db_path))
+            results.append(resolve_addon_escalations(lp, solver_only=solver_only, live=live, dry_run=dry_run, db_path=db_path, chain_release=chain_release))
     return {"ok": True, "mode": "live" if (live and not solver_only) else "solver_only", "results": results}
 
 
@@ -135,6 +150,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--addon-path", default="")
     parser.add_argument("--solver-only", action="store_true", help="CPU/disk only deterministic solver.")
     parser.add_argument("--live", action="store_true", help="Post-Smelt live Rung 1/2 execution.")
+    parser.add_argument("--chain-release", action="store_true", help="Chain release_gate + build_marketplace_bundle --render-showcase on closure.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--db", default="")
     args = parser.parse_args(argv)
@@ -142,9 +158,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     dbp = Path(args.db) if args.db else RAG2_DB_PATH
     solver_only = True if (args.solver_only or not args.live) else False
     if args.addon_path:
-        res = resolve_addon_escalations(Path(args.addon_path), solver_only=solver_only, live=args.live, dry_run=args.dry_run, db_path=dbp)
+        res = resolve_addon_escalations(Path(args.addon_path), solver_only=solver_only, live=args.live, dry_run=args.dry_run, db_path=dbp, chain_release=args.chain_release)
     else:
-        res = resolve_all_flagships(solver_only=solver_only, live=args.live, dry_run=args.dry_run, db_path=dbp)
+        res = resolve_all_flagships(solver_only=solver_only, live=args.live, dry_run=args.dry_run, db_path=dbp, chain_release=args.chain_release)
     print(json.dumps(res, indent=2))
     return 0
 

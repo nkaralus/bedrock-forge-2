@@ -1,0 +1,20 @@
+# Monotonicity-Verified Patch for hero_addon
+# Generated: 2026-12-14T00:00:20.523185+00:00
+# BaselineDefects: 2 -> FinalDefects: 0
+# AcceptedHunks: 1, RejectedHunks: 0
+
+--- a/pack_RP/models/entity/hero.geo.json
++++ b/pack_RP/models/entity/hero.geo.json
+@@ -38,9 +38,9 @@
+           "name": "crest",
+           "parent": "body",
+           "pivot": [
+-            0,
+-            25,
+-            0
++            0.0,
++            4.0,
++            0.0
+           ],
+           "cubes": [
+             {

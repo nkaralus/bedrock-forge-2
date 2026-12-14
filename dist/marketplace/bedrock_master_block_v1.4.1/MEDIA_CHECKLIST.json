@@ -13,19 +13,20 @@
       "meets_256x256": true
     }
   },
-  "showcase_renders_found": 12,
+  "showcase_renders_found": 3,
   "showcase_files": [
-    "showcase_output/dragon_alert_pose.png",
-    "showcase_output/dragon_attack_pose.png",
-    "showcase_output/dragon_pass0_base.png",
-    "showcase_output/dragon_pass8_refined.png",
-    "showcase_output/dragon_som_2x2.png",
-    "showcase_output/dragon_turnaround.png",
-    "showcase_output/warden_alert_pose.png",
-    "showcase_output/warden_attack_pose.png",
-    "showcase_output/warden_pass0_base.png",
-    "showcase_output/warden_pass8_refined.png",
-    "showcase_output/warden_som_2x2.png",
-    "showcase_output/warden_turnaround.png"
-  ]
+    {
+      "path": "showcase/diagonal_quarter_slab_2_som_2x2.png",
+      "sha256": "81d2f06481e3991ae1721e6b8042511f0b9de6c2b178b4a467c2f9ef96be339c"
+    },
+    {
+      "path": "showcase/diagonal_quarter_slab_3_som_2x2.png",
+      "sha256": "bfab4b00704d34679ecd02decb00a291fa73ca5434fa9e0b45fcdcf897b50fff"
+    },
+    {
+      "path": "showcase/diagonal_quarter_slab_som_2x2.png",
+      "sha256": "18c7679b417a0c8155515b1e66cdfe031ac9fd3745be12e4f3a5d13595f0c345"
+    }
+  ],
+  "missing_items": []
 }

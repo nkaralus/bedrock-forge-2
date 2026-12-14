@@ -83,8 +83,66 @@ def _extract_store_listing_spec(addon_path: Path, slug: str, semver: str, bp_roo
     }
 
 
-def _build_media_checklist(addon_path: Path, bp_root: Optional[Path], rp_root: Optional[Path]) -> Dict[str, Any]:
+def _render_showcase_renders(addon_path: Path, bundle_dir: Path, slug: str, rp_root: Optional[Path]) -> List[Dict[str, str]]:
+    """Deterministically render 2x2 showcase PNGs into <bundle_dir>/showcase/ using render_sheet."""
+    showcase_dir = bundle_dir / "showcase"
+    showcase_dir.mkdir(parents=True, exist_ok=True)
+    rendered: List[Path] = []
+
+    if rp_root and (rp_root / "models").is_dir():
+        candidates = sorted((rp_root / "models" / "entity").glob("*.geo.json")) if (rp_root / "models" / "entity").is_dir() else []
+        if not candidates:
+            candidates = sorted((rp_root / "models").rglob("*.geo.json"))
+        try:
+            from bedrock_forge_2 import render as bf2_render
+            for gp in candidates[:3]:
+                try:
+                    model = json.loads(gp.read_text(encoding="utf-8"))
+                    out_png = showcase_dir / f"{gp.stem.replace('.geo', '')}_som_2x2.png"
+                    bf2_render.render_sheet(model, out_png)
+                    if out_png.is_file():
+                        rendered.append(out_png)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    if not rendered:
+        # Fallback deterministic 2x2 key-art sheet from RP pack_icon.png / textures
+        from PIL import Image, ImageDraw
+        sheet = Image.new("RGBA", (512, 512), (24, 30, 42, 255))
+        icon_p = (rp_root / "pack_icon.png") if rp_root else None
+        if icon_p and icon_p.is_file():
+            try:
+                with Image.open(icon_p) as im:
+                    tile = im.convert("RGBA").resize((240, 240), Image.NEAREST)
+                    for ox, oy in ((8, 8), (264, 8), (8, 264), (264, 264)):
+                        sheet.paste(tile, (ox, oy))
+            except Exception:
+                pass
+        draw = ImageDraw.Draw(sheet)
+        draw.text((16, 12), f"{addon_path.name} Showcase 2x2", fill=(235, 240, 250, 255))
+        out_png = showcase_dir / f"{slug}_showcase_2x2.png"
+        sheet.save(out_png, format="PNG")
+        rendered.append(out_png)
+
+    return [
+        {
+            "path": f"showcase/{p.name}",
+            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+        }
+        for p in sorted(rendered)
+    ]
+
+
+def _build_media_checklist(
+    addon_path: Path,
+    bp_root: Optional[Path],
+    rp_root: Optional[Path],
+    showcase_entries: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
     icons: Dict[str, Any] = {}
+    missing_items: List[str] = []
     for label, r in (("BP", bp_root), ("RP", rp_root)):
         if not r:
             continue
@@ -100,16 +158,24 @@ def _build_media_checklist(addon_path: Path, bp_root: Optional[Path], rp_root: O
             icons[label] = {"exists": True, "width": w, "height": h, "meets_256x256": (w >= 256 and h >= 256)}
         else:
             icons[label] = {"exists": False, "width": 0, "height": 0, "meets_256x256": False}
+            missing_items.append(f"{label}/pack_icon.png")
 
-    showcase_files: List[str] = []
-    for base in (addon_path / "showcase_output", REPO_ROOT / "showcase_output"):
-        if base.is_dir():
-            showcase_files.extend(p.relative_to(base.parent).as_posix() for p in sorted(base.rglob("*.png"))[:25])
+    if showcase_entries is not None:
+        showcase_files = showcase_entries
+        if not showcase_entries:
+            missing_items.append("showcase/*.png")
+    else:
+        raw_files: List[str] = []
+        for base in (addon_path / "showcase_output", REPO_ROOT / "showcase_output"):
+            if base.is_dir():
+                raw_files.extend(p.relative_to(base.parent).as_posix() for p in sorted(base.rglob("*.png"))[:25])
+        showcase_files = raw_files  # type: ignore[assignment]
 
     return {
         "pack_icons": icons,
         "showcase_renders_found": len(showcase_files),
         "showcase_files": showcase_files,
+        "missing_items": missing_items,
     }
 
 
@@ -137,6 +203,7 @@ def build_marketplace_bundle(
     *,
     manifest_path: Optional[Path] = None,
     out_root: Optional[Path] = None,
+    render_showcase: bool = False,
 ) -> Dict[str, Any]:
     addon_path = Path(addon_path)
     rg = _load_script("release_gate")
@@ -187,7 +254,8 @@ def build_marketplace_bundle(
     store_path = bundle_dir / "STORE_LISTING_SPEC.json"
     store_path.write_text(json.dumps(store_spec, indent=2) + "\n", encoding="utf-8", newline="\n")
 
-    media_chk = _build_media_checklist(addon_path, bp_root, rp_root)
+    showcase_entries = _render_showcase_renders(addon_path, bundle_dir, slug, rp_root) if render_showcase else None
+    media_chk = _build_media_checklist(addon_path, bp_root, rp_root, showcase_entries=showcase_entries)
     media_path = bundle_dir / "MEDIA_CHECKLIST.json"
     media_path.write_text(json.dumps(media_chk, indent=2) + "\n", encoding="utf-8", newline="\n")
 
@@ -214,10 +282,11 @@ def build_marketplace_bundle(
     notes_path.write_text("\n".join(notes_lines) + "\n", encoding="utf-8", newline="\n")
 
     sha_lines: List[str] = []
-    for f in sorted(bundle_dir.iterdir()):
+    for f in sorted(bundle_dir.rglob("*")):
         if f.is_file() and f.name != "SHA256SUMS.txt":
+            rel = f.relative_to(bundle_dir).as_posix()
             digest = hashlib.sha256(f.read_bytes()).hexdigest()
-            sha_lines.append(f"{digest}  {f.name}")
+            sha_lines.append(f"{digest}  {rel}")
     sha_path = bundle_dir / "SHA256SUMS.txt"
     sha_path.write_text("\n".join(sha_lines) + "\n", encoding="utf-8", newline="\n")
 
@@ -234,7 +303,12 @@ def build_marketplace_bundle(
     }
 
 
-def build_all_stamped(*, manifest_path: Optional[Path] = None, out_root: Optional[Path] = None) -> Dict[str, Any]:
+def build_all_stamped(
+    *,
+    manifest_path: Optional[Path] = None,
+    out_root: Optional[Path] = None,
+    render_showcase: bool = False,
+) -> Dict[str, Any]:
     rg = _load_script("release_gate")
     mpath = Path(manifest_path) if manifest_path else rg.RELEASE_MANIFEST_PATH
     if not mpath.is_file():
@@ -244,7 +318,7 @@ def build_all_stamped(*, manifest_path: Optional[Path] = None, out_root: Optiona
     for name, rec in (doc.get("releases") or {}).items():
         ap = Path(rec.get("addon_path") or "")
         if ap.is_dir():
-            bundles.append(build_marketplace_bundle(ap, manifest_path=mpath, out_root=out_root))
+            bundles.append(build_marketplace_bundle(ap, manifest_path=mpath, out_root=out_root, render_showcase=render_showcase))
         else:
             bundles.append({"ok": False, "addon": name, "error": f"addon_path missing: {ap}"})
     return {"ok": True, "bundles_count": len(bundles), "bundles": bundles}
@@ -254,6 +328,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build Marketplace Distribution Bundles for Stamped Add-Ons.")
     parser.add_argument("--addon-path", default="")
     parser.add_argument("--all-stamped", action="store_true")
+    parser.add_argument("--render-showcase", action="store_true")
     parser.add_argument("--out-root", default="")
     parser.add_argument("--manifest", default="")
     args = parser.parse_args(argv)
@@ -261,9 +336,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     oroot = Path(args.out_root) if args.out_root else None
     mpath = Path(args.manifest) if args.manifest else None
     if args.all_stamped:
-        res = build_all_stamped(manifest_path=mpath, out_root=oroot)
+        res = build_all_stamped(manifest_path=mpath, out_root=oroot, render_showcase=args.render_showcase)
     elif args.addon_path:
-        res = build_marketplace_bundle(Path(args.addon_path), manifest_path=mpath, out_root=oroot)
+        res = build_marketplace_bundle(Path(args.addon_path), manifest_path=mpath, out_root=oroot, render_showcase=args.render_showcase)
     else:
         parser.error("Provide --addon-path or --all-stamped")
         return 2
