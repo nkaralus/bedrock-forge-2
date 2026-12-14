@@ -1,0 +1,248 @@
+"""Cross-Pack Compatibility Matrix (scripts/compat_matrix.py).
+
+Inspects every stamped .mcaddon bundle under --bundles-dir (e.g. dist/marketplace)
+when loaded together in a single Bedrock world:
+- Pairwise & global collisions across block IDs, item IDs, entity IDs, recipe IDs,
+  loot table paths, script entrypoints, and RP geometry/texture/animation short-names.
+- min_engine_version compatibility across all co-loaded packs.
+- Outputs COMPATIBILITY_MATRIX.json and updates each bundle's STORE_LISTING_SPEC.json
+  (compatible_with, conflicts, tested_world_min_engine) + SHA256SUMS.txt.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, List, Set, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+SYMBOL_CATEGORIES = (
+    "block_ids",
+    "item_ids",
+    "entity_ids",
+    "recipe_ids",
+    "loot_tables",
+    "script_entrypoints",
+    "rp_geometries",
+    "rp_textures",
+    "rp_animations",
+)
+
+
+def _ver_tuple(v: Any) -> Tuple[int, int, int]:
+    if isinstance(v, list) and len(v) >= 3:
+        return (int(v[0]), int(v[1]), int(v[2]))
+    return (1, 21, 0)
+
+
+def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
+    """Extract all Bedrock identifiers and asset keys from a .mcaddon archive."""
+    syms: Dict[str, Set[str]] = {k: set() for k in SYMBOL_CATEGORIES}
+    min_engine: Tuple[int, int, int] = (1, 21, 0)
+
+    with zipfile.ZipFile(mcaddon_path, "r") as zf:
+        for info in zf.infolist():
+            name = info.filename.replace("\\", "/")
+            if name.endswith("/"):
+                continue
+            low = name.lower()
+
+            if low in ("bp/manifest.json", "rp/manifest.json"):
+                try:
+                    mdoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    mev = _ver_tuple((mdoc.get("header") or {}).get("min_engine_version"))
+                    if mev > min_engine:
+                        min_engine = mev
+                    if low == "bp/manifest.json":
+                        for mod in mdoc.get("modules") or []:
+                            if mod.get("type") == "script" and mod.get("entry"):
+                                syms["script_entrypoints"].add(str(mod["entry"]))
+                except Exception:
+                    pass
+                continue
+
+            if low.startswith("bp/loot_tables/") and low.endswith(".json"):
+                syms["loot_tables"].add(name[3:])  # strip BP/
+            elif low.startswith("rp/textures/") and low.endswith((".png", ".tga", ".jpg")):
+                syms["rp_textures"].add(name[3:])  # strip RP/
+            elif low.endswith(".geo.json"):
+                try:
+                    gdoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    for g in gdoc.get("minecraft:geometry") or []:
+                        gi = (g.get("description") or {}).get("identifier") if isinstance(g, dict) else None
+                        if gi:
+                            syms["rp_geometries"].add(str(gi))
+                except Exception:
+                    pass
+            elif low.endswith(".animation.json"):
+                try:
+                    adoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    syms["rp_animations"].update((adoc.get("animations") or {}).keys())
+                except Exception:
+                    pass
+            elif low.startswith("bp/blocks/") and low.endswith(".json"):
+                try:
+                    bdoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    bid = ((bdoc.get("minecraft:block") or {}).get("description") or {}).get("identifier")
+                    if bid:
+                        syms["block_ids"].add(str(bid))
+                except Exception:
+                    pass
+            elif low.startswith("bp/items/") and low.endswith(".json"):
+                try:
+                    idoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    iid = ((idoc.get("minecraft:item") or {}).get("description") or {}).get("identifier")
+                    if iid:
+                        syms["item_ids"].add(str(iid))
+                except Exception:
+                    pass
+            elif low.startswith("bp/entities/") and low.endswith(".json"):
+                try:
+                    edoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    eid = ((edoc.get("minecraft:entity") or {}).get("description") or {}).get("identifier")
+                    if eid:
+                        syms["entity_ids"].add(str(eid))
+                except Exception:
+                    pass
+            elif low.startswith("bp/recipes/") and low.endswith(".json"):
+                try:
+                    rdoc = json.loads(zf.read(info).decode("utf-8", errors="ignore"))
+                    for k, v in rdoc.items():
+                        if k.startswith("minecraft:recipe") and isinstance(v, dict):
+                            rid = (v.get("description") or {}).get("identifier")
+                            if rid:
+                                syms["recipe_ids"].add(str(rid))
+                except Exception:
+                    pass
+
+    return {
+        "min_engine_version": list(min_engine),
+        "symbols": {k: sorted(v) for k, v in syms.items()},
+        "counts": {k: len(v) for k, v in syms.items()},
+    }
+
+
+def _recompute_sha256sums(bundle_dir: Path) -> None:
+    lines: List[str] = []
+    for f in sorted(bundle_dir.rglob("*")):
+        if f.is_file() and f.name != "SHA256SUMS.txt":
+            rel = f.relative_to(bundle_dir).as_posix()
+            lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {rel}")
+    (bundle_dir / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def build_compat_matrix(bundles_dir: Path) -> Dict[str, Any]:
+    bundles_dir = Path(bundles_dir)
+    if not bundles_dir.is_dir():
+        return {"ok": False, "error": f"bundles_dir not found: {bundles_dir}"}
+
+    bundle_entries: List[Dict[str, Any]] = []
+    for sub in sorted(bundles_dir.iterdir()):
+        if not sub.is_dir():
+            continue
+        mcaddons = sorted(sub.glob("*.mcaddon"))
+        if not mcaddons:
+            continue
+        extracted = extract_bundle_symbols(mcaddons[0])
+        bundle_entries.append({
+            "bundle": sub.name,
+            "dir": sub,
+            "mcaddon": mcaddons[0].name,
+            "min_engine_version": extracted["min_engine_version"],
+            "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
+            "counts": extracted["counts"],
+        })
+
+    if not bundle_entries:
+        return {"ok": True, "bundles_count": 0, "all_compatible": True, "bundles": []}
+
+    tested_world_min_engine = list(max(_ver_tuple(b["min_engine_version"]) for b in bundle_entries))
+
+    # Pairwise collision detection
+    pairwise: Dict[str, Dict[str, Any]] = {}
+    global_collisions: Dict[str, List[Dict[str, Any]]] = {k: [] for k in SYMBOL_CATEGORIES}
+    bundle_conflicts: Dict[str, List[Dict[str, Any]]] = {b["bundle"]: [] for b in bundle_entries}
+    bundle_compat: Dict[str, List[str]] = {b["bundle"]: [] for b in bundle_entries}
+
+    for i in range(len(bundle_entries)):
+        b1 = bundle_entries[i]
+        for j in range(i + 1, len(bundle_entries)):
+            b2 = bundle_entries[j]
+            pair_key = f"{b1['bundle']}<->{b2['bundle']}"
+            pair_cols: Dict[str, List[str]] = {}
+            for cat in SYMBOL_CATEGORIES:
+                # Standard BP/scripts/main.js per-pack entrypoint is isolated per pack UUID in Bedrock;
+                # only flag non-main shared script files or duplicate identifiers/paths
+                s1 = b1["symbols"][cat]
+                s2 = b2["symbols"][cat]
+                if cat == "script_entrypoints":
+                    s1 = {x for x in s1 if x != "scripts/main.js"}
+                    s2 = {x for x in s2 if x != "scripts/main.js"}
+                overlap = sorted(s1 & s2)
+                if overlap:
+                    pair_cols[cat] = overlap
+                    global_collisions[cat].append({"pair": pair_key, "collisions": overlap})
+
+            compatible = len(pair_cols) == 0
+            pairwise[pair_key] = {"compatible": compatible, "collisions": pair_cols}
+            if compatible:
+                bundle_compat[b1["bundle"]].append(b2["bundle"])
+                bundle_compat[b2["bundle"]].append(b1["bundle"])
+            else:
+                bundle_conflicts[b1["bundle"]].append({"with": b2["bundle"], "collisions": pair_cols})
+                bundle_conflicts[b2["bundle"]].append({"with": b1["bundle"], "collisions": pair_cols})
+
+    # Update each bundle's STORE_LISTING_SPEC.json + SHA256SUMS.txt
+    for b in bundle_entries:
+        spec_p = b["dir"] / "STORE_LISTING_SPEC.json"
+        if spec_p.is_file():
+            try:
+                spec = json.loads(spec_p.read_text(encoding="utf-8"))
+            except Exception:
+                spec = {}
+            spec["compatible_with"] = bundle_compat[b["bundle"]]
+            spec["conflicts"] = bundle_conflicts[b["bundle"]]
+            spec["tested_world_min_engine"] = tested_world_min_engine
+            spec_p.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8", newline="\n")
+            _recompute_sha256sums(b["dir"])
+
+    all_compatible = all(v["compatible"] for v in pairwise.values())
+    matrix = {
+        "ok": True,
+        "bundles_count": len(bundle_entries),
+        "tested_world_min_engine": tested_world_min_engine,
+        "all_compatible": all_compatible,
+        "bundles": [
+            {
+                "bundle": b["bundle"],
+                "mcaddon": b["mcaddon"],
+                "min_engine_version": b["min_engine_version"],
+                "counts": b["counts"],
+                "compatible_with": bundle_compat[b["bundle"]],
+                "conflicts": bundle_conflicts[b["bundle"]],
+            }
+            for b in bundle_entries
+        ],
+        "pairwise": pairwise,
+        "global_collisions": {k: v for k, v in global_collisions.items() if v},
+    }
+    out_path = bundles_dir / "COMPATIBILITY_MATRIX.json"
+    out_path.write_text(json.dumps(matrix, indent=2) + "\n", encoding="utf-8", newline="\n")
+    matrix["matrix_path"] = str(out_path)
+    return matrix
+
+
+def main(argv: List[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Cross-Pack Bedrock Compatibility Matrix.")
+    parser.add_argument("--bundles-dir", default=str(REPO_ROOT / "dist" / "marketplace"))
+    args = parser.parse_args(argv)
+    res = build_compat_matrix(Path(args.bundles_dir))
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

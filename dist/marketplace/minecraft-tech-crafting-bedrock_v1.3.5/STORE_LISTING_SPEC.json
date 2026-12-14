@@ -21,5 +21,15 @@
       "module_name": "@minecraft/server-ui",
       "version": "2.1.0"
     }
+  ],
+  "compatible_with": [
+    "bedrock_master_block_v1.4.1",
+    "xero-light-addon-bedrock_v1.0.22"
+  ],
+  "conflicts": [],
+  "tested_world_min_engine": [
+    1,
+    26,
+    30
   ]
 }
