@@ -245,7 +245,7 @@ def run_release_gate(
     errors.extend(addon_rules.check_rulebook_overrides(addon_path, rel_files))
 
     # 1. Zero Battery A-F + parity defects
-    a = ih.run_battery_a(addon_path, emit=False)
+    a = ih.run_battery_a(addon_path, emit=False, include_flush=False)
     c = ih.run_battery_c(addon_path, check_locks=False, emit=False)
     d = ih.run_battery_d(addon_path, emit=False)
     e = ih.run_battery_e(addon_path, emit=False)

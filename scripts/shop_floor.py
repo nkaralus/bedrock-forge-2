@@ -348,6 +348,97 @@ def resolve_coplanar_z_fight_rung0(
     return resolve_viewport_clip_rung0(project, model_file, ticket, kind=kind)
 
 
+def resolve_coplanar_model_rung0(
+    geo_path: Path,
+    out_path: Path,
+    *,
+    kind: str = "entity",
+    include_flush: bool = True,
+    max_iters: int = 120,
+) -> Dict[str, Any]:
+    """Resolve all COPLANAR_Z_FIGHT (including flush) hits in a .geo.json at Rung 0 (llm_calls == 0) into out_path."""
+    import copy
+    doc = copy.deepcopy(json.loads(Path(geo_path).read_text(encoding="utf-8")))
+    deltas = (0.002, -0.002, 0.004, -0.004, 0.006, -0.006, 0.008, -0.008, 0.01, -0.01, 0.015, -0.015, 0.02, -0.02)
+
+    def _count(d_doc: Dict[str, Any]) -> int:
+        g = (d_doc.get("minecraft:geometry") or [{}])[0]
+        raw = [
+            (b.get("name", ""), ci, [float(v) for v in c["origin"]], [float(v) for v in c["size"]])
+            for b in (g.get("bones") or [])
+            for ci, c in enumerate(b.get("cubes") or [])
+            if isinstance(c.get("origin"), list) and isinstance(c.get("size"), list)
+        ]
+        n = 0
+        for sc in (0.5, 1.0, 2.0):
+            sc_c = [(bn, ci, [v * sc for v in o], [v * sc for v in s]) for bn, ci, o, s in raw]
+            for i in range(len(sc_c)):
+                b1, _ci1, o1, s1 = sc_c[i]
+                m1 = [o1[k] + s1[k] for k in range(3)]
+                for j in range(i + 1, len(sc_c)):
+                    b2, _ci2, o2, s2 = sc_c[j]
+                    m2 = [o2[k] + s2[k] for k in range(3)]
+                    for ax in range(3):
+                        other = [k for k in range(3) if k != ax]
+                        if not all(min(m1[k], m2[k]) - max(o1[k], o2[k]) > 0.001 for k in other):
+                            continue
+                        for f1 in (o1[ax], m1[ax]):
+                            for f2 in (o2[ax], m2[ax]):
+                                d = abs(f1 - f2)
+                                if (0.0 <= d < 0.001) if (include_flush and b1 != b2) else (0.0 < d < 0.001):
+                                    n += 1
+        return n
+
+    cur = _count(doc)
+    applied = 0
+    for _ in range(max_iters):
+        if cur == 0:
+            break
+        hit = geometry.inspect_coplanar_z_fight(doc, scales=(0.5, 1.0, 2.0), include_flush=include_flush)
+        if not hit:
+            break
+        m = hit["measured"]
+        ax = {"x": 0, "y": 1, "z": 2}[m["axis"]]
+        ba, ia_s = m["cube_a"].rsplit("[", 1)
+        bb, ib_s = m["cube_b"].rsplit("[", 1)
+        ia, ib = int(ia_s[:-1]), int(ib_s[:-1])
+        best = None
+        for bn, ci in ((bb, ib), (ba, ia)):
+            for d in deltas:
+                cand = copy.deepcopy(doc)
+                for b in cand["minecraft:geometry"][0]["bones"]:
+                    if b.get("name") == bn:
+                        b["cubes"][ci]["origin"][ax] = round(float(b["cubes"][ci]["origin"][ax]) + d, 6)
+                if kind == "block" or geometry.validate(cand, kind).ok:
+                    nc = _count(cand)
+                    if nc < cur and (best is None or nc < best[0]):
+                        best = (nc, cand)
+        if not best:
+            # Bone-level fallback: shift all cubes in the target bone together to preserve intra-bone connectivity
+            for bn in (bb, ba):
+                for d in deltas:
+                    cand = copy.deepcopy(doc)
+                    for b in cand["minecraft:geometry"][0]["bones"]:
+                        if b.get("name") == bn:
+                            for cb in b.get("cubes") or []:
+                                if isinstance(cb.get("origin"), list):
+                                    cb["origin"][ax] = round(float(cb["origin"][ax]) + d, 6)
+                    if kind == "block" or geometry.validate(cand, kind).ok:
+                        nc = _count(cand)
+                        if nc < cur and (best is None or nc < best[0]):
+                            best = (nc, cand)
+        if not best:
+            break
+        cur, doc = best
+        applied += 1
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="\n")
+    rem = geometry.inspect_coplanar_z_fight(doc, scales=(0.5, 1.0, 2.0), include_flush=include_flush)
+    return {"ok": rem is None, "applied": applied, "remaining_hits": cur, "llm_calls": 0, "out_path": str(out_path)}
+
+
 def resolve_viewport_clip_rung0(
     project: str,
     model_file: str,

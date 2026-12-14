@@ -284,16 +284,21 @@ def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
     return m
 
 
-def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
+def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool = True) -> List[Dict[str, Any]]:
     """Battery A: Boundary & Pose Fuzzing across exported .geo.json models."""
     findings: List[Dict[str, Any]] = []
     _, rps = _iter_pack_roots(project_root)
-    entity_dirs = [rp / "models" / "entity" for rp in rps if (rp / "models" / "entity").is_dir()]
-    if not entity_dirs:
+    model_dirs: List[Tuple[Path, str]] = []
+    for rp in rps:
+        if (rp / "models" / "entity").is_dir():
+            model_dirs.append((rp / "models" / "entity", "entity"))
+        if (rp / "models" / "blocks").is_dir():
+            model_dirs.append((rp / "models" / "blocks", "block"))
+    if not model_dirs:
         return findings
 
-    for entity_dir in entity_dirs:
-      for geo_path in sorted(entity_dir.glob("*.geo.json")):
+    for model_dir, base_kind in model_dirs:
+      for geo_path in sorted(model_dir.glob("*.geo.json")):
         rel = geo_path.relative_to(project_root).as_posix()
         try:
             model = json.loads(geo_path.read_text(encoding="utf-8"))
@@ -317,8 +322,8 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
             sub_geos = sub_model.get("minecraft:geometry") or []
             bones = sub_geos[0].get("bones", []) if sub_geos and isinstance(sub_geos[0], dict) else []
 
-            # 1. Coplanar z-fighting check (< 0.001 px across 0.5x / 1.0x / 2.0x scales)
-            zf_hit = geometry.inspect_coplanar_z_fight(sub_model, scales=SCALE_FACTORS, eps=Z_FIGHT_EPS)
+            # 1. Coplanar z-fighting check (< 0.001 px across 0.5x / 1.0x / 2.0x scales, including flush)
+            zf_hit = geometry.inspect_coplanar_z_fight(sub_model, scales=SCALE_FACTORS, eps=Z_FIGHT_EPS, include_flush=include_flush)
             if zf_hit:
                 findings.append(_emit_hunter_ticket(
                     layer="L3_VISUAL", gate="BATTERY_A", code="COPLANAR_Z_FIGHT",
@@ -356,23 +361,25 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                             "expected_bound": vp_clip["expected_bound"],
                             "computed_valid_patch": vp_clip["computed_valid_patch"],
                         })
-                rep = geometry.validate(scaled, "entity")
-                errs_s = [
-                    e for e in rep.errors
-                    if not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
-                ]
-                if errs_s:
-                    for err in errs_s[:3]:
-                        findings.append(_emit_hunter_ticket(
-                            layer="L3_VISUAL", gate="BATTERY_A", code="SCALE_BOUND_FAIL",
-                            message=f"Scale {scale}x failed geometry.validate: {err}",
-                            project_root=project_root, target_file=rel, entity_or_bone=f"{geo_path.stem}@scale={scale}",
-                            measured={"scale": scale, "error": err}, expected_bound="valid entity bounds & UVs",
-                            model_fingerprint=fp,
-                        ) if emit else {"code": "SCALE_BOUND_FAIL", "scale": scale, "error": err, "target": rel})
+                if base_kind == "entity":
+                    rep = geometry.validate(scaled, "entity")
+                    errs_s = [
+                        e for e in rep.errors
+                        if not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
+                    ]
+                    if errs_s:
+                        for err in errs_s[:3]:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="BATTERY_A", code="SCALE_BOUND_FAIL",
+                                message=f"Scale {scale}x failed geometry.validate: {err}",
+                                project_root=project_root, target_file=rel, entity_or_bone=f"{geo_path.stem}@scale={scale}",
+                                measured={"scale": scale, "error": err}, expected_bound="valid entity bounds & UVs",
+                                model_fingerprint=fp,
+                            ) if emit else {"code": "SCALE_BOUND_FAIL", "scale": scale, "error": err, "target": rel})
 
-            # Pose sweep: validate rotated bone metadata stays finite & non-NaN
-            for bone in bones:
+            # Pose sweep: validate rotated bone metadata stays finite & non-NaN (entity rigs)
+            if base_kind == "entity":
+              for bone in bones:
                 bname = str(bone.get("name") or "bone")
                 for angle in POSE_ANGLES:
                     posed = copy.deepcopy(sub_model)
