@@ -330,8 +330,14 @@ def inspect_coplanar_z_fight(
     *,
     scales: Tuple[float, ...] = (0.5, 1.0, 2.0),
     eps: float = 0.001,
+    include_flush: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Detect two distinct faces on separate cubes within < 0.001 units plane distance across scales."""
+    """Detect two distinct faces on separate cubes within < 0.001 units plane distance across scales.
+
+    When include_flush=True, also detects exact coplanar (delta == 0.0, including x == 0.0 centerline)
+    faces on separate bones with overlapping 2D face footprints (area intersection > 0), while
+    allowing non-overlapping abutting cubes (0 face-footprint overlap) to pass cleanly.
+    """
     geos = model.get("minecraft:geometry") or []
     if not isinstance(geos, list) or not geos or not isinstance(geos[0], dict):
         return None
@@ -363,7 +369,8 @@ def inspect_coplanar_z_fight(
                     for f1 in (o1[ax], m1[ax]):
                         for f2 in (o2[ax], m2[ax]):
                             delta = abs(f1 - f2)
-                            if 0.0 < delta < eps:
+                            hit = (0.0 <= delta < eps) if (include_flush and b1 != b2) else (0.0 < delta < eps)
+                            if hit:
                                 # Pick the cube with the larger face coordinate so +0.002 always increases separation
                                 if f2 >= f1:
                                     t_bone, t_cidx = b2, ci2

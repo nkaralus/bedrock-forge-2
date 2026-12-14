@@ -387,13 +387,57 @@ def run_battery_a(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         and not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
                     ]
                     if pose_errs:
+                        p_corners = geometry.cube_world_corners(posed["minecraft:geometry"][0])
+                        p_aabbs = [(bn, geometry.aabb_of_corners(pts)) for bn, _c, pts in p_corners if pts]
+                        max_ov = 0.0
+                        pen_pairs: List[Dict[str, Any]] = []
+                        for i_a, (bn_a, ab_a) in enumerate(p_aabbs):
+                            for bn_b, ab_b in p_aabbs[i_a + 1:]:
+                                if bn_a == bn_b or (bn_a != bname and bn_b != bname):
+                                    continue
+                                ov = geometry._overlap_vol(ab_a, ab_b)
+                                if ov > 0.0:
+                                    max_ov = max(max_ov, ov)
+                                    pen_pairs.append({"bone_a": bn_a, "bone_b": bn_b, "overlap_vol": round(ov, 4)})
+                        safe_limit = max(0, abs(int(angle)) - 45)
+                        measured_pose = {
+                            "bone": bname,
+                            "angle_deg": angle,
+                            "rotation": [float(angle), float(angle), float(angle)],
+                            "error": pose_errs[0],
+                            "posed_bounds": rep_p.bounds,
+                            "aabb_penetration_vol": round(max_ov, 4),
+                            "aabb_penetration_pairs": pen_pairs[:3],
+                        }
+                        expected_pose = {
+                            "rotation_range_deg": [-safe_limit, safe_limit],
+                            "max_aabb_penetration": 0.0,
+                        }
+                        patch_pose = {
+                            "op": "clamp_rotation_limit",
+                            "args": {
+                                "bone": bname,
+                                "min_deg": -safe_limit,
+                                "max_deg": safe_limit,
+                                "rotation": [0.0, 0.0, 0.0],
+                            },
+                        }
                         findings.append(_emit_hunter_ticket(
                             layer="L3_VISUAL", gate="BATTERY_A", code="POSE_FUZZ_FAIL",
                             message=f"Pose {angle} deg on bone {bname} failed: {pose_errs[0]}",
                             project_root=project_root, target_file=rel, entity_or_bone=bname,
-                            measured={"angle_deg": angle, "error": pose_errs[0]},
-                            expected_bound="valid geometry under [-180,+180] rotation", model_fingerprint=fp,
-                        ) if emit else {"code": "POSE_FUZZ_FAIL", "bone": bname, "angle": angle, "target": rel})
+                            measured=measured_pose,
+                            expected_bound=expected_pose, model_fingerprint=fp,
+                            computed_valid_patch=patch_pose,
+                        ) if emit else {
+                            "code": "POSE_FUZZ_FAIL",
+                            "bone": bname,
+                            "angle": angle,
+                            "target": rel,
+                            "measured": measured_pose,
+                            "expected_bound": expected_pose,
+                            "computed_valid_patch": patch_pose,
+                        })
                         break
     return findings
 

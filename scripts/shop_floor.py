@@ -161,6 +161,42 @@ def _default_builder(ticket: Dict[str, Any], attempt: int) -> Tuple[bool, str]:
     return False, "{}"
 
 
+def fetch_session_gbnf(
+    ticket: Dict[str, Any],
+    *,
+    rag2_url: str = "",
+    timeout: float = 2.0,
+) -> str:
+    """Query RAG 2 /api/constrain/session_gbnf with session_grammar_context, falling back to local to_gbnf."""
+    base_url = (rag2_url or os_profile.detect().rag2_url or "http://127.0.0.1:8768").rstrip("/")
+    locus = ticket.get("locus") or {}
+    tf = str(locus.get("target_file") or "")
+    bus_db_path = str(Path(tf).parent / ".forge_bus.sqlite") if tf else ""
+    sctx = ticket.get("session_grammar_context")
+    if sctx is None and tf.endswith(".geo.json"):
+        sctx = wal_bridge.build_session_grammar_context(Path(tf), bus_db_path=bus_db_path)
+    body = json.dumps({
+        "ticket": ticket,
+        "geo_json_path": tf,
+        "bus_db_path": bus_db_path,
+        "session_grammar_context": sctx or {},
+    }, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url}/api/constrain/session_gbnf",
+        data=body,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            resp = json.loads(r.read())
+        g = resp.get("grammar")
+        if isinstance(g, str) and g.strip():
+            return g
+    except Exception:
+        pass
+    return to_gbnf(ticket_context=ticket)
+
+
 def _live_rung1_worker(
     ticket: Dict[str, Any],
     attempt: int,
@@ -172,7 +208,7 @@ def _live_rung1_worker(
     if rem.get("computed_valid_patch"):
         return True, json.dumps(rem["computed_valid_patch"], ensure_ascii=False), False
     url = (llm_url or os.environ.get("FORGE2_LOCAL_LLM_URL") or "http://127.0.0.1:8080").rstrip("/")
-    grammar_str = to_gbnf(ticket_context=ticket)
+    grammar_str = fetch_session_gbnf(ticket)
     schema_obj = to_json_schema(ticket_context=ticket)
     fault = ticket.get("fault") or {}
     locus = ticket.get("locus") or {}
@@ -263,7 +299,7 @@ def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[
     if not p.is_file():
         return False
     op = patch.get("op")
-    if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face"):
+    if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face", "clamp_rotation_limit"):
         return False
     doc = json.loads(p.read_text(encoding="utf-8"))
     geos = doc.get("minecraft:geometry") or []
@@ -274,6 +310,13 @@ def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[
     cidx = int(args.get("cube_index", 0))
     for bone in geos[0].get("bones") or []:
         if bone.get("name") == bname:
+            if op == "clamp_rotation_limit":
+                min_d = float(args.get("min_deg", -45.0))
+                max_d = float(args.get("max_deg", 45.0))
+                rot = args.get("rotation") or bone.get("rotation") or [0.0, 0.0, 0.0]
+                bone["rotation"] = [max(min_d, min(max_d, float(v))) for v in rot]
+                p.write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="\n")
+                return True
             cubes = bone.get("cubes") or []
             if 0 <= cidx < len(cubes):
                 if op == "clamp_uv_origin" and isinstance(args.get("uv_new"), list):
