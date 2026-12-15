@@ -158,6 +158,10 @@
       "loop": {
         "type": "boolean",
         "default": true
+      },
+      "override_previous_animation": {
+        "type": "boolean",
+        "default": true
       }
     },
     "additionalProperties": false,

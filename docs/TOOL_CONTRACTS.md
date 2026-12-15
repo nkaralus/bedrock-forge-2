@@ -1390,6 +1390,7 @@ At least one of: `modules`, `rows`.
 | `duration` | number |  | 1.0 | >= 0.01, <= 10000 |
 | `animation_length` | number |  | 1.0 | >= 0.01, <= 10000 |
 | `interpolation` | `linear` \| `catmullrom` |  | "linear" |  |
+| `override_previous_animation` | boolean |  | true |  |
 
 **Returns**
 
@@ -1473,6 +1474,7 @@ At least one of: `modules`, `rows`.
 | `return_to_rest` | boolean |  | true |  |
 | `channel` | `rotation` \| `position` \| `scale` |  | "rotation" |  |
 | `loop` | boolean |  | true |  |
+| `override_previous_animation` | boolean |  | true |  |
 
 **Returns**
 

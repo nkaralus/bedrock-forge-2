@@ -2058,6 +2058,10 @@
                   "catmullrom"
                 ],
                 "default": "linear"
+              },
+              "override_previous_animation": {
+                "type": "boolean",
+                "default": true
               }
             },
             "additionalProperties": false,
@@ -2232,6 +2236,10 @@
                 "default": "rotation"
               },
               "loop": {
+                "type": "boolean",
+                "default": true
+              },
+              "override_previous_animation": {
                 "type": "boolean",
                 "default": true
               }

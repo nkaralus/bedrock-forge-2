@@ -61,6 +61,10 @@
           "catmullrom"
         ],
         "default": "linear"
+      },
+      "override_previous_animation": {
+        "type": "boolean",
+        "default": true
       }
     },
     "additionalProperties": false,

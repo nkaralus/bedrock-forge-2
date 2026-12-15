@@ -997,9 +997,29 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                 continue
             for aname, abody in (adoc.get("animations") or {}).items():
                 anim_ids.add(aname)
-                for bname, bdata in (abody.get("bones") or {}).items():
+                anim_bones_map = abody.get("bones") or {}
+                is_humanoid_anim = any(b in ("waist", "rightArm", "leftArm", "rightLeg", "leftLeg") for b in anim_bones_map)
+                for bname, bdata in anim_bones_map.items():
                     if not isinstance(bdata, dict):
                         continue
+                    # PLAYER_RIG_TORSO_DETACH: waist or body in humanoid/player animations must not have non-zero position translations
+                    if (bname == "waist" or (bname == "body" and is_humanoid_anim)) and "position" in bdata:
+                        pos_raw = bdata.get("position")
+                        pos_items = list(pos_raw.items()) if isinstance(pos_raw, dict) else ([("0.0", pos_raw)] if isinstance(pos_raw, list) else [])
+                        bad_pos = None
+                        for pts, pval in pos_items:
+                            vec = pval.get("post", pval.get("pre")) if isinstance(pval, dict) else pval
+                            if isinstance(vec, list) and len(vec) == 3 and any(isinstance(v, (int, float)) and abs(float(v)) > 1e-6 for v in vec):
+                                bad_pos = (pts, vec)
+                                break
+                        if bad_pos is not None:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="BATTERY_E", code="PLAYER_RIG_TORSO_DETACH",
+                                message=f"Humanoid/player animation {aname} bone '{bname}' has non-zero position {bad_pos[1]} at {bad_pos[0]}s in {rel}; rotate around [0, 12, 0] / [0, 24, 0] only",
+                                project_root=project_root, target_file=rel, entity_or_bone=bname,
+                                measured={"bone": bname, "animation": aname, "time": bad_pos[0], "position": bad_pos[1]},
+                                expected_bound="zero waist/body position translation (rotation only)",
+                            ) if emit else {"code": "PLAYER_RIG_TORSO_DETACH", "bone": bname, "animation": aname, "target": rel, "position": bad_pos[1]})
                     rot_raw = bdata.get("rotation")
                     rot_items = list(rot_raw.items()) if isinstance(rot_raw, dict) else ([("0.0", rot_raw)] if isinstance(rot_raw, list) else [])
                     is_spin_loop = False

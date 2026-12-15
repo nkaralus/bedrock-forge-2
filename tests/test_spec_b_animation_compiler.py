@@ -303,3 +303,67 @@ def test_rd_5_animation_upgrades(tmp_path: Path, monkeypatch) -> None:
     js = animation_compiler.generate_dev_preview_script("fluid_combat", {"idle": "animation.fluid_combat.tactical_sneak"})
     assert "fluid_combat:preview" in js and "playAnimation" in js
 
+
+def test_player_rig_torso_detach_and_override_previous_animation(tmp_path: Path, monkeypatch) -> None:
+    proj = _setup_project(tmp_path)
+    monkeypatch.setattr(server, "_root", lambda p: tmp_path / p)
+
+    # 1. override_previous_animation=True propagates through anim_procedural_cycle
+    res = json.loads(server.studio_build(
+        op="anim_procedural_cycle",
+        spec={
+            "entity": "skiff",
+            "animation": "override_slash",
+            "intent": "overshoot_envelope",
+            "bone": "rotor",
+            "axis": "x",
+            "amplitude_deg": 45.0,
+            "duration": 0.4,
+            "override_previous_animation": True,
+        },
+        project="skiff_proj",
+    ))
+    assert res["format_version"] == "1.10.0"
+    adoc = json.loads((proj / "RP" / "animations" / "skiff.animation.json").read_text(encoding="utf-8"))
+    assert adoc["animations"]["animation.skiff.override_slash"]["override_previous_animation"] is True
+
+    # 2. PLAYER_RIG_TORSO_DETACH catches non-zero waist/body position in humanoid/player animations
+    bad_anim = {
+        "format_version": "1.10.0",
+        "animations": {
+            "animation.player.bad_jump": {
+                "loop": False,
+                "animation_length": 0.4,
+                "bones": {
+                    "waist": {"position": {"0.0": [0, 0, 0], "0.2": [0, 10, 0], "0.4": [0, 0, 0]}},
+                    "rightArm": {"rotation": {"0.0": [0, 0, 0], "0.4": [-45, 0, 0]}},
+                },
+            }
+        },
+    }
+    (proj / "RP" / "animations" / "player_bad.animation.json").write_text(json.dumps(bad_anim), encoding="utf-8")
+    hits = issue_hunter.run_battery_e(proj, emit=False)
+    detach_hits = [h for h in hits if h["code"] == "PLAYER_RIG_TORSO_DETACH"]
+    assert len(detach_hits) == 1
+    assert detach_hits[0]["bone"] == "waist"
+    assert detach_hits[0]["position"] == [0, 10, 0]
+
+    # Clean rotation-only waist produces 0 PLAYER_RIG_TORSO_DETACH hits
+    clean_anim = {
+        "format_version": "1.10.0",
+        "animations": {
+            "animation.player.clean_jump": {
+                "loop": False,
+                "animation_length": 0.4,
+                "bones": {
+                    "waist": {"rotation": {"0.0": [0, 0, 0], "0.2": [25, 0, 0], "0.4": [0, 0, 0]}},
+                    "rightArm": {"rotation": {"0.0": [0, 0, 0], "0.4": [-45, 0, 0]}},
+                },
+            }
+        },
+    }
+    (proj / "RP" / "animations" / "player_bad.animation.json").write_text(json.dumps(clean_anim), encoding="utf-8")
+    hits_clean = [h for h in issue_hunter.run_battery_e(proj, emit=False) if h["code"] == "PLAYER_RIG_TORSO_DETACH"]
+    assert hits_clean == []
+
+

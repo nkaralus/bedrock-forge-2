@@ -276,11 +276,14 @@ def compile_keyframe_track(
     anim_rel = f"{rp_dir}/animations/{entity}.animation.json"
     existing = _read_json_or_empty(root, anim_rel, overlay_read) or {}
     anims = dict(existing.get("animations") or {})
-    anims[anim_key] = {
+    anim_entry: Dict[str, Any] = {
         "loop": loop,
         "animation_length": anim_len,
         "bones": parsed_bones,
     }
+    if spec.get("override_previous_animation") is not None:
+        anim_entry["override_previous_animation"] = bool(spec["override_previous_animation"])
+    anims[anim_key] = anim_entry
     doc = {
         "format_version": ANIM_FORMAT_VERSION,
         "animations": anims,
@@ -416,6 +419,8 @@ def compile_procedural_cycle(
         "interpolation": interp,
         "tracks": tracks,
     }
+    if spec.get("override_previous_animation") is not None:
+        kf_spec["override_previous_animation"] = bool(spec["override_previous_animation"])
     rel, doc, summary = compile_keyframe_track(root, kf_spec, overlay_read=overlay_read)
     summary["op"] = "anim_procedural_cycle"
     summary["intent"] = intent
