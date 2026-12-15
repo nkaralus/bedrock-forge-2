@@ -22,6 +22,30 @@ VALID_AXES = {"x": 0, "y": 1, "z": 2}
 VALID_RP_DIRS = frozenset({"RP", "pack_RP"})
 SNAKE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
+# Official Bedrock 1.21+ Molang query whitelist (subset of commonly used engine queries)
+OFFICIAL_MOLANG_QUERIES = frozenset({
+    "all_animations_finished", "anim_time", "any_animation_finished", "body_x_rotation", "body_y_rotation",
+    "camera_rotation", "cardinal_facing", "delta_time", "ground_speed", "has_rider", "has_target",
+    "head_x_rotation", "head_y_rotation", "health", "hurt_time", "is_alive", "is_avoiding_mobs",
+    "is_baby", "is_breathing", "is_charging", "is_crawling", "is_emoting", "is_gliding", "is_in_water",
+    "is_in_water_or_rain", "is_jumping", "is_moving", "is_on_fire", "is_on_ground", "is_powered",
+    "is_riding", "is_sheared", "is_sitting", "is_sleeping", "is_sneaking", "is_sprinting", "is_swimming",
+    "is_using_item", "item_in_use_duration", "item_max_use_duration", "life_time", "main_hand_item_max_duration",
+    "main_hand_item_use_duration", "mark_variant", "max_health", "modified_distance_moved", "modified_move_speed",
+    "on_fire_time", "position", "position_delta", "property", "rider_body_x_rotation", "rider_body_y_rotation",
+    "skin_id", "target_x_rotation", "target_y_rotation", "time_stamp", "variant", "vertical_speed",
+    "walk_distance", "yaw_speed",
+})
+FORBIDDEN_MOLANG_HINTS = {
+    "is_first_person": "use variable.is_first_person instead of query.is_first_person",
+    "lateral_speed": "query.lateral_speed is unofficial; use query.ground_speed or scripts.pre_animation",
+    "forward_speed": "query.forward_speed is unofficial; use query.ground_speed",
+    "strafe_speed": "query.strafe_speed is unofficial; use query.ground_speed",
+    "velocity": "query.velocity is unofficial; use query.ground_speed / query.vertical_speed",
+    "is_falling": "query.is_falling is unofficial; use !q.is_on_ground && q.vertical_speed < 0",
+}
+_MOLANG_QUERY_RE = re.compile(r"\b(?:q|query)\.([a-zA-Z_][a-zA-Z0-9_]*)")
+
 
 def resolve_rp_dir(root: Path, rp_dir: Optional[str] = None) -> str:
     if rp_dir is not None:
@@ -284,8 +308,8 @@ def compile_procedural_cycle(
     entity = _check_entity_stem(spec.get("entity"))
     rp_dir = resolve_rp_dir(root, spec.get("rp_dir"))
     intent = spec.get("intent")
-    if intent not in ("continuous_spin", "hover_bob", "oscillate", "drag_lag"):
-        raise ValueError(f"intent must be continuous_spin|hover_bob|oscillate|drag_lag, got {intent!r}")
+    if intent not in ("continuous_spin", "hover_bob", "oscillate", "drag_lag", "overshoot_envelope"):
+        raise ValueError(f"intent must be continuous_spin|hover_bob|oscillate|drag_lag|overshoot_envelope, got {intent!r}")
     bones_raw = spec.get("bones") if spec.get("bones") is not None else spec.get("bone")
     if isinstance(bones_raw, str):
         bones = [bones_raw]
@@ -343,7 +367,11 @@ def compile_procedural_cycle(
         interp = "catmullrom"
         amp_deg = float(spec.get("amplitude_deg", spec.get("amplitude", 15.0)))
         phase_offset = float(spec.get("phase_offset", 0.0))
-        phase_lag = float(spec.get("phase_lag", 0.15)) if intent == "drag_lag" else 0.0
+        if intent == "drag_lag":
+            lag_sec = spec.get("lag_sec")
+            phase_lag = (float(lag_sec) / duration) if lag_sec is not None else float(spec.get("phase_lag", 0.12))
+        else:
+            phase_lag = 0.0
         for idx, b in enumerate(bones):
             rframes: Dict[str, List[float]] = {}
             bone_phase = phase_offset - idx * phase_lag
@@ -353,6 +381,30 @@ def compile_procedural_cycle(
                 rvec[ax_idx] = round(math.sin(theta) * amp_deg * direction, 4)
                 rframes[_fmt_time(duration * frac)] = rvec
             tracks[b] = {"rotation": rframes}
+    elif intent == "overshoot_envelope":
+        interp = "catmullrom"
+        peak = float(spec.get("amplitude_deg", spec.get("amplitude", 60.0))) * direction
+        anticipation = float(spec.get("anticipation_ratio", 0.15))
+        overshoot = float(spec.get("overshoot_ratio", 1.15))
+        settle = 0.0 if bool(spec.get("return_to_rest", True)) else 1.0
+        channel = str(spec.get("channel", "rotation"))
+        if channel not in VALID_CHANNELS:
+            raise ValueError(f"invalid channel {channel!r}")
+        # 0% rest -> 15% anticipation dip -> 50% fast stroke + overshoot -> 75% damped rebound -> 100% settle
+        curve = (
+            (0.0, 0.0),
+            (0.15, -anticipation * peak),
+            (0.50, overshoot * peak),
+            (0.75, (0.95 if not bool(spec.get("return_to_rest", True)) else 0.15) * peak),
+            (1.0, settle * peak),
+        )
+        for b in bones:
+            frames: Dict[str, List[float]] = {}
+            for frac, val in curve:
+                vec = [0.0, 0.0, 0.0]
+                vec[ax_idx] = round(val, 4)
+                frames[_fmt_time(duration * frac)] = vec
+            tracks[b] = {channel: frames}
 
     kf_spec = {
         "entity": entity,
@@ -371,7 +423,7 @@ def compile_procedural_cycle(
 
 
 def validate_molang(expr: Any) -> str:
-    """Validate basic Molang syntax: balanced parens/brackets/quotes and recognized prefixes."""
+    """Validate Molang syntax and enforce official Bedrock Molang query whitelist (L1_SYNTAX)."""
     if not isinstance(expr, str) or not expr.strip():
         raise ValueError(f"Molang expression must be a non-empty string, got {expr!r}")
     s = expr.strip()
@@ -398,7 +450,119 @@ def validate_molang(expr: Any) -> str:
                     raise ValueError(f"unbalanced ']' in Molang expression {s!r}")
     if in_quote or depth != 0 or sq != 0:
         raise ValueError(f"unbalanced delimiters in Molang expression {s!r}")
+    for m in _MOLANG_QUERY_RE.finditer(s):
+        qname = m.group(1).lower()
+        if qname in FORBIDDEN_MOLANG_HINTS:
+            raise ValueError(f"L1_SYNTAX unofficial Molang query '{m.group(0)}': {FORBIDDEN_MOLANG_HINTS[qname]}")
+        if qname not in OFFICIAL_MOLANG_QUERIES:
+            raise ValueError(f"L1_SYNTAX unknown Molang query '{m.group(0)}' not in official Bedrock query whitelist")
     return s
+
+
+def smooth_var(name: str, expr: str, rate: float = 12.0) -> str:
+    """Compile a frame-rate-independent scripts.pre_animation damping expression."""
+    if not isinstance(name, str) or not SNAKE_RE.fullmatch(name):
+        raise ValueError(f"smooth_var name must be snake_case, got {name!r}")
+    clean_expr = validate_molang(expr)
+    r = max(0.1, min(120.0, float(rate)))
+    return f"v.smooth_{name} = math.lerp(v.smooth_{name} ?? 0.0, {clean_expr}, math.min(1.0, q.delta_time * {r:g}));"
+
+
+def check_bone_channel_overlap(
+    ac_doc: Dict[str, Any],
+    anim_docs: Dict[str, Dict[str, Any]],
+    *,
+    anim_map: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Detect two concurrently active animations in an animation_controller state writing to the same bone
+    without explicit additive blending (override_previous_animation == False or blend_weight).
+    """
+    all_anims: Dict[str, Dict[str, Any]] = {}
+    for doc in anim_docs.values():
+        for k, v in (doc.get("animations") or {}).items():
+            if isinstance(v, dict):
+                all_anims[k] = v
+
+    short_to_full: Dict[str, str] = {}
+    for full in all_anims:
+        short_to_full[full] = full
+        short_to_full[full.split(".")[-1]] = full
+    if anim_map:
+        for k, v in anim_map.items():
+            short_to_full[k] = v
+
+    overlaps: List[Dict[str, Any]] = []
+    for cname, cbody in (ac_doc.get("animation_controllers") or {}).items():
+        if not isinstance(cbody, dict):
+            continue
+        for sname, sbody in (cbody.get("states") or {}).items():
+            if not isinstance(sbody, dict):
+                continue
+            refs = sbody.get("animations") or []
+            if len(refs) < 2:
+                continue
+            resolved: List[Tuple[str, Dict[str, Any]]] = []
+            for ref in refs:
+                key = ref if isinstance(ref, str) else next(iter(ref.keys()))
+                full = short_to_full.get(key, key)
+                if full in all_anims:
+                    resolved.append((full, all_anims[full]))
+            for i in range(len(resolved)):
+                name_a, anim_a = resolved[i]
+                bones_a = set((anim_a.get("bones") or {}).keys())
+                add_a = (anim_a.get("override_previous_animation") is False) or ("blend_weight" in anim_a)
+                for j in range(i + 1, len(resolved)):
+                    name_b, anim_b = resolved[j]
+                    bones_b = set((anim_b.get("bones") or {}).keys())
+                    add_b = (anim_b.get("override_previous_animation") is False) or ("blend_weight" in anim_b)
+                    shared = sorted(bones_a & bones_b)
+                    if shared and not (add_a or add_b):
+                        overlaps.append({
+                            "controller": cname,
+                            "state": sname,
+                            "anim_a": name_a,
+                            "anim_b": name_b,
+                            "bones": shared,
+                        })
+    return overlaps
+
+
+def generate_dev_preview_script(
+    namespace: str,
+    animations: Dict[str, str],
+    *,
+    event_id: Optional[str] = None,
+) -> str:
+    """Generate a @minecraft/server 2.x dev preview trigger cycling idle -> move -> action -> transition."""
+    eid = event_id or f"{namespace}:preview"
+    seq = [
+        ("idle", animations.get("idle", f"animation.{namespace}.idle")),
+        ("move", animations.get("move", f"animation.{namespace}.move")),
+        ("action", animations.get("action", f"animation.{namespace}.action")),
+        ("transition", animations.get("transition", f"animation.{namespace}.transition")),
+    ]
+    seq_json = json.dumps([{"stage": st, "anim": an} for st, an in seq], indent=2)
+    return (
+        'import { system, Player } from "@minecraft/server";\n\n'
+        f'const PREVIEW_EVENT = "{eid}";\n'
+        f"const PREVIEW_SEQUENCE = {seq_json};\n\n"
+        "export function registerDevPreview() {\n"
+        "  system.afterEvents.scriptEventReceive.subscribe((ev) => {\n"
+        "    if (ev.id !== PREVIEW_EVENT) return;\n"
+        "    const player = ev.sourceEntity;\n"
+        "    if (!(player instanceof Player)) return;\n"
+        '    player.sendMessage("§b[Dev Preview]§r Cycling idle -> move -> action -> transition...");\n'
+        "    PREVIEW_SEQUENCE.forEach((step, idx) => {\n"
+        "      system.runTimeout(() => {\n"
+        "        try {\n"
+        "          player.playAnimation(step.anim, { blendOutTime: 0.2 });\n"
+        '          player.sendMessage(`§7[Preview ${idx + 1}/${PREVIEW_SEQUENCE.length}]§f ${step.stage}: ${step.anim}`);\n'
+        "        } catch (_) {}\n"
+        "      }, idx * 40);\n"
+        "    });\n"
+        "  });\n"
+        "}\n"
+    )
 
 
 def _anim_max_rotation_delta(anim_body: Dict[str, Any]) -> float:
@@ -515,6 +679,13 @@ def compile_controller_graph(
         "format_version": CONTROLLER_FORMAT_VERSION,
         "animation_controllers": acs,
     }
+    overlaps = check_bone_channel_overlap(ac_doc, {anim_rel: anim_doc}, anim_map=anim_map)
+    if overlaps:
+        ov = overlaps[0]
+        raise ValueError(
+            f"BONE_CHANNEL_OVERLAP in {ov['controller']}.{ov['state']}: "
+            f"{ov['anim_a']} and {ov['anim_b']} both write to bone(s) {ov['bones']} without additive blending"
+        )
     writes: Dict[str, str] = {ac_rel: json.dumps(ac_doc, indent=2) + "\n"}
 
     wired_entity_rel: Optional[str] = None
@@ -532,6 +703,14 @@ def compile_controller_graph(
         desc["animations"] = ent_anims
 
         scripts = dict(desc.get("scripts") or {})
+        pre_anim = list(scripts.get("pre_animation") or [])
+        for sm in (spec.get("pre_animation_smooth") or []):
+            if isinstance(sm, dict) and sm.get("name") and sm.get("expr"):
+                line = smooth_var(str(sm["name"]), str(sm["expr"]), float(sm.get("rate", 12.0)))
+                if line not in pre_anim:
+                    pre_anim.append(line)
+        if pre_anim:
+            scripts["pre_animation"] = pre_anim
         animate = list(scripts.get("animate") or [])
         if controller_short not in animate:
             animate.append(controller_short)

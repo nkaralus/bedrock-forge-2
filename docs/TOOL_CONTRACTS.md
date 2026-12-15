@@ -509,7 +509,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `compile_animation` | After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json. |
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
 | `anim_keyframe_track` | Compile explicit bone keyframe tracks (rotation, position, scale) into 1.10.0 .animation.json after validating bones against .geo.json. |
-| `anim_procedural_cycle` | Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json. |
+| `anim_procedural_cycle` | Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag, overshoot_envelope) into 1.10.0 .animation.json. |
 | `anim_controller_graph` | Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
@@ -1443,14 +1443,14 @@ At least one of: `modules`, `rows`.
 
 ### studio_build op `anim_procedural_cycle`
 
-**When:** Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json.
+**When:** Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag, overshoot_envelope) into 1.10.0 .animation.json.
 
 **Parameters** (the `spec` object)
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
 | `entity` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
-| `intent` | `continuous_spin` \| `hover_bob` \| `oscillate` \| `drag_lag` | yes |  |  |
+| `intent` | `continuous_spin` \| `hover_bob` \| `oscillate` \| `drag_lag` \| `overshoot_envelope` | yes |  |  |
 | `animation` | string |  |  | len <= 128, len >= 1 |
 | `bone` | string |  |  | len <= 64, len >= 1 |
 | `bones` | array[string] (1..64) |  |  |  |
@@ -1467,6 +1467,11 @@ At least one of: `modules`, `rows`.
 | `ground_safe` | boolean |  | true |  |
 | `phase_offset` | number |  | 0.0 | >= -1, <= 1 |
 | `phase_lag` | number |  | 0.15 | >= -1, <= 1 |
+| `lag_sec` | number |  | 0.1 | >= 0.01, <= 2.0 |
+| `anticipation_ratio` | number |  | 0.15 | >= 0.0, <= 0.5 |
+| `overshoot_ratio` | number |  | 1.15 | >= 1.0, <= 1.5 |
+| `return_to_rest` | boolean |  | true |  |
+| `channel` | `rotation` \| `position` \| `scale` |  | "rotation" |  |
 | `loop` | boolean |  | true |  |
 
 **Returns**
@@ -1528,6 +1533,7 @@ At least one of: `modules`, `rows`.
 | `animation_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
 | `animations_map` | object |  |  |  |
 | `wire_entity` | boolean |  | true |  |
+| `pre_animation_smooth` | array[object] (0..16) |  |  |  |
 
 **Returns**
 

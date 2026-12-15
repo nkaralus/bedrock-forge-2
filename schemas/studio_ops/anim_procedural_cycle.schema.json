@@ -4,7 +4,7 @@
   "title": "studio_build:anim_procedural_cycle",
   "tool": "studio_build",
   "op": "anim_procedural_cycle",
-  "when": "Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json.",
+  "when": "Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag, overshoot_envelope) into 1.10.0 .animation.json.",
   "inputs": {
     "type": "object",
     "properties": {
@@ -19,7 +19,8 @@
           "continuous_spin",
           "hover_bob",
           "oscillate",
-          "drag_lag"
+          "drag_lag",
+          "overshoot_envelope"
         ]
       },
       "animation": {
@@ -122,6 +123,37 @@
         "minimum": -1,
         "maximum": 1,
         "default": 0.15
+      },
+      "lag_sec": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 2.0,
+        "default": 0.1
+      },
+      "anticipation_ratio": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 0.5,
+        "default": 0.15
+      },
+      "overshoot_ratio": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 1.5,
+        "default": 1.15
+      },
+      "return_to_rest": {
+        "type": "boolean",
+        "default": true
+      },
+      "channel": {
+        "type": "string",
+        "enum": [
+          "rotation",
+          "position",
+          "scale"
+        ],
+        "default": "rotation"
       },
       "loop": {
         "type": "boolean",

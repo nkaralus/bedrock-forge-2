@@ -2095,7 +2095,8 @@
                   "continuous_spin",
                   "hover_bob",
                   "oscillate",
-                  "drag_lag"
+                  "drag_lag",
+                  "overshoot_envelope"
                 ]
               },
               "animation": {
@@ -2199,6 +2200,37 @@
                 "maximum": 1,
                 "default": 0.15
               },
+              "lag_sec": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 2.0,
+                "default": 0.1
+              },
+              "anticipation_ratio": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 0.5,
+                "default": 0.15
+              },
+              "overshoot_ratio": {
+                "type": "number",
+                "minimum": 1.0,
+                "maximum": 1.5,
+                "default": 1.15
+              },
+              "return_to_rest": {
+                "type": "boolean",
+                "default": true
+              },
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "rotation",
+                  "position",
+                  "scale"
+                ],
+                "default": "rotation"
+              },
               "loop": {
                 "type": "boolean",
                 "default": true
@@ -2276,6 +2308,13 @@
               "wire_entity": {
                 "type": "boolean",
                 "default": true
+              },
+              "pre_animation_smooth": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 16
               }
             },
             "additionalProperties": false,

@@ -57,6 +57,13 @@
       "wire_entity": {
         "type": "boolean",
         "default": true
+      },
+      "pre_animation_smooth": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "maxItems": 16
       }
     },
     "additionalProperties": false,

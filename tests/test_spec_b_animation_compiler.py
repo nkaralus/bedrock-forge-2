@@ -251,3 +251,55 @@ def test_15fps_sweep_catches_ground_clip_and_hull_intersection(tmp_path: Path) -
     reasons = {h["measured"]["reason"] for h in hits}
     assert "ground_clip_below_y0" in reasons
     assert "hull_clip" in reasons
+
+
+def test_rd_5_animation_upgrades(tmp_path: Path, monkeypatch) -> None:
+    from bedrock_forge_2 import animation_compiler
+    proj = _setup_project(tmp_path)
+    monkeypatch.setattr(server, "_root", lambda p: tmp_path / p)
+
+    # 1. Official Molang Query Whitelist rejects unofficial queries at L1_SYNTAX
+    with pytest.raises(ValueError, match="variable.is_first_person"):
+        animation_compiler.validate_molang("query.is_first_person")
+    with pytest.raises(ValueError, match="L1_SYNTAX"):
+        animation_compiler.validate_molang("query.lateral_speed > 0.1")
+    assert animation_compiler.validate_molang("variable.is_first_person && q.ground_speed > 0.1")
+
+    # 2. Frame-rate-independent scripts.pre_animation damping
+    sm = animation_compiler.smooth_var("move_speed", "q.ground_speed", 12.0)
+    assert "v.smooth_move_speed = math.lerp(v.smooth_move_speed ?? 0.0, q.ground_speed, math.min(1.0, q.delta_time * 12));" == sm
+
+    # 3. Built-in overshoot_envelope & drag_lag
+    ov_res = json.loads(server.studio_build(
+        op="anim_procedural_cycle",
+        spec={"entity": "skiff", "animation": "slash_1", "intent": "overshoot_envelope", "bone": "rotor", "axis": "y", "amplitude_deg": 90.0, "duration": 0.5},
+        project="skiff_proj",
+    ))
+    assert ov_res["intent"] == "overshoot_envelope"
+    doc = json.loads((proj / "RP" / "animations" / "skiff.animation.json").read_text(encoding="utf-8"))
+    kfs = doc["animations"]["animation.skiff.slash_1"]["bones"]["rotor"]["rotation"]
+    assert any(v["lerp_mode"] == "catmullrom" for v in kfs.values())
+    assert min(v["post"][1] for v in kfs.values()) < 0.0  # anticipation dip
+    assert max(v["post"][1] for v in kfs.values()) > 90.0  # overshoot
+
+    # 4. Bone-channel overlap detection in anim_controller_graph + issue_hunter
+    server.studio_build(
+        op="anim_procedural_cycle",
+        spec={"entity": "skiff", "animation": "slash_2", "intent": "oscillate", "bone": "rotor", "axis": "x", "amplitude_deg": 20.0, "duration": 0.5},
+        project="skiff_proj",
+    )
+    with pytest.raises(ValueError, match="BONE_CHANNEL_OVERLAP"):
+        server.studio_build(
+            op="anim_controller_graph",
+            spec={
+                "entity": "skiff",
+                "initial_state": "clash",
+                "states": {"clash": {"animations": ["slash_1", "slash_2"], "transitions": []}},
+            },
+            project="skiff_proj",
+        )
+
+    # 5. Dev preview script generator
+    js = animation_compiler.generate_dev_preview_script("fluid_combat", {"idle": "animation.fluid_combat.tactical_sneak"})
+    assert "fluid_combat:preview" in js and "playAnimation" in js
+

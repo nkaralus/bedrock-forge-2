@@ -1568,6 +1568,21 @@ def run_battery_f(
                                     measured={"blend_via_shortest_path": sbody.get("blend_via_shortest_path")},
                                     expected_bound={"blend_via_shortest_path": True},
                                 ) if emit else {"code": "MISSING_SHORTEST_PATH_BLEND", "target": acrel, "state": f"{cname}.{sname}"})
+                    # 11b. BONE_CHANNEL_OVERLAP
+                    rp_anim_docs: Dict[str, Dict[str, Any]] = {}
+                    if (rp_root / "animations").is_dir():
+                        for af in sorted((rp_root / "animations").rglob("*.json")):
+                            try:
+                                rp_anim_docs[af.name] = json.loads(af.read_text(encoding="utf-8"))
+                            except Exception:
+                                pass
+                    for ov in animation_compiler.check_bone_channel_overlap(acdoc, rp_anim_docs):
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_F", code="BONE_CHANNEL_OVERLAP",
+                            message=f"Controller {ov['controller']}.{ov['state']} ({acrel}) activates {ov['anim_a']} and {ov['anim_b']} writing to shared bone(s) {ov['bones']} without additive blending",
+                            project_root=project_root, target_file=acrel, entity_or_bone=f"{ov['controller']}.{ov['state']}",
+                            measured=ov, expected_bound="separate bone channels (base vs upper_action) or explicit additive blending",
+                        ) if emit else {"code": "BONE_CHANNEL_OVERLAP", "target": acrel, **ov})
 
             # 12. MISSING_PBR_CAPABILITY in RP/manifest.json
             if check_pbr_cap and rp_root and (rp_root / "manifest.json").is_file():
