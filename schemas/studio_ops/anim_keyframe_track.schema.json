@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/anim_keyframe_track",
+  "title": "studio_build:anim_keyframe_track",
+  "tool": "studio_build",
+  "op": "anim_keyframe_track",
+  "when": "Compile explicit bone keyframe tracks (rotation, position, scale) into 1.10.0 .animation.json after validating bones against .geo.json.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "animation": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "tracks": {
+        "type": [
+          "object",
+          "array"
+        ]
+      },
+      "geo_path": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      },
+      "loop": {
+        "type": "boolean",
+        "default": true
+      },
+      "duration": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 10000,
+        "default": 1.0
+      },
+      "animation_length": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 10000,
+        "default": 1.0
+      },
+      "interpolation": {
+        "type": "string",
+        "enum": [
+          "linear",
+          "catmullrom"
+        ],
+        "default": "linear"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "entity",
+      "animation",
+      "tracks"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "animation": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "entity",
+      "animation",
+      "format_version",
+      "file",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Validates all bone names against the target .geo.json skeleton.",
+    "Clamps durations to [0.05, 60.0]."
+  ],
+  "failure_traps": [
+    "Unknown bone name in tracks."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "anim_keyframe_track",
+      "spec": {
+        "entity": "bob",
+        "animation": "turn",
+        "tracks": {
+          "pelvis": {
+            "rotation": {
+              "0.0": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/animations/<entity>.animation.json"
+  ]
+}

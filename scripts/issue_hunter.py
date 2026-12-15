@@ -16,6 +16,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -33,7 +34,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import geometry, os_profile, pack_resolver, scrapyard, wal_bridge  # noqa: E402
+from bedrock_forge_2 import animation_compiler, geometry, os_profile, pack_resolver, scrapyard, wal_bridge  # noqa: E402
 
 
 def _iter_pack_roots(project_root: Path) -> Tuple[List[Path], List[Path]]:
@@ -252,6 +253,94 @@ def _check_coplanar_z_fighting(bones: List[Dict[str, Any]]) -> List[Dict[str, An
     return findings
 
 
+def _bone_aabbs_from_corners(rows: List[Tuple[str, Dict[str, Any], List[Tuple[float, float, float]]]]) -> Dict[str, Tuple[float, float, float, float, float, float]]:
+    grouped: Dict[str, List[Tuple[float, float, float]]] = {}
+    for bname, _, pts in rows:
+        if pts:
+            grouped.setdefault(bname, []).extend(pts)
+    return {bn: geometry.aabb_of_corners(pts) for bn, pts in grouped.items()}
+
+
+def sweep_animation_kinematics(
+    model: Dict[str, Any],
+    anim_doc: Dict[str, Any],
+    *,
+    fps: float = 15.0,
+    target_file: str = "",
+    project_root: Optional[Path] = None,
+    emit: bool = True,
+) -> List[Dict[str, Any]]:
+    """Step through compiled animation timelines at 15 FPS and emit L3_VISUAL AABB_INTERSECTION tickets
+    if moving parts clip into the hull/other bones or sink below y = 0.
+    """
+    findings: List[Dict[str, Any]] = []
+    geo_entries = animation_compiler._geo_entries(model)
+    if not geo_entries:
+        return findings
+    fp = hashlib.sha256((Path(project_root) / target_file).read_bytes()).hexdigest()[:16] if (project_root and target_file and (Path(project_root) / target_file).is_file()) else "anim-sweep"
+
+    for geo in geo_entries:
+        rest_aabbs = _bone_aabbs_from_corners(animation_compiler.posed_cube_world_corners(geo, None, 0.0))
+        rest_min_y = {bn: ab[1] for bn, ab in rest_aabbs.items()}
+        rest_overlaps = set()
+        rest_names = sorted(rest_aabbs)
+        for i, ba in enumerate(rest_names):
+            for bb in rest_names[i + 1:]:
+                if geometry._overlap_vol(rest_aabbs[ba], rest_aabbs[bb]) > 0.05:
+                    rest_overlaps.add((ba, bb))
+
+        for anim_name, anim_body in (anim_doc.get("animations") or {}).items():
+            if not isinstance(anim_body, dict):
+                continue
+            anim_bones = set((anim_body.get("bones") or {}).keys()) & set(rest_aabbs.keys())
+            if not anim_bones:
+                continue
+            duration = max(0.05, min(60.0, float(anim_body.get("animation_length") or 1.0)))
+            n_steps = max(1, int(math.ceil(duration * fps)))
+            reported_ground: set = set()
+            reported_pairs: set = set()
+
+            for step in range(n_steps + 1):
+                t = min(duration, round(step / fps, 4))
+                posed = animation_compiler.posed_cube_world_corners(geo, anim_body, t)
+                aabbs = _bone_aabbs_from_corners(posed)
+
+                for bname in sorted(anim_bones):
+                    ab = aabbs.get(bname)
+                    if ab is not None and bname not in reported_ground and ab[1] < -0.05 and rest_min_y.get(bname, 0.0) >= -0.01:
+                        reported_ground.add(bname)
+                        measured = {"animation": anim_name, "bone": bname, "timestamp": t, "min_y": round(ab[1], 4), "reason": "ground_clip_below_y0"}
+                        expected = {"min_y": 0.0, "fps": fps}
+                        msg = f"Animation {anim_name} bone '{bname}' clips below y=0 (min_y={ab[1]:.3f}) at t={t:.3f}s"
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                            message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                            entity_or_bone=bname, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                        ) if emit else {"code": "AABB_INTERSECTION", "bone": bname, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
+
+                bnames = sorted(aabbs)
+                for i, ba in enumerate(bnames):
+                    for bb in bnames[i + 1:]:
+                        if ba not in anim_bones and bb not in anim_bones:
+                            continue
+                        if (ba, bb) in rest_overlaps or (ba, bb) in reported_pairs:
+                            continue
+                        ov = geometry._overlap_vol(aabbs[ba], aabbs[bb])
+                        if ov > 0.05:
+                            reported_pairs.add((ba, bb))
+                            moving = ba if ba in anim_bones else bb
+                            other = bb if moving == ba else ba
+                            measured = {"animation": anim_name, "bone": moving, "other_bone": other, "timestamp": t, "overlap_vol": round(ov, 4), "reason": "hull_clip"}
+                            expected = {"max_overlap_vol": 0.05, "fps": fps}
+                            msg = f"Animation {anim_name} bone '{moving}' clips '{other}' (vol={ov:.3f}) at t={t:.3f}s"
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                                message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                                entity_or_bone=moving, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                            ) if emit else {"code": "AABB_INTERSECTION", "bone": moving, "other_bone": other, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
+    return findings
+
+
 def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
     if scale == 1.0:
         return model
@@ -446,6 +535,94 @@ def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool 
                             "computed_valid_patch": patch_pose,
                         })
                         break
+    return findings
+
+
+def _bone_aabbs_from_corners(rows: List[Tuple[str, Dict[str, Any], List[Tuple[float, float, float]]]]) -> Dict[str, Tuple[float, float, float, float, float, float]]:
+    grouped: Dict[str, List[Tuple[float, float, float]]] = {}
+    for bname, _, pts in rows:
+        if pts:
+            grouped.setdefault(bname, []).extend(pts)
+    return {bn: geometry.aabb_of_corners(pts) for bn, pts in grouped.items()}
+
+
+def sweep_animation_kinematics(
+    model: Dict[str, Any],
+    anim_doc: Dict[str, Any],
+    *,
+    fps: float = 15.0,
+    target_file: str = "",
+    project_root: Optional[Path] = None,
+    emit: bool = True,
+) -> List[Dict[str, Any]]:
+    """Step through compiled animation timelines at 15 FPS and emit L3_VISUAL AABB_INTERSECTION tickets
+    if moving parts clip into the hull/other bones or sink below y = 0.
+    """
+    findings: List[Dict[str, Any]] = []
+    geo_entries = animation_compiler._geo_entries(model)
+    if not geo_entries:
+        return findings
+    fp = hashlib.sha256((Path(project_root) / target_file).read_bytes()).hexdigest()[:16] if (project_root and target_file and (Path(project_root) / target_file).is_file()) else "anim-sweep"
+
+    for geo in geo_entries:
+        rest_aabbs = _bone_aabbs_from_corners(animation_compiler.posed_cube_world_corners(geo, None, 0.0))
+        rest_min_y = {bn: ab[1] for bn, ab in rest_aabbs.items()}
+        rest_overlaps = set()
+        rest_names = sorted(rest_aabbs)
+        for i, ba in enumerate(rest_names):
+            for bb in rest_names[i + 1:]:
+                if geometry._overlap_vol(rest_aabbs[ba], rest_aabbs[bb]) > 0.05:
+                    rest_overlaps.add((ba, bb))
+
+        for anim_name, anim_body in (anim_doc.get("animations") or {}).items():
+            if not isinstance(anim_body, dict):
+                continue
+            anim_bones = set((anim_body.get("bones") or {}).keys()) & set(rest_aabbs.keys())
+            if not anim_bones:
+                continue
+            duration = max(0.05, min(60.0, float(anim_body.get("animation_length") or 1.0)))
+            n_steps = max(1, int(math.ceil(duration * fps)))
+            reported_ground: set = set()
+            reported_pairs: set = set()
+
+            for step in range(n_steps + 1):
+                t = min(duration, round(step / fps, 4))
+                posed = animation_compiler.posed_cube_world_corners(geo, anim_body, t)
+                aabbs = _bone_aabbs_from_corners(posed)
+
+                for bname in sorted(anim_bones):
+                    ab = aabbs.get(bname)
+                    if ab is not None and bname not in reported_ground and ab[1] < -0.05 and rest_min_y.get(bname, 0.0) >= -0.01:
+                        reported_ground.add(bname)
+                        measured = {"animation": anim_name, "bone": bname, "timestamp": t, "min_y": round(ab[1], 4), "reason": "ground_clip_below_y0"}
+                        expected = {"min_y": 0.0, "fps": fps}
+                        msg = f"Animation {anim_name} bone '{bname}' clips below y=0 (min_y={ab[1]:.3f}) at t={t:.3f}s"
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                            message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                            entity_or_bone=bname, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                        ) if emit else {"code": "AABB_INTERSECTION", "bone": bname, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
+
+                bnames = sorted(aabbs)
+                for i, ba in enumerate(bnames):
+                    for bb in bnames[i + 1:]:
+                        if ba not in anim_bones and bb not in anim_bones:
+                            continue
+                        if (ba, bb) in rest_overlaps or (ba, bb) in reported_pairs:
+                            continue
+                        ov = geometry._overlap_vol(aabbs[ba], aabbs[bb])
+                        if ov > 0.05:
+                            reported_pairs.add((ba, bb))
+                            moving = ba if ba in anim_bones else bb
+                            other = bb if moving == ba else ba
+                            measured = {"animation": anim_name, "bone": moving, "other_bone": other, "timestamp": t, "overlap_vol": round(ov, 4), "reason": "hull_clip"}
+                            expected = {"max_overlap_vol": 0.05, "fps": fps}
+                            msg = f"Animation {anim_name} bone '{moving}' clips '{other}' (vol={ov:.3f}) at t={t:.3f}s"
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                                message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                                entity_or_bone=moving, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                            ) if emit else {"code": "AABB_INTERSECTION", "bone": moving, "other_bone": other, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
     return findings
 
 
@@ -661,6 +838,94 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
     return findings
 
 
+def _bone_aabbs_from_corners(rows: List[Tuple[str, Dict[str, Any], List[Tuple[float, float, float]]]]) -> Dict[str, Tuple[float, float, float, float, float, float]]:
+    grouped: Dict[str, List[Tuple[float, float, float]]] = {}
+    for bname, _, pts in rows:
+        if pts:
+            grouped.setdefault(bname, []).extend(pts)
+    return {bn: geometry.aabb_of_corners(pts) for bn, pts in grouped.items()}
+
+
+def sweep_animation_kinematics(
+    model: Dict[str, Any],
+    anim_doc: Dict[str, Any],
+    *,
+    fps: float = 15.0,
+    target_file: str = "",
+    project_root: Optional[Path] = None,
+    emit: bool = True,
+) -> List[Dict[str, Any]]:
+    """Step through compiled animation timelines at 15 FPS and emit L3_VISUAL AABB_INTERSECTION tickets
+    if moving parts clip into the hull/other bones or sink below y = 0.
+    """
+    findings: List[Dict[str, Any]] = []
+    geo_entries = animation_compiler._geo_entries(model)
+    if not geo_entries:
+        return findings
+    fp = hashlib.sha256((Path(project_root) / target_file).read_bytes()).hexdigest()[:16] if (project_root and target_file and (Path(project_root) / target_file).is_file()) else "anim-sweep"
+
+    for geo in geo_entries:
+        rest_aabbs = _bone_aabbs_from_corners(animation_compiler.posed_cube_world_corners(geo, None, 0.0))
+        rest_min_y = {bn: ab[1] for bn, ab in rest_aabbs.items()}
+        rest_overlaps = set()
+        rest_names = sorted(rest_aabbs)
+        for i, ba in enumerate(rest_names):
+            for bb in rest_names[i + 1:]:
+                if geometry._overlap_vol(rest_aabbs[ba], rest_aabbs[bb]) > 0.05:
+                    rest_overlaps.add((ba, bb))
+
+        for anim_name, anim_body in (anim_doc.get("animations") or {}).items():
+            if not isinstance(anim_body, dict):
+                continue
+            anim_bones = set((anim_body.get("bones") or {}).keys()) & set(rest_aabbs.keys())
+            if not anim_bones:
+                continue
+            duration = max(0.05, min(60.0, float(anim_body.get("animation_length") or 1.0)))
+            n_steps = max(1, int(math.ceil(duration * fps)))
+            reported_ground: set = set()
+            reported_pairs: set = set()
+
+            for step in range(n_steps + 1):
+                t = min(duration, round(step / fps, 4))
+                posed = animation_compiler.posed_cube_world_corners(geo, anim_body, t)
+                aabbs = _bone_aabbs_from_corners(posed)
+
+                for bname in sorted(anim_bones):
+                    ab = aabbs.get(bname)
+                    if ab is not None and bname not in reported_ground and ab[1] < -0.05 and rest_min_y.get(bname, 0.0) >= -0.01:
+                        reported_ground.add(bname)
+                        measured = {"animation": anim_name, "bone": bname, "timestamp": t, "min_y": round(ab[1], 4), "reason": "ground_clip_below_y0"}
+                        expected = {"min_y": 0.0, "fps": fps}
+                        msg = f"Animation {anim_name} bone '{bname}' clips below y=0 (min_y={ab[1]:.3f}) at t={t:.3f}s"
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                            message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                            entity_or_bone=bname, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                        ) if emit else {"code": "AABB_INTERSECTION", "bone": bname, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
+
+                bnames = sorted(aabbs)
+                for i, ba in enumerate(bnames):
+                    for bb in bnames[i + 1:]:
+                        if ba not in anim_bones and bb not in anim_bones:
+                            continue
+                        if (ba, bb) in rest_overlaps or (ba, bb) in reported_pairs:
+                            continue
+                        ov = geometry._overlap_vol(aabbs[ba], aabbs[bb])
+                        if ov > 0.05:
+                            reported_pairs.add((ba, bb))
+                            moving = ba if ba in anim_bones else bb
+                            other = bb if moving == ba else ba
+                            measured = {"animation": anim_name, "bone": moving, "other_bone": other, "timestamp": t, "overlap_vol": round(ov, 4), "reason": "hull_clip"}
+                            expected = {"max_overlap_vol": 0.05, "fps": fps}
+                            msg = f"Animation {anim_name} bone '{moving}' clips '{other}' (vol={ov:.3f}) at t={t:.3f}s"
+                            findings.append(_emit_hunter_ticket(
+                                layer="L3_VISUAL", gate="KINEMATIC_SWEEP_15FPS", code="AABB_INTERSECTION",
+                                message=msg, project_root=project_root or REPO_ROOT, target_file=target_file,
+                                entity_or_bone=moving, measured=measured, expected_bound=expected, model_fingerprint=fp,
+                            ) if emit else {"code": "AABB_INTERSECTION", "bone": moving, "other_bone": other, "timestamp": t, "animation": anim_name, "measured": measured, "expected_bound": expected, "message": msg})
+    return findings
+
+
 def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
     """Battery E: Multi-Bone Kinematic & Molang Jigs across .geo.json, .animation.json, and BP/entities/*.json."""
     findings: List[Dict[str, Any]] = []
@@ -737,9 +1002,19 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                         continue
                     rot_raw = bdata.get("rotation")
                     rot_items = list(rot_raw.items()) if isinstance(rot_raw, dict) else ([("0.0", rot_raw)] if isinstance(rot_raw, list) else [])
+                    is_spin_loop = False
+                    if bool(abody.get("loop")) and len(rot_items) >= 2:
+                        vecs = [r for _, r in rot_items if isinstance(r, list) and len(r) == 3 and all(isinstance(x, (int, float)) for x in r)]
+                        if len(vecs) == len(rot_items):
+                            nz_axes = [ax for ax in range(3) if any(abs(float(v[ax])) > 1e-6 for v in vecs)]
+                            if len(nz_axes) == 1:
+                                ax = nz_axes[0]
+                                seq = [float(v[ax]) for v in vecs]
+                                if (seq == sorted(seq) or seq == sorted(seq, reverse=True)) and abs(seq[-1] - seq[0]) >= 359.0:
+                                    is_spin_loop = True
                     for ts, rot in rot_items:
                         if isinstance(rot, list):
-                            if any(isinstance(v, (int, float)) and abs(float(v)) >= 90.0 for v in rot):
+                            if not is_spin_loop and any(isinstance(v, (int, float)) and abs(float(v)) >= 90.0 for v in rot):
                                 findings.append(_emit_hunter_ticket(
                                     layer="L3_VISUAL", gate="BATTERY_E", code="COMPOUND_KINEMATIC_CLIP",
                                     message=f"Extreme rotation {rot} on {bname} at {ts}s in {rel}",

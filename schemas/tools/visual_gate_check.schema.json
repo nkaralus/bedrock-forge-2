@@ -40,6 +40,14 @@
         "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
         "description": "ASCII project-relative path; no drive letters, no '..'",
         "x-path": true
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "views",
+          "anim_strip"
+        ],
+        "default": "views"
       }
     },
     "additionalProperties": false,

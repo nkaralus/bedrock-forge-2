@@ -10,11 +10,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, animation_compiler, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
-       "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "compile_geo",
+       "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo",
        "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
@@ -147,6 +147,22 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     if op == "compile_building":
         b_id = _name(spec.get("id"), "id")
         return [f"src/structures/{b_id}.structure.json", f"BP/scripts/structures/{b_id}.js"]
+    if op in ("anim_keyframe_track", "anim_procedural_cycle"):
+        ent = _name(spec.get("entity"), "entity")
+        rp_dir = spec.get("rp_dir") or "RP"
+        if rp_dir not in animation_compiler.VALID_RP_DIRS:
+            raise ValueError(f"rp_dir must be RP or pack_RP, got {rp_dir!r}")
+        return [f"{rp_dir}/animations/{ent}.animation.json"]
+    if op == "anim_controller_graph":
+        ent = _name(spec.get("entity"), "entity")
+        rp_dir = spec.get("rp_dir") or "RP"
+        if rp_dir not in animation_compiler.VALID_RP_DIRS:
+            raise ValueError(f"rp_dir must be RP or pack_RP, got {rp_dir!r}")
+        out_paths = [f"{rp_dir}/animation_controllers/{ent}.animation_controllers.json"]
+        if bool(spec.get("wire_entity", True)):
+            ent_file = str(spec.get("entity_file") or f"{rp_dir}/entity/{ent}.entity.json")
+            out_paths.append(fences.safe_rel(ent_file))
+        return out_paths
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -1337,10 +1353,41 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
 
 
+def _anim_keyframe_track(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    def _ov_read(rel: str) -> str:
+        if not ws.exists(rel):
+            raise FileNotFoundError(rel)
+        return ws.read_text(rel)
+
+    rel, doc, summary = animation_compiler.compile_keyframe_track(ws.root, spec, overlay_read=_ov_read)
+    return Plan(summary, {rel: json.dumps(doc, indent=2) + "\n"})
+
+
+def _anim_procedural_cycle(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    def _ov_read(rel: str) -> str:
+        if not ws.exists(rel):
+            raise FileNotFoundError(rel)
+        return ws.read_text(rel)
+
+    rel, doc, summary = animation_compiler.compile_procedural_cycle(ws.root, spec, overlay_read=_ov_read)
+    return Plan(summary, {rel: json.dumps(doc, indent=2) + "\n"})
+
+
+def _anim_controller_graph(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    def _ov_read(rel: str) -> str:
+        if not ws.exists(rel):
+            raise FileNotFoundError(rel)
+        return ws.read_text(rel)
+
+    writes, summary = animation_compiler.compile_controller_graph(ws.root, spec, overlay_read=_ov_read)
+    return Plan(summary, writes)
+
+
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
+    "anim_keyframe_track": _anim_keyframe_track, "anim_procedural_cycle": _anim_procedural_cycle, "anim_controller_graph": _anim_controller_graph,
     "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
 }

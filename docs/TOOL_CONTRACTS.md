@@ -13,7 +13,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 |---|---|
 | [`project_init`](#project_init) | Once, at the start of a new add-on: create BP/RP manifests and src/models. |
 | [`model_validate`](#model_validate) | After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks. |
-| [`render_rig_views`](#render_rig_views) | After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate. |
+| [`render_rig_views`](#render_rig_views) | After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate. |
 | [`visual_gate_check`](#visual_gate_check) | After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer. |
 | [`export_model`](#export_model) | After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json. |
 | [`package_pack`](#package_pack) | Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass. |
@@ -122,7 +122,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 ### `render_rig_views`
 
-**When:** After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate.
+**When:** After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate.
 
 **Parameters**
 
@@ -131,13 +131,16 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
 | `kind` | `block` \| `entity` |  | "block" |  |
+| `mode` | `views` \| `anim_strip` |  | "views" |  |
+| `anim_file` | ['string', 'null'] |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `anim_name` | ['string', 'null'] |  |  | len <= 128 |
 
 **Returns**
 
 | key | type | always present |
 |---|---|---|
 | `sheet` | string | yes |
-| `views` | array[string] (0..*) | yes |
+| `views` | array[string] (0..*) |  |
 | `bbox` | object | yes |
 | `cubes` | integer | yes |
 | `fingerprint` | string | yes |
@@ -180,6 +183,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `question` | string |  | "" | len <= 300 |
 | `kind` | `block` \| `entity` |  | "block" |  |
 | `concept_image` | ['string', 'null'] |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `mode` | `views` \| `anim_strip` |  | "views" |  |
 
 **Returns**
 
@@ -449,7 +453,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -504,6 +508,9 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `build_kit` | To turn an audited module layout into a rig (flush modules, contact graph, residual-checked). |
 | `compile_animation` | After place_motion_points: default walk/idle (or swing) or explicit keyframes into a Bedrock .animation.json. |
 | `compile_geo` | When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry. |
+| `anim_keyframe_track` | Compile explicit bone keyframe tracks (rotation, position, scale) into 1.10.0 .animation.json after validating bones against .geo.json. |
+| `anim_procedural_cycle` | Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json. |
+| `anim_controller_graph` | Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
@@ -1360,6 +1367,209 @@ At least one of: `modules`, `rows`.
     "spec": {
       "rig": "bob",
       "kind": "entity"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `anim_keyframe_track`
+
+**When:** Compile explicit bone keyframe tracks (rotation, position, scale) into 1.10.0 .animation.json after validating bones against .geo.json.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `entity` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `animation` | string | yes |  | len <= 128, len >= 1 |
+| `tracks` | ['object', 'array'] | yes |  |  |
+| `geo_path` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+| `loop` | boolean |  | true |  |
+| `duration` | number |  | 1.0 | >= 0.01, <= 10000 |
+| `animation_length` | number |  | 1.0 | >= 0.01, <= 10000 |
+| `interpolation` | `linear` \| `catmullrom` |  | "linear" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `entity` | string | yes |
+| `animation` | string | yes |
+| `format_version` | string | yes |
+| `file` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Validates all bone names against the target .geo.json skeleton.
+- Clamps durations to [0.05, 60.0].
+
+**Failure traps**
+
+- Unknown bone name in tracks.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/animations/<entity>.animation.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "anim_keyframe_track",
+    "spec": {
+      "entity": "bob",
+      "animation": "turn",
+      "tracks": {
+        "pelvis": {
+          "rotation": {
+            "0.0": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `anim_procedural_cycle`
+
+**When:** Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `entity` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `intent` | `continuous_spin` \| `hover_bob` \| `oscillate` \| `drag_lag` | yes |  |  |
+| `animation` | string |  |  | len <= 128, len >= 1 |
+| `bone` | string |  |  | len <= 64, len >= 1 |
+| `bones` | array[string] (1..64) |  |  |  |
+| `geo_path` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+| `axis` | `x` \| `y` \| `z` |  | "y" |  |
+| `direction` | number |  | 1.0 | >= -10, <= 10 |
+| `duration` | number |  | 1.0 | >= 0.01, <= 10000 |
+| `animation_length` | number |  | 1.0 | >= 0.01, <= 10000 |
+| `rotations` | number |  | 1.0 | >= -100, <= 100 |
+| `amplitude` | number |  | 1.5 | >= -100, <= 100 |
+| `amplitude_deg` | number |  | 15.0 | >= -360, <= 360 |
+| `sway_deg` | number |  | 0.0 | >= -90, <= 90 |
+| `ground_safe` | boolean |  | true |  |
+| `phase_offset` | number |  | 0.0 | >= -1, <= 1 |
+| `phase_lag` | number |  | 0.15 | >= -1, <= 1 |
+| `loop` | boolean |  | true |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `entity` | string | yes |
+| `animation` | string | yes |
+| `intent` | string | yes |
+| `format_version` | string | yes |
+| `file` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Validates all bone names against the target .geo.json skeleton.
+- Emits format_version 1.10.0.
+
+**Failure traps**
+
+- Unknown bone name.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/animations/<entity>.animation.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "anim_procedural_cycle",
+    "spec": {
+      "entity": "bob",
+      "intent": "continuous_spin",
+      "bone": "pelvis"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `anim_controller_graph`
+
+**When:** Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `entity` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `states` | object | yes |  |  |
+| `initial_state` | string |  | "idle" | len <= 64 |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+| `controller_name` | string |  |  | len <= 128, len >= 1 |
+| `controller_short` | string |  | "main" | len <= 64 |
+| `entity_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `animation_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
+| `animations_map` | object |  |  |  |
+| `wire_entity` | boolean |  | true |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `entity` | string | yes |
+| `controller_id` | string | yes |
+| `format_version` | string | yes |
+| `file` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Enforces blend_via_shortest_path: true on transitions with rotation delta > 90 deg.
+- Validates Molang syntax.
+
+**Failure traps**
+
+- Invalid Molang expression or missing transition target state.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/animation_controllers/<entity>.animation_controllers.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "anim_controller_graph",
+    "spec": {
+      "entity": "bob",
+      "wire_entity": false,
+      "states": {
+        "idle": {
+          "animations": [
+            "idle"
+          ],
+          "transitions": []
+        }
+      }
     },
     "project": "demo_mob"
   }

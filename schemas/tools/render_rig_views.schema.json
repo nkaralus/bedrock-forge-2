@@ -4,7 +4,7 @@
   "title": "render_rig_views",
   "tool": "render_rig_views",
   "op": null,
-  "when": "After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) and record the render gate.",
+  "when": "After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate.",
   "inputs": {
     "type": "object",
     "properties": {
@@ -26,6 +26,30 @@
           "entity"
         ],
         "default": "block"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "views",
+          "anim_strip"
+        ],
+        "default": "views"
+      },
+      "anim_file": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "anim_name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 128
       }
     },
     "additionalProperties": false,
@@ -62,7 +86,6 @@
     },
     "required": [
       "sheet",
-      "views",
       "bbox",
       "cubes",
       "fingerprint"

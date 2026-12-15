@@ -114,7 +114,7 @@
         "script_entrypoints": 1,
         "rp_geometries": 113,
         "rp_textures": 210,
-        "rp_animations": 9
+        "rp_animations": 11
       },
       "compatible_with": [
         "minecraft-tech-crafting-bedrock",

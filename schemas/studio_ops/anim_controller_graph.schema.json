@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/anim_controller_graph",
+  "title": "studio_build:anim_controller_graph",
+  "tool": "studio_build",
+  "op": "anim_controller_graph",
+  "when": "Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "states": {
+        "type": "object"
+      },
+      "initial_state": {
+        "type": "string",
+        "maxLength": 64,
+        "default": "idle"
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      },
+      "controller_name": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "controller_short": {
+        "type": "string",
+        "maxLength": 64,
+        "default": "main"
+      },
+      "entity_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "animation_file": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "animations_map": {
+        "type": "object"
+      },
+      "wire_entity": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "entity",
+      "states"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "controller_id": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "entity",
+      "controller_id",
+      "format_version",
+      "file",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Enforces blend_via_shortest_path: true on transitions with rotation delta > 90 deg.",
+    "Validates Molang syntax."
+  ],
+  "failure_traps": [
+    "Invalid Molang expression or missing transition target state."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "anim_controller_graph",
+      "spec": {
+        "entity": "bob",
+        "wire_entity": false,
+        "states": {
+          "idle": {
+            "animations": [
+              "idle"
+            ],
+            "transitions": []
+          }
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/animation_controllers/<entity>.animation_controllers.json"
+  ]
+}

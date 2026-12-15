@@ -13,6 +13,9 @@
   ],
   "studio_ops": [
     "analyze_concept",
+    "anim_controller_graph",
+    "anim_keyframe_track",
+    "anim_procedural_cycle",
     "audit_spatial",
     "budget_lod",
     "build_kit",

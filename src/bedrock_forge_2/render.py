@@ -160,3 +160,108 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
         "som_legend": som_legend,
         "som_legend_block": som_legend_block,
     }
+
+
+def render_anim_strip(
+    model: Dict[str, Any],
+    anim_doc: Dict[str, Any],
+    out_path: Path,
+    *,
+    anim_name: Optional[str] = None,
+    cell: int = 320,
+    texture: Optional[Image.Image] = None,
+) -> Dict[str, Any]:
+    """Render 0%, 25%, 50%, and 75% of an animation cycle onto a single 2x2 key-pose sheet."""
+    from .animation_compiler import posed_cube_world_corners
+
+    anims = anim_doc.get("animations") or {}
+    if not anims:
+        raise ValueError("animation file contains no animations")
+    if anim_name is None:
+        chosen_name = next(iter(anims))
+    elif anim_name in anims:
+        chosen_name = anim_name
+    else:
+        matches = [k for k in anims if k.endswith(f".{anim_name}")]
+        if not matches:
+            raise ValueError(f"animation {anim_name!r} not found in {list(anims)}")
+        chosen_name = matches[0]
+    anim_body = anims[chosen_name]
+    duration = float(anim_body.get("animation_length") or 1.0)
+    geo = geometry_of(model)
+    fracs = (0.0, 0.25, 0.5, 0.75)
+
+    frame_cubes: List[Tuple[float, float, List[Tuple[str, Dict[str, Any], Corners]]]] = []
+    for frac in fracs:
+        t = round(duration * frac, 4)
+        rows = [(n, c, pts) for n, c, pts in posed_cube_world_corners(geo, anim_body, t) if pts]
+        if not rows:
+            raise ValueError("nothing to render: model has no cubes")
+        frame_cubes.append((frac, t, rows))
+
+    bone_names = list(dict.fromkeys(n for n, _, _ in frame_cubes[0][2]))
+    som_legend = {str(i + 1): bname for i, bname in enumerate(bone_names)}
+    som_legend_block = format_som_legend(som_legend)
+
+    proj = VIEWS["ISO (3/4 view)"]
+    all_pts = [proj(*p)[:2] for _, _, rows in frame_cubes for _, _, pts in rows for p in pts]
+    x0, x1 = min(p[0] for p in all_pts), max(p[0] for p in all_pts)
+    y0, y1 = min(p[1] for p in all_pts), max(p[1] for p in all_pts)
+    all_aabbs = [aabb_of_corners(pts) for _, _, rows in frame_cubes for _, _, pts in rows]
+    ext = {
+        "w": max(b[3] for b in all_aabbs) - min(b[0] for b in all_aabbs),
+        "h": max(b[4] for b in all_aabbs) - min(b[1] for b in all_aabbs),
+        "d": max(b[5] for b in all_aabbs) - min(b[2] for b in all_aabbs),
+    }
+
+    font = ImageFont.load_default()
+    sheet = Image.new("RGB", (cell * 2, cell * 2), (216, 218, 220))
+    d = ImageDraw.Draw(sheet)
+    pad, top = 28, 22
+    scale = min((cell - 2 * pad) / max(x1 - x0, 1e-6), (cell - 2 * pad - top) / max(y1 - y0, 1e-6))
+
+    for idx, (frac, t, rows) in enumerate(frame_cubes):
+        ox, oy = (idx % 2) * cell, (idx // 2) * cell
+
+        def px(sx: float, sy: float) -> Tuple[float, float]:
+            return ox + pad + (sx - x0) * scale, oy + pad + top + (sy - y0) * scale
+
+        faces: List[Tuple[float, str, List[Tuple[float, float]], Any]] = []
+        for name, cube, pts in rows:
+            pcs = [proj(*p) for p in pts]
+            for f in FACES:
+                depth = sum(pcs[i][2] for i in f) / 4.0
+                poly = [px(pcs[i][0], pcs[i][1]) for i in f]
+                faces.append((depth, name, poly, (cube, pcs, f)))
+        for _, name, poly, (cube, pcs, f) in sorted(faces, key=lambda item: -item[0]):
+            done = False
+            if texture is not None and "uv" in cube and isinstance(cube["uv"], list):
+                face = FACE_NAMES[f]
+                sx, sy, sz = (-(-float(v) // 1) for v in cube["size"])
+                from .paint import face_rects
+                rect = face_rects(int(cube["uv"][0]), int(cube["uv"][1]), int(sx), int(sy), int(sz))[face]
+                o, u_, v_ = UV_CORNERS[face]
+                done = _textured_face(sheet, texture, rect, px(pcs[o][0], pcs[o][1]), px(pcs[u_][0], pcs[u_][1]),
+                                      px(pcs[v_][0], pcs[v_][1]), poly)
+                if done:
+                    d.polygon(poly, outline=(20, 20, 20))
+            if not done:
+                d.polygon(poly, fill=_color(name), outline=(20, 20, 20))
+        d.rectangle([ox, oy, ox + cell - 1, oy + cell - 1], outline=(0, 0, 0))
+        d.text((ox + 6, oy + 4), f"[{idx + 1}] {int(frac * 100)}% (t={t:.2f}s)", fill=(0, 0, 0), font=font)
+        d.text((ox + 6, oy + cell - 14), f"{chosen_name}  W{ext['w']:g} H{ext['h']:g} D{ext['d']:g}",
+               fill=(0, 0, 0), font=font)
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path)
+    return {
+        "sheet": out_path.name,
+        "mode": "anim_strip",
+        "animation": chosen_name,
+        "frames": [{"pct": int(f * 100), "t": t} for f, t, _ in frame_cubes],
+        "bbox": ext,
+        "cubes": len(frame_cubes[0][2]),
+        "som_legend": som_legend,
+        "som_legend_block": som_legend_block,
+    }

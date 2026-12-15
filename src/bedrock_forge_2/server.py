@@ -330,8 +330,15 @@ def model_validate(
 
 @mcp.tool()
 @harnessed("render_rig_views")
-def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "block") -> str:
-    """Render the Set-of-Mark 2x2 sheet (FRONT, RIGHT, BACK, TOP) and record the render gate for this exact model.
+def render_rig_views(
+    project: Project,
+    model_file: ModelFile,
+    kind: Kind = "block",
+    mode: Annotated[Literal["views", "anim_strip"], Field(description="Render mode: 'views' (FRONT/SIDE/TOP/ISO) or 'anim_strip' (0%/25%/50%/75% key-pose sheet).")] = "views",
+    anim_file: Annotated[Optional[str], Field(description="Optional project-relative .animation.json path for mode='anim_strip'.")] = None,
+    anim_name: Annotated[Optional[str], Field(description="Optional animation name inside anim_file for mode='anim_strip'.")] = None,
+) -> str:
+    """Render the Set-of-Mark 2x2 sheet (FRONT, RIGHT, BACK, TOP) or 4-frame anim_strip (0%/25%/50%/75%) and record the render gate.
 
     WHEN TO USE: after model_validate passes; export_model refuses without it.
     DO NOT USE: on an invalid model (the gate is not recorded) or to judge quality (use visual_gate_check).
@@ -342,21 +349,37 @@ def render_rig_views(project: Project, model_file: ModelFile, kind: Kind = "bloc
     model = _load(root, model_file)
     fp = _project_fp(root, model)
     frame = _bus.frame("render_views", "%RigRenderer")
+    sheet_rel = f".forge2/renders/{fp}_anim.png" if mode == "anim_strip" else f".forge2/renders/{fp}.png"
 
     def handler() -> Dict[str, Any]:
         rep = geometry.validate(model, kind)
         if not rep.ok:
             raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
-        tex_file = root / "RP" / "textures" / "entity" / f"{Path(model_file).name.split('.')[0]}.png"
+        stem = Path(model_file).name.split('.')[0]
+        tex_file = root / "RP" / "textures" / "entity" / f"{stem}.png"
+        if not tex_file.is_file():
+            tex_file = root / "pack_RP" / "textures" / "entity" / f"{stem}.png"
         tex = None
         if tex_file.is_file():
             with Image.open(tex_file) as im:
                 tex = im.convert("RGBA")
-        return render.render_sheet(model, root / ".forge2" / "renders" / f"{fp}.png", texture=tex)
+        if mode == "anim_strip":
+            if anim_file:
+                fences.safe_rel(anim_file)
+                af = root / anim_file
+            else:
+                af = root / "RP" / "animations" / f"{stem}.animation.json"
+                if not af.is_file():
+                    af = root / "pack_RP" / "animations" / f"{stem}.animation.json"
+            if not af.is_file():
+                raise FileNotFoundError(f"animation file not found for anim_strip: {af}")
+            anim_doc = json.loads(af.read_text(encoding="utf-8"))
+            return render.render_anim_strip(model, anim_doc, root / sheet_rel, anim_name=anim_name, texture=tex)
+        return render.render_sheet(model, root / sheet_rel, texture=tex)
 
     def commit(res: Dict[str, Any]) -> Dict[str, Any]:
-        Ledger(root).record("render_rig_views", fp, "structural", f"{res['cubes']} cubes")
-        return {**res, "fingerprint": fp, "sheet": f".forge2/renders/{fp}.png"}
+        Ledger(root).record("render_rig_views", fp, "structural", f"{res['cubes']} cubes ({mode})")
+        return {**res, "fingerprint": fp, "sheet": sheet_rel}
     return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=handler,
                                commit=commit))
 
@@ -368,6 +391,7 @@ def visual_gate_check(
     question: Annotated[str, Field(description="Extra review focus, e.g. 'hull taper and mast height'. May be empty.")] = "",
     kind: Kind = "block",
     concept_image: Annotated[Optional[str], Field(description="Optional project-relative concept PNG path for artistic POV critique.")] = None,
+    mode: Annotated[Literal["views", "anim_strip"], Field(description="Gate mode: 'views' (2x2 orthographic/iso sheet) or 'anim_strip' (4-frame key-pose sheet).")] = "views",
 ) -> str:
     """Strict deterministic quality gate: verifies render, surface-law, and texture-set integrity; records a PASS at level 'visual' (needed to package).
 
@@ -380,7 +404,9 @@ def visual_gate_check(
     model = _load(root, model_file)
     fp = _project_fp(root, model)
     Ledger(root).require("render_rig_views", fp)
-    sheet = root / ".forge2" / "renders" / f"{fp}.png"
+    sheet = root / ".forge2" / "renders" / (f"{fp}_anim.png" if mode == "anim_strip" else f"{fp}.png")
+    if mode == "anim_strip" and not sheet.is_file():
+        raise FileNotFoundError(f"anim_strip render {sheet} not found; run render_rig_views(..., mode='anim_strip') first")
     stem = Path(model_file).name.split(".")[0]
     if concept_image is not None:
         fences.safe_rel(concept_image)
@@ -628,7 +654,7 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
+                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
                         "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "

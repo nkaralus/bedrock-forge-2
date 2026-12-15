@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/anim_procedural_cycle",
+  "title": "studio_build:anim_procedural_cycle",
+  "tool": "studio_build",
+  "op": "anim_procedural_cycle",
+  "when": "Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag) into 1.10.0 .animation.json.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "intent": {
+        "type": "string",
+        "enum": [
+          "continuous_spin",
+          "hover_bob",
+          "oscillate",
+          "drag_lag"
+        ]
+      },
+      "animation": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "bone": {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "bones": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "minItems": 1,
+        "maxItems": 64
+      },
+      "geo_path": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      },
+      "axis": {
+        "type": "string",
+        "enum": [
+          "x",
+          "y",
+          "z"
+        ],
+        "default": "y"
+      },
+      "direction": {
+        "type": "number",
+        "minimum": -10,
+        "maximum": 10,
+        "default": 1.0
+      },
+      "duration": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 10000,
+        "default": 1.0
+      },
+      "animation_length": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 10000,
+        "default": 1.0
+      },
+      "rotations": {
+        "type": "number",
+        "minimum": -100,
+        "maximum": 100,
+        "default": 1.0
+      },
+      "amplitude": {
+        "type": "number",
+        "minimum": -100,
+        "maximum": 100,
+        "default": 1.5
+      },
+      "amplitude_deg": {
+        "type": "number",
+        "minimum": -360,
+        "maximum": 360,
+        "default": 15.0
+      },
+      "sway_deg": {
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90,
+        "default": 0.0
+      },
+      "ground_safe": {
+        "type": "boolean",
+        "default": true
+      },
+      "phase_offset": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1,
+        "default": 0.0
+      },
+      "phase_lag": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1,
+        "default": 0.15
+      },
+      "loop": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "entity",
+      "intent"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "animation": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "intent": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "entity",
+      "animation",
+      "intent",
+      "format_version",
+      "file",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Validates all bone names against the target .geo.json skeleton.",
+    "Emits format_version 1.10.0."
+  ],
+  "failure_traps": [
+    "Unknown bone name."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "anim_procedural_cycle",
+      "spec": {
+        "entity": "bob",
+        "intent": "continuous_spin",
+        "bone": "pelvis"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/animations/<entity>.animation.json"
+  ]
+}

@@ -2000,6 +2000,302 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "anim_keyframe_track"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "entity": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "animation": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              "tracks": {
+                "type": [
+                  "object",
+                  "array"
+                ]
+              },
+              "geo_path": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              },
+              "loop": {
+                "type": "boolean",
+                "default": true
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 10000,
+                "default": 1.0
+              },
+              "animation_length": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 10000,
+                "default": 1.0
+              },
+              "interpolation": {
+                "type": "string",
+                "enum": [
+                  "linear",
+                  "catmullrom"
+                ],
+                "default": "linear"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "entity",
+              "animation",
+              "tracks"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "anim_procedural_cycle"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "entity": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "continuous_spin",
+                  "hover_bob",
+                  "oscillate",
+                  "drag_lag"
+                ]
+              },
+              "animation": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              "bone": {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "bones": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              "geo_path": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              },
+              "axis": {
+                "type": "string",
+                "enum": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "default": "y"
+              },
+              "direction": {
+                "type": "number",
+                "minimum": -10,
+                "maximum": 10,
+                "default": 1.0
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 10000,
+                "default": 1.0
+              },
+              "animation_length": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 10000,
+                "default": 1.0
+              },
+              "rotations": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100,
+                "default": 1.0
+              },
+              "amplitude": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100,
+                "default": 1.5
+              },
+              "amplitude_deg": {
+                "type": "number",
+                "minimum": -360,
+                "maximum": 360,
+                "default": 15.0
+              },
+              "sway_deg": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90,
+                "default": 0.0
+              },
+              "ground_safe": {
+                "type": "boolean",
+                "default": true
+              },
+              "phase_offset": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1,
+                "default": 0.0
+              },
+              "phase_lag": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1,
+                "default": 0.15
+              },
+              "loop": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "entity",
+              "intent"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "anim_controller_graph"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "entity": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "states": {
+                "type": "object"
+              },
+              "initial_state": {
+                "type": "string",
+                "maxLength": 64,
+                "default": "idle"
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              },
+              "controller_name": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              "controller_short": {
+                "type": "string",
+                "maxLength": 64,
+                "default": "main"
+              },
+              "entity_file": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "animation_file": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "animations_map": {
+                "type": "object"
+              },
+              "wire_entity": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "entity",
+              "states"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "compile_geo"
           },
           "spec": {
