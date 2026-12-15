@@ -4,9 +4,9 @@
       "addon": "Xero-Light-Addon-bedrock",
       "addon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
       "mcaddon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock\\dist\\xero-light-addon.mcaddon",
-      "mcaddon_sha256": "50af37544e22b4243b1005b347101fa4660596d89812567879d8963f55c3c0b8",
-      "git_commit_sha": "dd03af23536bd75d7fb15a6d91bf3e00fef77b1a",
-      "battery_gate_fingerprint": "e1c99e8e3c9799a810def028997df21af639edd4f96d2cc939abdd0d834b31ec",
+      "mcaddon_sha256": "59adec81837bcd0dcda13969a9ca1c69878ae391eccb063e38eb2c1adf0f2b67",
+      "git_commit_sha": "d264004db53052754ad9e89be341b155acfa2cb7",
+      "battery_gate_fingerprint": "d720e08d40600ed3bb6c81f1f0dbe4c9b85036a7dcd9619522cfdf13c59dbb98",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -15,15 +15,15 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-15T00:09:15.682669+00:00"
+      "timestamp": "2026-12-15T02:08:11.043169+00:00"
     },
     "bedrock_master_block": {
       "addon": "bedrock_master_block",
       "addon_path": "C:\\Users\\Nkara\\bedrock_master_block",
       "mcaddon_path": "C:\\Users\\Nkara\\bedrock_master_block\\dist\\bedrock_master_block.mcaddon",
-      "mcaddon_sha256": "94c00b89844a4fc4d2f20be04e57bfc887a096c7fb35a0abfc44bc51758be521",
-      "git_commit_sha": "d76583dca1817315d469d8d179ea08ef483c886a",
-      "battery_gate_fingerprint": "9261a0cdd8a89855b2115cbfa6deb15aaa26cdd0cddd9b1c36036aa7cf72550e",
+      "mcaddon_sha256": "112f3af84e01ec2b92fad977df253881fb4d43d64e2fa21c14f31983cffc74ce",
+      "git_commit_sha": "0d691e3df82a1fb8fd7530060c711afede4ff8e0",
+      "battery_gate_fingerprint": "8625c8cadb344cec9bb41adf04abb784c0fd9313d99c9e9e3cbf55d80cda6e94",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -32,15 +32,15 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-15T00:09:14.589383+00:00"
+      "timestamp": "2026-12-15T02:08:09.947974+00:00"
     },
     "minecraft-tech-crafting-bedrock": {
       "addon": "minecraft-tech-crafting-bedrock",
       "addon_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock",
       "mcaddon_path": "C:\\Users\\Nkara\\minecraft-tech-crafting-bedrock\\dist\\minecraft-tech-crafting.mcaddon",
-      "mcaddon_sha256": "7ef61a664271517bab665b664703136e41bd02149e839f5b3d251338696e9291",
-      "git_commit_sha": "8c6fe74a19d11c59f244fa296ccf1c6d53c44db5",
-      "battery_gate_fingerprint": "6c326724a55b3f2e1212f32b5d622d9825d81afa7798ad63e3381a3c6f4c6b57",
+      "mcaddon_sha256": "0080da9af411182fffd0e4e4c2f9b48e25aa2c5b5ff8f5b8d4e8b946b4beb5ae",
+      "git_commit_sha": "2e8ae771d27564667c8b33e4d508f4526570eb87",
+      "battery_gate_fingerprint": "358a231acf61c7bdcfb0007cb92813b64841eebbdfee3310b686b9e5a017b1ca",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -49,15 +49,15 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-14T01:00:48.237827+00:00"
+      "timestamp": "2026-12-15T02:08:24.989629+00:00"
     },
     "air-ship-mincraft-addon": {
       "addon": "air-ship-mincraft-addon",
       "addon_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon",
       "mcaddon_path": "C:\\Users\\Nkara\\air-ship-mincraft-addon\\dist\\air-ship-mincraft-addon.mcaddon",
-      "mcaddon_sha256": "d8c937e6aa59406b708685d3c8ff91fc52fdcec2063830aa7b1c2dce0c598771",
-      "git_commit_sha": "54c7cc4b247d88155c424629701481e833f90327",
-      "battery_gate_fingerprint": "37d10e2455a6f0b4b68ed15a27170b0145e3329f8cd94bf8e894d8e601d6ece6",
+      "mcaddon_sha256": "d9a1b80a5c1cfb39b68ea7212bcf7beffee69fdde9d75e292f447679c1d85884",
+      "git_commit_sha": "838f643d495b9b4dadf5b4ebfb1a6b95ddcf52ea",
+      "battery_gate_fingerprint": "e1714f647278cf9b4c9cf1fd708817639761b56e39f504a612095093190692c1",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -66,7 +66,7 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-14T18:22:54.261382+00:00"
+      "timestamp": "2026-12-15T02:08:21.312387+00:00"
     }
   }
 }

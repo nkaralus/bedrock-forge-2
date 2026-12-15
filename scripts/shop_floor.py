@@ -41,10 +41,26 @@ MAX_ATTEMPTS_PER_TICKET = 3
 RUNG1_CODES = {"GI_1", "GI_2", "GI_3", "H_PARAM", "MULE", "MANIFEST_UUID", "SINGLE_BONE"}
 
 
+def synthesize_forge_patch_from_ticket(ticket: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Synthesize deterministic Rung-0 patches for bedrock-forge-2 tickets (including MISSING_PBR_CAPABILITY)."""
+    code = str((ticket.get("fault") or {}).get("code") or "").upper()
+    locus = ticket.get("locus") or {}
+    if code in ("MISSING_PBR_CAPABILITY", "VIBRANT_VISUALS_STACK_CONFLICT"):
+        return {
+            "op": "add_pbr_capability",
+            "args": {
+                "manifest": str(locus.get("target_file") or "pack_RP/manifest.json"),
+                "capabilities": ["pbr"],
+                "min_engine_version": [1, 21, 120],
+            },
+        }
+    return synthesize_patch_from_ticket(ticket)
+
+
 def _select_rung(item: Dict[str, Any]) -> int:
     ticket = item.get("shop_ticket") or {}
     rem = ticket.get("remediation") or {}
-    if rem.get("computed_valid_patch") or synthesize_patch_from_ticket(ticket):
+    if rem.get("computed_valid_patch") or synthesize_forge_patch_from_ticket(ticket):
         return 0
     code = str(item.get("error_code") or "").upper()
     if any(c in code for c in RUNG1_CODES):
@@ -299,9 +315,21 @@ def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[
     if not p.is_file():
         return False
     op = patch.get("op")
-    if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face", "clamp_rotation_limit"):
+    if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face", "clamp_rotation_limit", "add_pbr_capability"):
         return False
     args = patch.get("args") if isinstance(patch.get("args"), dict) else patch
+    if op == "add_pbr_capability":
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        caps = list(doc.get("capabilities") or [])
+        if "pbr" not in [str(c).lower() for c in caps] and "raytraced" not in [str(c).lower() for c in caps]:
+            caps.append("pbr")
+            doc["capabilities"] = caps
+        hdr = doc.setdefault("header", {})
+        mev = hdr.get("min_engine_version") or [0, 0, 0]
+        if tuple(int(x) for x in mev[:3]) < (1, 21, 120):
+            hdr["min_engine_version"] = list(args.get("min_engine_version") or [1, 21, 120])
+        p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+        return True
     if op == "offset_coplanar_face" and abs(float(args.get("delta", 0.0))) == 0.0:
         return False
     if op == "clamp_uv_origin" and args.get("uv_old") is not None and args.get("uv_new") == args.get("uv_old"):

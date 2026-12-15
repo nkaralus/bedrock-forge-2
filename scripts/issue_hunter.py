@@ -839,7 +839,13 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
     return findings
 
 
-def run_battery_f(project_root: Path, *, emit: bool = True, check_deprecated_1x: bool = True) -> List[Dict[str, Any]]:
+def run_battery_f(
+    project_root: Path,
+    *,
+    emit: bool = True,
+    check_deprecated_1x: bool = True,
+    check_pbr_cap: bool = True,
+) -> List[Dict[str, Any]]:
     """Battery F: Cross-File Bedrock Reference & Identifier Graph across resolved (bp_root, rp_root) pairs."""
     findings: List[Dict[str, Any]] = []
     pairs = pack_resolver.resolve_pack_roots(project_root)
@@ -1288,7 +1294,106 @@ def run_battery_f(project_root: Path, *, emit: bool = True, check_deprecated_1x:
                                     expected_bound={"blend_via_shortest_path": True},
                                 ) if emit else {"code": "MISSING_SHORTEST_PATH_BLEND", "target": acrel, "state": f"{cname}.{sname}"})
 
+            # 12. MISSING_PBR_CAPABILITY in RP/manifest.json
+            if check_pbr_cap and rp_root and (rp_root / "manifest.json").is_file():
+                rrel = (rp_root / "manifest.json").relative_to(project_root).as_posix()
+                try:
+                    rm = json.loads((rp_root / "manifest.json").read_text(encoding="utf-8"))
+                    if "modules" not in rm:
+                        raise ValueError("stub manifest")
+                    caps = [str(c).lower() for c in (rm.get("capabilities") or [])]
+                    raw_mev = (rm.get("header") or {}).get("min_engine_version") or [0, 0, 0]
+                    mev = tuple(int(x) for x in raw_mev[:3]) if len(raw_mev) >= 3 else (0, 0, 0)
+                    has_pbr = ("pbr" in caps) or ("raytraced" in caps)
+                    if not has_pbr or mev < (1, 21, 120):
+                        target_mev = [1, 21, 120] if mev < (1, 21, 120) else list(mev)
+                        patch_pbr = {
+                            "op": "add_pbr_capability",
+                            "args": {
+                                "manifest": rrel,
+                                "capabilities": ["pbr"],
+                                "min_engine_version": target_mev,
+                            },
+                        }
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="MISSING_PBR_CAPABILITY",
+                            message=f"RP manifest {rrel} missing PBR capability or min_engine_version >= [1,21,120] (Vibrant Visuals risk)",
+                            project_root=project_root, target_file=rrel, entity_or_bone="RP/manifest.json",
+                            measured={"capabilities": caps, "min_engine_version": list(mev)},
+                            expected_bound={"capabilities": ["pbr"], "min_engine_version": ">= [1, 21, 120]"},
+                            computed_valid_patch=patch_pbr,
+                        ) if emit else {
+                            "code": "MISSING_PBR_CAPABILITY",
+                            "target": rrel,
+                            "measured": {"capabilities": caps, "min_engine_version": list(mev)},
+                            "computed_valid_patch": patch_pbr,
+                        })
+                except Exception:
+                    pass
+
     return findings
+
+
+def parse_content_logs(
+    log_dir: Path | str = Path(r"C:\Users\Nkara\AppData\Roaming\Minecraft Bedrock\logs"),
+    *,
+    max_files: int = 3,
+    project_root: Optional[Path] = None,
+    emit: bool = False,
+) -> List[Dict[str, Any]]:
+    """Parse newest ContentLog*.txt files and emit mule.shop_ticket/v1 tickets for engine errors/downgrades."""
+    ldir = Path(log_dir)
+    if not ldir.is_dir():
+        return []
+    logs = sorted(ldir.glob("ContentLog*.txt"), key=lambda p: p.stat().st_mtime, reverse=True)[:max_files]
+    proot = Path(project_root) if project_root else REPO_ROOT
+    tickets: List[Dict[str, Any]] = []
+    seen_sigs: set[str] = set()
+
+    for lp in logs:
+        try:
+            lines = lp.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except Exception:
+            continue
+        for line in lines:
+            low = line.lower()
+            if "[error]" not in low and "[warning]" not in low:
+                continue
+            code = ""
+            target = lp.name
+            patch: Optional[Dict[str, Any]] = None
+            if ("vibrant visuals" in low or "deferred" in low) and ("fancy" in low or "downgrad" in low or "capabilit" in low):
+                code = "VIBRANT_VISUALS_STACK_CONFLICT"
+                patch = {"op": "add_pbr_capability", "args": {"capabilities": ["pbr"], "min_engine_version": [1, 21, 120]}}
+            elif "minecraft:selection_box" in low or "block definition parsing failed" in low:
+                code = "INVALID_SELECTION_BOX_SCHEMA"
+            elif "adding duplicate crafting_table recipe" in low or "has the same ingredients as" in low:
+                code = "DUPLICATE_SHAPELESS_RECIPE"
+            elif "unhandled request for unknown variable" in low:
+                code = "MOLANG_QUERY_OR_LINK_BROKEN"
+            if not code:
+                continue
+            sig = f"{code}|{line[:120]}"
+            if sig in seen_sigs:
+                continue
+            seen_sigs.add(sig)
+            if emit:
+                tickets.append(_emit_hunter_ticket(
+                    layer="L2_GATE", gate="CONTENT_LOG", code=code,
+                    message=line[:400], project_root=proot, target_file=target,
+                    entity_or_bone=code, measured={"log_file": lp.name, "line": line[:240]},
+                    expected_bound="clean Minecraft Bedrock ContentLog",
+                    computed_valid_patch=patch,
+                ))
+            else:
+                tickets.append(wal_bridge.build_shop_ticket(
+                    layer="L2_GATE", gate="CONTENT_LOG", code=code,
+                    message=line[:400], root=proot, target_file=target,
+                    entity_or_bone=code, measured={"log_file": lp.name, "line": line[:240]},
+                    expected_bound="clean Minecraft Bedrock ContentLog",
+                    computed_valid_patch=patch,
+                ))
+    return tickets
 
 
 def check_noop_zero_delta_patch(patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:

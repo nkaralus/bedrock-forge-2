@@ -49,6 +49,8 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
     syms: Dict[str, Set[str]] = {k: set() for k in SYMBOL_CATEGORIES}
     script_modules: Dict[str, str] = {}
     player_overrides: List[str] = []
+    rp_capabilities: List[str] = []
+    rp_min_engine: Tuple[int, int, int] = (0, 0, 0)
     min_engine: Tuple[int, int, int] = (1, 21, 0)
 
     with zipfile.ZipFile(mcaddon_path, "r") as zf:
@@ -64,6 +66,9 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
                     mev = _ver_tuple((mdoc.get("header") or {}).get("min_engine_version"))
                     if mev > min_engine:
                         min_engine = mev
+                    if low == "rp/manifest.json":
+                        rp_capabilities = [str(c).lower() for c in (mdoc.get("capabilities") or [])]
+                        rp_min_engine = mev
                     if low == "bp/manifest.json":
                         for mod in mdoc.get("modules") or []:
                             if mod.get("type") == "script" and mod.get("entry"):
@@ -132,11 +137,16 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
                 except Exception:
                     pass
 
+    has_rp = rp_min_engine != (0, 0, 0)
+    vv_ready = bool((("pbr" in rp_capabilities) or ("raytraced" in rp_capabilities)) and rp_min_engine >= (1, 21, 120))
     return {
         "min_engine_version": list(min_engine),
         "symbols": {k: sorted(v) for k, v in syms.items()},
         "script_modules": script_modules,
         "player_overrides": player_overrides,
+        "has_rp": has_rp,
+        "rp_capabilities": rp_capabilities,
+        "vibrant_visuals_ready": vv_ready,
         "counts": {k: len(v) for k, v in syms.items()},
     }
 
@@ -177,6 +187,8 @@ def _collect_flagship_bundle_entries() -> List[Dict[str, Any]]:
             "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
             "script_modules": extracted.get("script_modules") or {},
             "player_overrides": extracted.get("player_overrides") or [],
+            "has_rp": bool(extracted.get("has_rp", False)),
+            "vibrant_visuals_ready": bool(extracted.get("vibrant_visuals_ready", False)),
             "counts": extracted["counts"],
         })
     return entries
@@ -203,6 +215,8 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
                 "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
                 "script_modules": extracted.get("script_modules") or {},
             "player_overrides": extracted.get("player_overrides") or [],
+            "has_rp": bool(extracted.get("has_rp", False)),
+            "vibrant_visuals_ready": bool(extracted.get("vibrant_visuals_ready", False)),
                 "counts": extracted["counts"],
             })
     else:
@@ -218,6 +232,7 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
     global_collisions: Dict[str, List[Dict[str, Any]]] = {k: [] for k in SYMBOL_CATEGORIES}
     global_collisions["script_api_mismatch"] = []
     global_collisions["player_entity_conflict"] = []
+    global_collisions["vibrant_visuals_stack_conflict"] = []
     bundle_conflicts: Dict[str, List[Dict[str, Any]]] = {b["bundle"]: [] for b in bundle_entries}
     bundle_compat: Dict[str, List[str]] = {b["bundle"]: [] for b in bundle_entries}
 
@@ -258,6 +273,13 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
                 pair_cols["player_entity_conflict"] = p_cols
                 global_collisions["player_entity_conflict"].append({"pair": pair_key, "collisions": p_cols})
 
+            if b1.get("has_rp") and b2.get("has_rp") and (bool(b1.get("vibrant_visuals_ready")) != bool(b2.get("vibrant_visuals_ready"))):
+                vv_cols = [
+                    f"VIBRANT_VISUALS_STACK_CONFLICT:{b1['bundle']}={b1.get('vibrant_visuals_ready')}<->{b2['bundle']}={b2.get('vibrant_visuals_ready')}"
+                ]
+                pair_cols["vibrant_visuals_stack_conflict"] = vv_cols
+                global_collisions["vibrant_visuals_stack_conflict"].append({"pair": pair_key, "collisions": vv_cols})
+
             compatible = len(pair_cols) == 0
             pairwise[pair_key] = {"compatible": compatible, "collisions": pair_cols}
             if compatible:
@@ -286,12 +308,14 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
         "ok": True,
         "bundles_count": len(bundle_entries),
         "tested_world_min_engine": tested_world_min_engine,
+        "vibrant_visuals_ready": all(bool(b.get("vibrant_visuals_ready", False)) for b in bundle_entries),
         "all_compatible": all_compatible,
         "bundles": [
             {
                 "bundle": b["bundle"],
                 "mcaddon": b["mcaddon"],
                 "min_engine_version": b["min_engine_version"],
+                "vibrant_visuals_ready": bool(b.get("vibrant_visuals_ready", False)),
                 "counts": b["counts"],
                 "compatible_with": bundle_compat[b["bundle"]],
                 "conflicts": bundle_conflicts[b["bundle"]],

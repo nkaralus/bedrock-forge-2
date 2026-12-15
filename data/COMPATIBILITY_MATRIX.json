@@ -6,16 +6,18 @@
     26,
     30
   ],
-  "all_compatible": true,
+  "vibrant_visuals_ready": true,
+  "all_compatible": false,
   "bundles": [
     {
       "bundle": "Xero-Light-Addon-bedrock",
       "mcaddon": "xero-light-addon.mcaddon",
       "min_engine_version": [
         1,
-        26,
-        30
+        21,
+        120
       ],
+      "vibrant_visuals_ready": true,
       "counts": {
         "block_ids": 32,
         "item_ids": 14,
@@ -27,12 +29,36 @@
         "rp_textures": 270,
         "rp_animations": 0
       },
-      "compatible_with": [
-        "minecraft-tech-crafting-bedrock",
-        "air-ship-mincraft-addon",
-        "bedrock_master_block"
-      ],
-      "conflicts": []
+      "compatible_with": [],
+      "conflicts": [
+        {
+          "with": "minecraft-tech-crafting-bedrock",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        },
+        {
+          "with": "air-ship-mincraft-addon",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        },
+        {
+          "with": "bedrock_master_block",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
     },
     {
       "bundle": "minecraft-tech-crafting-bedrock",
@@ -42,6 +68,7 @@
         26,
         30
       ],
+      "vibrant_visuals_ready": true,
       "counts": {
         "block_ids": 49,
         "item_ids": 157,
@@ -54,11 +81,20 @@
         "rp_animations": 0
       },
       "compatible_with": [
-        "Xero-Light-Addon-bedrock",
         "air-ship-mincraft-addon",
         "bedrock_master_block"
       ],
-      "conflicts": []
+      "conflicts": [
+        {
+          "with": "Xero-Light-Addon-bedrock",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
     },
     {
       "bundle": "air-ship-mincraft-addon",
@@ -68,6 +104,7 @@
         26,
         30
       ],
+      "vibrant_visuals_ready": true,
       "counts": {
         "block_ids": 37,
         "item_ids": 15,
@@ -80,11 +117,20 @@
         "rp_animations": 9
       },
       "compatible_with": [
-        "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
         "bedrock_master_block"
       ],
-      "conflicts": []
+      "conflicts": [
+        {
+          "with": "Xero-Light-Addon-bedrock",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
     },
     {
       "bundle": "bedrock_master_block",
@@ -94,6 +140,7 @@
         26,
         30
       ],
+      "vibrant_visuals_ready": true,
       "counts": {
         "block_ids": 808,
         "item_ids": 0,
@@ -106,25 +153,49 @@
         "rp_animations": 0
       },
       "compatible_with": [
-        "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
         "air-ship-mincraft-addon"
       ],
-      "conflicts": []
+      "conflicts": [
+        {
+          "with": "Xero-Light-Addon-bedrock",
+          "collisions": {
+            "script_api_mismatch": [
+              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
     }
   ],
   "pairwise": {
     "Xero-Light-Addon-bedrock<->minecraft-tech-crafting-bedrock": {
-      "compatible": true,
-      "collisions": {}
+      "compatible": false,
+      "collisions": {
+        "script_api_mismatch": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
     },
     "Xero-Light-Addon-bedrock<->air-ship-mincraft-addon": {
-      "compatible": true,
-      "collisions": {}
+      "compatible": false,
+      "collisions": {
+        "script_api_mismatch": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
     },
     "Xero-Light-Addon-bedrock<->bedrock_master_block": {
-      "compatible": true,
-      "collisions": {}
+      "compatible": false,
+      "collisions": {
+        "script_api_mismatch": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
     },
     "minecraft-tech-crafting-bedrock<->air-ship-mincraft-addon": {
       "compatible": true,
@@ -139,5 +210,29 @@
       "collisions": {}
     }
   },
-  "global_collisions": {}
+  "global_collisions": {
+    "script_api_mismatch": [
+      {
+        "pair": "Xero-Light-Addon-bedrock<->minecraft-tech-crafting-bedrock",
+        "collisions": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      },
+      {
+        "pair": "Xero-Light-Addon-bedrock<->air-ship-mincraft-addon",
+        "collisions": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      },
+      {
+        "pair": "Xero-Light-Addon-bedrock<->bedrock_master_block",
+        "collisions": [
+          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
+          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
+    ]
+  }
 }
