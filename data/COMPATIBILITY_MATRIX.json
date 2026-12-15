@@ -13,8 +13,8 @@
       "mcaddon": "xero-light-addon.mcaddon",
       "min_engine_version": [
         1,
-        21,
-        90
+        26,
+        30
       ],
       "counts": {
         "block_ids": 32,

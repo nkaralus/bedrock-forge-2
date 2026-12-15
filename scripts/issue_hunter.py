@@ -1066,6 +1066,66 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                                     measured={"missing_texture": tv}, expected_bound="existing RP texture file",
                                 ) if emit else {"code": "DANGLING_RESOURCE_REF", "ref": tv, "target": arel})
 
+            # 6. Block selection_box schema check (array-typed selection_box fails Bedrock parser)
+            if bp_root and (bp_root / "blocks").is_dir():
+                for blkp in sorted((bp_root / "blocks").rglob("*.json")):
+                    brel = blkp.relative_to(project_root).as_posix()
+                    try:
+                        bdoc = json.loads(blkp.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    mb = bdoc.get("minecraft:block") or {}
+                    bid = str((mb.get("description") or {}).get("identifier") or blkp.stem)
+                    comp_sets = [mb.get("components") or {}]
+                    for perm in mb.get("permutations") or []:
+                        if isinstance(perm, dict) and isinstance(perm.get("components"), dict):
+                            comp_sets.append(perm["components"])
+                    for comps in comp_sets:
+                        sb = comps.get("minecraft:selection_box")
+                        if isinstance(sb, list):
+                            findings.append(_emit_hunter_ticket(
+                                layer="L2_GATE", gate="BATTERY_F", code="INVALID_SELECTION_BOX_SCHEMA",
+                                message=f"Block {bid} ({brel}) has array-typed minecraft:selection_box; Bedrock requires an object or boolean",
+                                project_root=project_root, target_file=brel, entity_or_bone=bid,
+                                measured={"selection_box_type": "list", "len": len(sb)},
+                                expected_bound="single object {origin, size} or boolean",
+                            ) if emit else {"code": "INVALID_SELECTION_BOX_SCHEMA", "target": brel, "identifier": bid})
+                            break
+
+            # 7. Duplicate shapeless crafting_table recipe ingredient signatures
+            if bp_root and (bp_root / "recipes").is_dir():
+                seen_shapeless: Dict[Tuple[Tuple[str, int, int], ...], str] = {}
+                for rcp in sorted((bp_root / "recipes").rglob("*.json")):
+                    rrel = rcp.relative_to(project_root).as_posix()
+                    try:
+                        rdoc = json.loads(rcp.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    rs = rdoc.get("minecraft:recipe_shapeless")
+                    if not isinstance(rs, dict):
+                        continue
+                    tags = [str(t) for t in (rs.get("tags") or [])]
+                    if "crafting_table" not in tags:
+                        continue
+                    rid = str((rs.get("description") or {}).get("identifier") or rcp.stem)
+                    sig = tuple(sorted(
+                        (str(ing.get("item") or ing.get("tag") or ""), int(ing.get("data", 0)), int(ing.get("count", 1)))
+                        for ing in (rs.get("ingredients") or [])
+                        if isinstance(ing, dict)
+                    ))
+                    if not sig:
+                        continue
+                    if sig in seen_shapeless:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="DUPLICATE_SHAPELESS_RECIPE",
+                            message=f"Shapeless crafting_table recipe {rid} ({rrel}) duplicates ingredients of {seen_shapeless[sig]}",
+                            project_root=project_root, target_file=rrel, entity_or_bone=rid,
+                            measured={"ingredients": [list(x) for x in sig], "conflicts_with": seen_shapeless[sig]},
+                            expected_bound="unique crafting_table shapeless ingredient signature or stonecutter tag",
+                        ) if emit else {"code": "DUPLICATE_SHAPELESS_RECIPE", "target": rrel, "identifier": rid, "conflicts_with": seen_shapeless[sig]})
+                    else:
+                        seen_shapeless[sig] = rrel
+
     return findings
 
 

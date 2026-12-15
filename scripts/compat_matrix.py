@@ -47,6 +47,7 @@ def _ver_tuple(v: Any) -> Tuple[int, int, int]:
 def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
     """Extract all Bedrock identifiers and asset keys from a .mcaddon archive."""
     syms: Dict[str, Set[str]] = {k: set() for k in SYMBOL_CATEGORIES}
+    script_modules: Dict[str, str] = {}
     min_engine: Tuple[int, int, int] = (1, 21, 0)
 
     with zipfile.ZipFile(mcaddon_path, "r") as zf:
@@ -66,6 +67,10 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
                         for mod in mdoc.get("modules") or []:
                             if mod.get("type") == "script" and mod.get("entry"):
                                 syms["script_entrypoints"].add(str(mod["entry"]))
+                        for dep in mdoc.get("dependencies") or []:
+                            mn = dep.get("module_name")
+                            if isinstance(mn, str) and mn.startswith("@minecraft/"):
+                                script_modules[mn] = str(dep.get("version") or "")
                 except Exception:
                     pass
                 continue
@@ -127,6 +132,7 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
     return {
         "min_engine_version": list(min_engine),
         "symbols": {k: sorted(v) for k, v in syms.items()},
+        "script_modules": script_modules,
         "counts": {k: len(v) for k, v in syms.items()},
     }
 
@@ -165,6 +171,7 @@ def _collect_flagship_bundle_entries() -> List[Dict[str, Any]]:
             "mcaddon": cand.name,
             "min_engine_version": extracted["min_engine_version"],
             "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
+            "script_modules": extracted.get("script_modules") or {},
             "counts": extracted["counts"],
         })
     return entries
@@ -189,6 +196,7 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
                 "mcaddon": mcaddons[0].name,
                 "min_engine_version": extracted["min_engine_version"],
                 "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
+                "script_modules": extracted.get("script_modules") or {},
                 "counts": extracted["counts"],
             })
     else:
@@ -202,6 +210,7 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
     # Pairwise collision detection
     pairwise: Dict[str, Dict[str, Any]] = {}
     global_collisions: Dict[str, List[Dict[str, Any]]] = {k: [] for k in SYMBOL_CATEGORIES}
+    global_collisions["script_api_mismatch"] = []
     bundle_conflicts: Dict[str, List[Dict[str, Any]]] = {b["bundle"]: [] for b in bundle_entries}
     bundle_compat: Dict[str, List[str]] = {b["bundle"]: [] for b in bundle_entries}
 
@@ -223,6 +232,17 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
                 if overlap:
                     pair_cols[cat] = overlap
                     global_collisions[cat].append({"pair": pair_key, "collisions": overlap})
+
+            m1 = b1.get("script_modules") or {}
+            m2 = b2.get("script_modules") or {}
+            api_mismatches = [
+                f"SCRIPT_API_MISMATCH:{mod}:{m1[mod]}!={m2[mod]}"
+                for mod in sorted(set(m1) & set(m2))
+                if m1[mod] != m2[mod]
+            ]
+            if api_mismatches:
+                pair_cols["script_api_mismatch"] = api_mismatches
+                global_collisions["script_api_mismatch"].append({"pair": pair_key, "collisions": api_mismatches})
 
             compatible = len(pair_cols) == 0
             pairwise[pair_key] = {"compatible": compatible, "collisions": pair_cols}

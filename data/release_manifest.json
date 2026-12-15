@@ -4,9 +4,9 @@
       "addon": "Xero-Light-Addon-bedrock",
       "addon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock",
       "mcaddon_path": "C:\\Users\\Nkara\\Xero-Light-Addon-bedrock\\dist\\xero-light-addon.mcaddon",
-      "mcaddon_sha256": "86d132be9ed6e80e54599df46618327fe0ee0cf33578d7447287713ccee10ab2",
-      "git_commit_sha": "31b4a947e1012e17bc93739eca5ac87e4fe1568d",
-      "battery_gate_fingerprint": "779c8b1bcd057acdd4ebbf8dd4a99859a1c31fdb467a1091ba8570223ff7be79",
+      "mcaddon_sha256": "50af37544e22b4243b1005b347101fa4660596d89812567879d8963f55c3c0b8",
+      "git_commit_sha": "dd03af23536bd75d7fb15a6d91bf3e00fef77b1a",
+      "battery_gate_fingerprint": "e1c99e8e3c9799a810def028997df21af639edd4f96d2cc939abdd0d834b31ec",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -15,15 +15,15 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-14T01:00:26.051291+00:00"
+      "timestamp": "2026-12-15T00:09:15.682669+00:00"
     },
     "bedrock_master_block": {
       "addon": "bedrock_master_block",
       "addon_path": "C:\\Users\\Nkara\\bedrock_master_block",
       "mcaddon_path": "C:\\Users\\Nkara\\bedrock_master_block\\dist\\bedrock_master_block.mcaddon",
-      "mcaddon_sha256": "1f4ba49582b4d85105336c624db11063590e4fcc519cc3412331c9584687de97",
-      "git_commit_sha": "9741e6344ebaaf4b9665753d77d7c76aebb78586",
-      "battery_gate_fingerprint": "89815cd9bbe0a2e336ed5e60c424b638c84f2c2a73a1ea41524045019c49d1b5",
+      "mcaddon_sha256": "94c00b89844a4fc4d2f20be04e57bfc887a096c7fb35a0abfc44bc51758be521",
+      "git_commit_sha": "d76583dca1817315d469d8d179ea08ef483c886a",
+      "battery_gate_fingerprint": "9261a0cdd8a89855b2115cbfa6deb15aaa26cdd0cddd9b1c36036aa7cf72550e",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -32,7 +32,7 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-14T01:00:44.711787+00:00"
+      "timestamp": "2026-12-15T00:09:14.589383+00:00"
     },
     "minecraft-tech-crafting-bedrock": {
       "addon": "minecraft-tech-crafting-bedrock",
