@@ -249,7 +249,7 @@ def run_release_gate(
     c = ih.run_battery_c(addon_path, check_locks=False, emit=False)
     d = ih.run_battery_d(addon_path, emit=False)
     e = ih.run_battery_e(addon_path, emit=False)
-    f = ih.run_battery_f(addon_path, emit=False)
+    f = ih.run_battery_f(addon_path, emit=False, check_deprecated_1x=False)
     parity = wal_bridge.check_bp_rp_parity(addon_path)
     battery_counts = {"A": len(a), "C": len(c), "D": len(d), "E": len(e), "F": len(f), "parity": len(parity)}
     battery_total = sum(battery_counts.values())

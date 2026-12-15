@@ -301,11 +301,17 @@ def apply_computed_valid_patch(target_root: Path, target_file: str, patch: Dict[
     op = patch.get("op")
     if op not in ("clamp_uv_origin", "clamp_cube_origin", "offset_coplanar_face", "clamp_rotation_limit"):
         return False
+    args = patch.get("args") if isinstance(patch.get("args"), dict) else patch
+    if op == "offset_coplanar_face" and abs(float(args.get("delta", 0.0))) == 0.0:
+        return False
+    if op == "clamp_uv_origin" and args.get("uv_old") is not None and args.get("uv_new") == args.get("uv_old"):
+        return False
+    if op == "clamp_cube_origin" and args.get("origin_old") is not None and args.get("origin_new") == args.get("origin_old"):
+        return False
     doc = json.loads(p.read_text(encoding="utf-8"))
     geos = doc.get("minecraft:geometry") or []
     if not isinstance(geos, list) or not geos:
         return False
-    args = patch.get("args") if isinstance(patch.get("args"), dict) else patch
     bname = args.get("bone")
     cidx = int(args.get("cube_index", 0))
     for bone in geos[0].get("bones") or []:

@@ -48,6 +48,7 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
     """Extract all Bedrock identifiers and asset keys from a .mcaddon archive."""
     syms: Dict[str, Set[str]] = {k: set() for k in SYMBOL_CATEGORIES}
     script_modules: Dict[str, str] = {}
+    player_overrides: List[str] = []
     min_engine: Tuple[int, int, int] = (1, 21, 0)
 
     with zipfile.ZipFile(mcaddon_path, "r") as zf:
@@ -116,6 +117,8 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
                     eid = ((edoc.get("minecraft:entity") or {}).get("description") or {}).get("identifier")
                     if eid:
                         syms["entity_ids"].add(str(eid))
+                        if eid == "minecraft:player":
+                            player_overrides.append(name)
                 except Exception:
                     pass
             elif low.startswith("bp/recipes/") and low.endswith(".json"):
@@ -133,6 +136,7 @@ def extract_bundle_symbols(mcaddon_path: Path) -> Dict[str, Any]:
         "min_engine_version": list(min_engine),
         "symbols": {k: sorted(v) for k, v in syms.items()},
         "script_modules": script_modules,
+        "player_overrides": player_overrides,
         "counts": {k: len(v) for k, v in syms.items()},
     }
 
@@ -172,6 +176,7 @@ def _collect_flagship_bundle_entries() -> List[Dict[str, Any]]:
             "min_engine_version": extracted["min_engine_version"],
             "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
             "script_modules": extracted.get("script_modules") or {},
+            "player_overrides": extracted.get("player_overrides") or [],
             "counts": extracted["counts"],
         })
     return entries
@@ -197,6 +202,7 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
                 "min_engine_version": extracted["min_engine_version"],
                 "symbols": {k: set(v) for k, v in extracted["symbols"].items()},
                 "script_modules": extracted.get("script_modules") or {},
+            "player_overrides": extracted.get("player_overrides") or [],
                 "counts": extracted["counts"],
             })
     else:
@@ -211,6 +217,7 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
     pairwise: Dict[str, Dict[str, Any]] = {}
     global_collisions: Dict[str, List[Dict[str, Any]]] = {k: [] for k in SYMBOL_CATEGORIES}
     global_collisions["script_api_mismatch"] = []
+    global_collisions["player_entity_conflict"] = []
     bundle_conflicts: Dict[str, List[Dict[str, Any]]] = {b["bundle"]: [] for b in bundle_entries}
     bundle_compat: Dict[str, List[str]] = {b["bundle"]: [] for b in bundle_entries}
 
@@ -243,6 +250,13 @@ def build_compat_matrix(bundles_dir: Optional[Path] = None, *, out_matrix_path: 
             if api_mismatches:
                 pair_cols["script_api_mismatch"] = api_mismatches
                 global_collisions["script_api_mismatch"].append({"pair": pair_key, "collisions": api_mismatches})
+
+            p1_ov = b1.get("player_overrides") or []
+            p2_ov = b2.get("player_overrides") or []
+            if p1_ov and p2_ov:
+                p_cols = [f"PLAYER_ENTITY_CONFLICT:{p1_ov[0]}<->{p2_ov[0]}"]
+                pair_cols["player_entity_conflict"] = p_cols
+                global_collisions["player_entity_conflict"].append({"pair": pair_key, "collisions": p_cols})
 
             compatible = len(pair_cols) == 0
             pairwise[pair_key] = {"compatible": compatible, "collisions": pair_cols}

@@ -839,7 +839,7 @@ def run_battery_e(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
     return findings
 
 
-def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, Any]]:
+def run_battery_f(project_root: Path, *, emit: bool = True, check_deprecated_1x: bool = True) -> List[Dict[str, Any]]:
     """Battery F: Cross-File Bedrock Reference & Identifier Graph across resolved (bp_root, rp_root) pairs."""
     findings: List[Dict[str, Any]] = []
     pairs = pack_resolver.resolve_pack_roots(project_root)
@@ -1126,7 +1126,184 @@ def run_battery_f(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                     else:
                         seen_shapeless[sig] = rrel
 
+            # 8. DEPRECATED_SCRIPT_API_1X & UNSAFE_BEFORE_EVENT_MUTATION
+            if check_deprecated_1x and bp_root and (bp_root / "manifest.json").is_file():
+                try:
+                    bm = json.loads((bp_root / "manifest.json").read_text(encoding="utf-8"))
+                    for dep in bm.get("dependencies") or []:
+                        mn = str(dep.get("module_name") or "")
+                        mv = str(dep.get("version") or "")
+                        if mn in ("@minecraft/server", "@minecraft/server-ui") and mv.startswith("1."):
+                            findings.append(_emit_hunter_ticket(
+                                layer="L2_GATE", gate="BATTERY_F", code="DEPRECATED_SCRIPT_API_1X",
+                                message=f"BP manifest depends on legacy 1.x {mn}@{mv} (upgrade to 2.x)",
+                                project_root=project_root, target_file=(bp_root / "manifest.json").relative_to(project_root).as_posix(),
+                                entity_or_bone=f"{mn}@{mv}", measured={"module": mn, "version": mv},
+                                expected_bound=">= 2.0.0",
+                            ) if emit else {"code": "DEPRECATED_SCRIPT_API_1X", "module": mn, "version": mv, "target": (bp_root / "manifest.json").relative_to(project_root).as_posix()})
+                except Exception:
+                    pass
+
+            if bp_root and (bp_root / "scripts").is_dir():
+                _mut_rx = re.compile(r"\.(?:setType|setBlockType|setPermutation|spawnEntity|spawnItem|runCommand|setDynamicProperty|addEffect|applyDamage|teleport|kill|triggerEvent)\s*\(")
+                _1x_rx = re.compile(r"\b(?:world\.beforeEvents\.worldInitialize|world\.events\.)")
+                for js in sorted((bp_root / "scripts").rglob("*.js")):
+                    jrel = js.relative_to(project_root).as_posix()
+                    txt = js.read_text(encoding="utf-8", errors="ignore")
+                    if _1x_rx.search(txt):
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="DEPRECATED_SCRIPT_API_1X",
+                            message=f"Script {jrel} uses legacy @minecraft/server 1.x API",
+                            project_root=project_root, target_file=jrel, entity_or_bone=js.stem,
+                            measured={"file": jrel}, expected_bound="@minecraft/server 2.x API",
+                        ) if emit else {"code": "DEPRECATED_SCRIPT_API_1X", "target": jrel})
+                    for m in re.finditer(r"world\.beforeEvents\.[A-Za-z0-9_]+\.subscribe\s*\(", txt):
+                        snippet = txt[m.start():m.start() + 500]
+                        if _mut_rx.search(snippet) and "system.run(" not in snippet and "system.runTimeout(" not in snippet:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L2_GATE", gate="BATTERY_F", code="UNSAFE_BEFORE_EVENT_MUTATION",
+                                message=f"Script {jrel} mutates world/entity state inside world.beforeEvents without system.run(...) deferral",
+                                project_root=project_root, target_file=jrel, entity_or_bone=js.stem,
+                                measured={"file": jrel}, expected_bound="defer mutations with system.run(...)",
+                            ) if emit else {"code": "UNSAFE_BEFORE_EVENT_MUTATION", "target": jrel})
+                            break
+
+            # 9. MISSING_PROPERTY_CLIENT_SYNC & PLAYER_ENTITY_CONFLICT
+            bp_props: Dict[str, bool] = {}
+            if bp_root and (bp_root / "entities").is_dir():
+                for ep in sorted((bp_root / "entities").rglob("*.json")):
+                    erel = ep.relative_to(project_root).as_posix()
+                    try:
+                        edoc = json.loads(ep.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    desc = (edoc.get("minecraft:entity") or {}).get("description") or {}
+                    if desc.get("identifier") == "minecraft:player":
+                        findings.append(_emit_hunter_ticket(
+                            layer="L2_GATE", gate="BATTERY_F", code="PLAYER_ENTITY_CONFLICT",
+                            message=f"BP entity {erel} overrides vanilla minecraft:player",
+                            project_root=project_root, target_file=erel, entity_or_bone="minecraft:player",
+                            measured={"override": erel}, expected_bound="no minecraft:player override",
+                        ) if emit else {"code": "PLAYER_ENTITY_CONFLICT", "target": erel})
+                    for pname, pval in (desc.get("properties") or {}).items():
+                        cs = bool(pval.get("client_sync", False)) if isinstance(pval, dict) else False
+                        bp_props[str(pname)] = bp_props.get(str(pname), False) or cs
+
+            rot_anims: set[str] = set()
+            fp_anim_z: Dict[str, List[float]] = {}
+            if rp_root and (rp_root / "animations").is_dir():
+                for ap in sorted((rp_root / "animations").rglob("*.json")):
+                    arel = ap.relative_to(project_root).as_posix()
+                    txt = ap.read_text(encoding="utf-8", errors="ignore")
+                    for prop in re.findall(r"q(?:uery)?\.property\(\s*['\"]([^'\"]+)['\"]\s*\)", txt):
+                        if prop not in bp_props or not bp_props[prop]:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L2_GATE", gate="BATTERY_F", code="MISSING_PROPERTY_CLIENT_SYNC",
+                                message=f"Animation {arel} queries q.property({prop!r}) missing BP definition or client_sync:true",
+                                project_root=project_root, target_file=arel, entity_or_bone=prop,
+                                measured={"property": prop, "defined": prop in bp_props, "client_sync": bp_props.get(prop, False)},
+                                expected_bound="BP entity property with client_sync: true",
+                            ) if emit else {"code": "MISSING_PROPERTY_CLIENT_SYNC", "property": prop, "target": arel})
+                    try:
+                        adoc = json.loads(txt)
+                    except Exception:
+                        continue
+                    for aname, abody in (adoc.get("animations") or {}).items():
+                        if not isinstance(abody, dict):
+                            continue
+                        for _bn, bdata in (abody.get("bones") or {}).items():
+                            if not isinstance(bdata, dict):
+                                continue
+                            if "rotation" in bdata:
+                                rot_anims.add(aname)
+                            pos = bdata.get("position")
+                            if "first_person" in aname.lower() and isinstance(pos, list) and len(pos) == 3 and isinstance(pos[2], (int, float)):
+                                fp_anim_z.setdefault(aname, []).append(float(pos[2]))
+
+            # 10. ATTACHABLE_EYE_CLIP (first_person z <= -2.5)
+            for aname, zs in fp_anim_z.items():
+                bad_z = [z for z in zs if z > -2.5]
+                if bad_z:
+                    findings.append(_emit_hunter_ticket(
+                        layer="L3_VISUAL", gate="BATTERY_F", code="ATTACHABLE_EYE_CLIP",
+                        message=f"First-person animation {aname} has Z offset {bad_z[0]} > -2.5 (camera near-plane clip)",
+                        project_root=project_root, target_file=f"RP/animations/{aname}", entity_or_bone=aname,
+                        measured={"z": bad_z[0]}, expected_bound="z <= -2.5",
+                    ) if emit else {"code": "ATTACHABLE_EYE_CLIP", "animation": aname, "z": bad_z[0]})
+
+            if rp_root and (rp_root / "attachables").is_dir():
+                for atp in sorted((rp_root / "attachables").rglob("*.json")):
+                    arel = atp.relative_to(project_root).as_posix()
+                    try:
+                        adoc = json.loads(atp.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    adesc = (adoc.get("minecraft:attachable") or {}).get("description") or {}
+                    aid = str(adesc.get("identifier") or atp.stem)
+                    for ak, av in (adesc.get("animations") or {}).items():
+                        if "first_person" in str(ak).lower() and isinstance(av, str) and av in fp_anim_z:
+                            bad_z = [z for z in fp_anim_z[av] if z > -2.5]
+                            if bad_z:
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L3_VISUAL", gate="BATTERY_F", code="ATTACHABLE_EYE_CLIP",
+                                    message=f"Attachable {aid} ({arel}) first-person pose {av} has Z={bad_z[0]} > -2.5",
+                                    project_root=project_root, target_file=arel, entity_or_bone=aid,
+                                    measured={"z": bad_z[0], "animation": av}, expected_bound="z <= -2.5",
+                                ) if emit else {"code": "ATTACHABLE_EYE_CLIP", "target": arel, "z": bad_z[0]})
+
+            # 11. MISSING_SHORTEST_PATH_BLEND in RP/animation_controllers/*.json
+            if rp_root and (rp_root / "animation_controllers").is_dir():
+                for acp in sorted((rp_root / "animation_controllers").rglob("*.json")):
+                    acrel = acp.relative_to(project_root).as_posix()
+                    txt = acp.read_text(encoding="utf-8", errors="ignore")
+                    for prop in re.findall(r"q(?:uery)?\.property\(\s*['\"]([^'\"]+)['\"]\s*\)", txt):
+                        if prop not in bp_props or not bp_props[prop]:
+                            findings.append(_emit_hunter_ticket(
+                                layer="L2_GATE", gate="BATTERY_F", code="MISSING_PROPERTY_CLIENT_SYNC",
+                                message=f"Animation controller {acrel} queries q.property({prop!r}) missing BP definition or client_sync:true",
+                                project_root=project_root, target_file=acrel, entity_or_bone=prop,
+                                measured={"property": prop}, expected_bound="BP entity property with client_sync: true",
+                            ) if emit else {"code": "MISSING_PROPERTY_CLIENT_SYNC", "property": prop, "target": acrel})
+                    try:
+                        acdoc = json.loads(txt)
+                    except Exception:
+                        continue
+                    for cname, cbody in (acdoc.get("animation_controllers") or {}).items():
+                        for sname, sbody in (cbody.get("states") or {}).items():
+                            if not isinstance(sbody, dict):
+                                continue
+                            bound_anims = []
+                            for aitem in sbody.get("animations") or []:
+                                if isinstance(aitem, str):
+                                    bound_anims.append(aitem)
+                                elif isinstance(aitem, dict):
+                                    bound_anims.extend(aitem.keys())
+                            has_rot = any(a in rot_anims for a in bound_anims) or not rot_anims
+                            if has_rot and (sbody.get("transitions") or []) and sbody.get("blend_via_shortest_path") is not True:
+                                findings.append(_emit_hunter_ticket(
+                                    layer="L2_GATE", gate="BATTERY_F", code="MISSING_SHORTEST_PATH_BLEND",
+                                    message=f"Controller {cname} state {sname} ({acrel}) has transitions without blend_via_shortest_path: true",
+                                    project_root=project_root, target_file=acrel, entity_or_bone=f"{cname}.{sname}",
+                                    measured={"blend_via_shortest_path": sbody.get("blend_via_shortest_path")},
+                                    expected_bound={"blend_via_shortest_path": True},
+                                ) if emit else {"code": "MISSING_SHORTEST_PATH_BLEND", "target": acrel, "state": f"{cname}.{sname}"})
+
     return findings
+
+
+def check_noop_zero_delta_patch(patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Reject zero-delta geometry/patch operations that mutate nothing (NOOP_ZERO_DELTA_PATCH)."""
+    if not isinstance(patch, dict) or not patch:
+        return {"code": "NOOP_ZERO_DELTA_PATCH", "reason": "empty patch"}
+    op = str(patch.get("op") or "")
+    args = patch.get("args") if isinstance(patch.get("args"), dict) else patch
+    if op == "offset_coplanar_face" and abs(float(args.get("delta", 0.0))) == 0.0:
+        return {"code": "NOOP_ZERO_DELTA_PATCH", "reason": "offset_coplanar_face delta == 0.0"}
+    if op == "clamp_uv_origin" and args.get("uv_old") is not None and args.get("uv_new") == args.get("uv_old"):
+        return {"code": "NOOP_ZERO_DELTA_PATCH", "reason": "clamp_uv_origin uv_new == uv_old"}
+    if op == "clamp_cube_origin" and args.get("origin_old") is not None and args.get("origin_new") == args.get("origin_old"):
+        return {"code": "NOOP_ZERO_DELTA_PATCH", "reason": "clamp_cube_origin origin_new == origin_old"}
+    return None
 
 
 def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = True) -> Dict[str, Any]:
