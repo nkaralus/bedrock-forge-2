@@ -25,8 +25,10 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from . import geometry, joint_limits, spatial
 
 MESH_OPS = ("mesh_mirror", "mesh_extrude_taper", "mesh_bevel_chamfer", "mesh_auto_uv")
-MIN_SEP = 0.002          # required plane separation between distinct cube faces
-NUDGE = 0.0025           # applied shift (> MIN_SEP so float noise and the 0.5x scale sweep still clear 0.001)
+COPLANAR_EPSILON = 0.005  # 5x above Bedrock's 0.001 z-fighting threshold
+MIN_SEP = COPLANAR_EPSILON
+NUDGE = COPLANAR_EPSILON
+UV_MARGIN = 1             # strict 1 px safety margin inside [0, tw - 1] x [0, th - 1]
 UV_MAX = 2048
 MAX_SEGMENTS = 16
 MAX_STEPS = 4
@@ -154,17 +156,17 @@ def _hit(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-def _find_slot(w: int, h: int, tw: int, th: int, obstacles: List[Tuple[int, int, int, int]]) -> Optional[Tuple[int, int]]:
-    """Lowest, then leftmost free position for a w x h rectangle (candidate corners: origin and obstacle edges)."""
-    if w > tw or h > th:
+def _find_slot(w: int, h: int, tw: int, th: int, obstacles: List[Tuple[int, int, int, int]], margin: int = UV_MARGIN) -> Optional[Tuple[int, int]]:
+    """Lowest, then leftmost free position for a w x h rectangle with a 1 px safety margin."""
+    if w + 2 * margin > tw or h + 2 * margin > th:
         return None
-    xs = sorted({0} | {r[2] for r in obstacles if r[2] + w <= tw})
-    ys = sorted({0} | {r[3] for r in obstacles if r[3] + h <= th})
+    xs = sorted({margin} | {r[2] for r in obstacles if r[2] + w <= tw - margin})
+    ys = sorted({margin} | {r[3] for r in obstacles if r[3] + h <= th - margin})
     for y in ys:
-        if y + h > th:
+        if y + h > th - margin:
             continue
         for x in xs:
-            if x + w > tw:
+            if x + w > tw - margin:
                 continue
             cand = (x, y, x + w, y + h)
             if not any(_hit(cand, o) for o in obstacles):
@@ -202,28 +204,63 @@ def allocate_uv(geo: Dict[str, Any], new: Sequence[Cube], *, fixed: bool = False
     return len(new)
 
 
-def _shelf(sizes: List[Tuple[int, int]], tw: int, th: Optional[int]) -> Optional[Tuple[List[Tuple[int, int]], int]]:
+def _shelf(
+    sizes: List[Tuple[int, int]],
+    tw: int,
+    th: Optional[int],
+    margin: int = UV_MARGIN,
+) -> Optional[Tuple[List[Tuple[int, int]], int]]:
     order = sorted(range(len(sizes)), key=lambda i: (-sizes[i][1], -sizes[i][0], i))
-    x = y = shelf = 0
+    x = margin
+    y = margin
+    shelf = 0
     pos: Dict[int, Tuple[int, int]] = {}
+    max_x = tw - margin
     for i in order:
         sw, sh = sizes[i]
-        if sw > tw:
+        if margin + sw > max_x:
             return None
-        if x + sw > tw:
-            x, y, shelf = 0, y + shelf, 0
+        if x + sw > max_x:
+            x, y, shelf = margin, y + shelf, 0
         pos[i] = (x, y)
         x += sw
         shelf = max(shelf, sh)
-    used = y + shelf
+    used = y + shelf + margin
     if th is not None and used > th:
         return None
     return [pos[i] for i in range(len(sizes))], used
 
 
-def repack_uv(geo: Dict[str, Any], texture_width: Optional[int] = None, texture_height: Optional[int] = None) -> Tuple[int, int, int]:
-    """Re-allocate every box UV in the model. With both dimensions given the texture is fixed (UV_OUT_OF_BOUNDS if it
-    cannot hold the cubes); with none, the smallest power-of-two texture that fits (<= 2048) is chosen."""
+def _scale_uv_islands_to_fit(
+    sizes: List[Tuple[int, int]],
+    tw: int,
+    th: int,
+    margin: int = UV_MARGIN,
+) -> Optional[Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]]:
+    """Proportionally downscale UV island sizes so all islands fit inside [margin, tw - margin] x [margin, th - margin]."""
+    usable_w = max(1, tw - 2 * margin)
+    usable_h = max(1, th - 2 * margin)
+    total_area = sum(w * h for w, h in sizes)
+    if total_area <= 0:
+        return None
+    scale = min(1.0, math.sqrt((usable_w * usable_h * 0.85) / total_area))
+    for _ in range(16):
+        scaled = [(max(1, int(math.floor(w * scale))), max(1, int(math.floor(h * scale)))) for w, h in sizes]
+        packed = _shelf(scaled, tw, th, margin=margin)
+        if packed is not None:
+            return packed[0], scaled
+        scale *= 0.85
+    return None
+
+
+def repack_uv(
+    geo: Dict[str, Any],
+    texture_width: Optional[int] = None,
+    texture_height: Optional[int] = None,
+    *,
+    auto_scale: bool = False,
+) -> Tuple[int, int, int, bool]:
+    """Re-allocate every box UV in the model with a 1 px safety margin inside [0, tw-1] x [0, th-1]."""
     cubes = [c for _b, c in geometry.cubes_of(geo)]
     for _b, c in geometry.cubes_of(geo):
         if isinstance(c.get("uv"), dict):
@@ -233,14 +270,26 @@ def repack_uv(geo: Dict[str, Any], texture_width: Optional[int] = None, texture_
     sizes = [uv_size(c) for c in cubes]
     best: Optional[Tuple[int, int, int, List[Tuple[int, int]]]] = None
     if texture_width is not None and texture_height is not None:
-        packed = _shelf(sizes, texture_width, texture_height)
+        packed = _shelf(sizes, texture_width, texture_height, margin=UV_MARGIN)
+        if packed is None and auto_scale:
+            res = _scale_uv_islands_to_fit(sizes, texture_width, texture_height, margin=UV_MARGIN)
+            if res is not None:
+                positions, scaled_sizes = res
+                for c, pos, (sw, sh) in zip(cubes, positions, scaled_sizes):
+                    u0, v0 = pos
+                    c["uv"] = {
+                        face: {"uv": [u0, v0], "uv_size": [sw, sh]}
+                        for face in ("north", "east", "south", "west", "up", "down")
+                    }
+                _set_tex(geo, texture_width, texture_height)
+                return len(cubes), texture_width, texture_height, True
         if packed is None:
             raise MeshError("UV_OUT_OF_BOUNDS", f"{len(cubes)} cubes do not fit a fixed {texture_width}x{texture_height} texture")
         best = (0, texture_width, texture_height, packed[0])
     else:
         widths = [texture_width] if texture_width else [16, 32, 64, 128, 256, 512, 1024, 2048]
         for w in widths:
-            packed = _shelf(sizes, w, None)
+            packed = _shelf(sizes, w, None, margin=UV_MARGIN)
             if packed is None:
                 continue
             h = texture_height or 16
@@ -251,11 +300,22 @@ def repack_uv(geo: Dict[str, Any], texture_width: Optional[int] = None, texture_
             if best is None or w * h < best[0]:
                 best = (w * h, w, h, packed[0])
         if best is None:
-            raise MeshError("UV_OUT_OF_BOUNDS", f"{len(cubes)} cubes do not fit a {UV_MAX}x{UV_MAX} texture")
+            res = _scale_uv_islands_to_fit(sizes, UV_MAX, UV_MAX, margin=UV_MARGIN)
+            if res is None:
+                raise MeshError("UV_OUT_OF_BOUNDS", f"{len(cubes)} cubes do not fit a {UV_MAX}x{UV_MAX} texture")
+            positions, scaled_sizes = res
+            for c, pos, (sw, sh) in zip(cubes, positions, scaled_sizes):
+                u0, v0 = pos
+                c["uv"] = {
+                    face: {"uv": [u0, v0], "uv_size": [sw, sh]}
+                    for face in ("north", "east", "south", "west", "up", "down")
+                }
+            _set_tex(geo, UV_MAX, UV_MAX)
+            return len(cubes), UV_MAX, UV_MAX, True
     for c, p in zip(cubes, best[3]):
         c["uv"] = [p[0], p[1]]
     _set_tex(geo, best[1], best[2])
-    return len(cubes), best[1], best[2]
+    return len(cubes), best[1], best[2], False
 
 
 def uv_audit(geo: Dict[str, Any]) -> List[str]:
@@ -308,12 +368,12 @@ def _plane_hit(a: Cube, b: Cube, same_bone: bool) -> Optional[Tuple[int, float, 
     return None
 
 
-def settle_coplanar(geo: Dict[str, Any], new: Sequence[Cube]) -> int:
-    """Grow the clashing face of a new cube outward by 0.0025 px until every distinct face plane is >= 0.002 px from
-    the new cubes' planes. Growing (never sliding) keeps contact: a seam against the body becomes a 0.0025 px overlap
-    and neighbouring strips of the same bone still touch. Returns the nudge count."""
+def settle_coplanar_logged(geo: Dict[str, Any], new: Sequence[Cube]) -> Tuple[int, List[Dict[str, Any]]]:
+    """Grow the clashing face of a new cube outward by COPLANAR_EPSILON (0.005) until every distinct face plane is
+    >= COPLANAR_EPSILON from other cubes' planes. Returns (nudge_count, clamp_log)."""
     new_ids = {id(c) for c in new}
     nudges = 0
+    clamp_log: List[Dict[str, Any]] = []
     for _ in range(32):
         moved = False
         everything = _all_cubes(geo)
@@ -328,15 +388,68 @@ def settle_coplanar(geo: Dict[str, Any], new: Sequence[Cube]) -> int:
                 hit = _plane_hit(ca, cb, ref_a[0] == ref_b[0])
                 if hit is None:
                     continue
-                ax, _d, face = hit
+                ax, dist, face = hit
                 if face == 0:
                     ca["origin"][ax] = _r(ca["origin"][ax] - NUDGE)
                 ca["size"][ax] = _r(ca["size"][ax] + NUDGE)
                 nudges += 1
+                clamp_log.append({
+                    "bone": ref_a[0],
+                    "cube_index": ref_a[1],
+                    "against_bone": ref_b[0],
+                    "against_cube_index": ref_b[1],
+                    "axis": "xyz"[ax],
+                    "face": "min" if face == 0 else "max",
+                    "measured_gap": round(dist, 6),
+                    "nudge": NUDGE,
+                })
                 moved = True
         if not moved:
-            return nudges
-    raise MeshError("COPLANAR_Z_FIGHT", "could not reach 0.002 px plane separation in 32 passes; change the spec")
+            return nudges, clamp_log
+    raise MeshError("COPLANAR_Z_FIGHT", f"could not reach {COPLANAR_EPSILON} px plane separation in 32 passes; change the spec")
+
+
+def settle_coplanar(geo: Dict[str, Any], new: Sequence[Cube]) -> int:
+    nudges, _ = settle_coplanar_logged(geo, new)
+    return nudges
+
+
+def settle_all_coplanar(doc: Dict[str, Any]) -> Tuple[int, List[Dict[str, Any]]]:
+    """Run deterministic COPLANAR_EPSILON auto-nudge across all cubes in a compiled .geo.json document."""
+    geo = geo_of(doc)
+    all_c = [c for _ref, c in _all_cubes(geo)]
+    return settle_coplanar_logged(geo, all_c)
+
+
+def clamp_render_box(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure visible_bounds_width/height/offset enclose all cubes with a 1 px safety margin (VIEWPORT_BOUNDS_CLIP-safe)."""
+    geo = geo_of(doc)
+    cubes = [c for _b, c in geometry.cubes_of(geo)]
+    if not cubes:
+        return {"clamped": False}
+    clip = geometry.inspect_viewport_bounds_clip(doc, scale=1.0)
+    if clip is None:
+        return {"clamped": False}
+    mins = [min(float(c["origin"][k]) for c in cubes) for k in range(3)]
+    maxs = [max(float(c["origin"][k]) + float(c["size"][k]) for c in cubes) for k in range(3)]
+    cx = (mins[0] + maxs[0]) * 0.5
+    cy = (mins[1] + maxs[1]) * 0.5
+    cz = (mins[2] + maxs[2]) * 0.5
+    span_x = maxs[0] - mins[0]
+    span_y = maxs[1] - mins[1]
+    span_z = maxs[2] - mins[2]
+    req_w = round(max(1.0, math.ceil((max(span_x, span_z) + 2.0) / 16.0 * 4.0) / 4.0), 4)
+    req_h = round(max(1.0, math.ceil((span_y + 2.0) / 16.0 * 4.0) / 4.0), 4)
+    desc = geo.setdefault("description", {})
+    desc["visible_bounds_width"] = req_w
+    desc["visible_bounds_height"] = req_h
+    desc["visible_bounds_offset"] = [round(cx / 16.0, 4), round(cy / 16.0, 4), round(cz / 16.0, 4)]
+    return {
+        "clamped": True,
+        "visible_bounds_width": req_w,
+        "visible_bounds_height": req_h,
+        "visible_bounds_offset": desc["visible_bounds_offset"],
+    }
 
 
 def coplanar_audit(geo: Dict[str, Any], new: Sequence[Cube]) -> List[str]:
@@ -359,8 +472,9 @@ def coplanar_audit(geo: Dict[str, Any], new: Sequence[Cube]) -> List[str]:
 def finish(doc: Dict[str, Any], new: Sequence[Cube], *, joint_tolerance: float = 0.5) -> Dict[str, Any]:
     """Settle planes, allocate UVs for new cubes, then run the full audit; raise MeshError on any fault."""
     geo = geo_of(doc)
-    nudges = settle_coplanar(geo, new)
+    nudges, clamp_log = settle_coplanar_logged(geo, new)
     placed = allocate_uv(geo, [c for c in new if "uv" not in c])
+    rb = clamp_render_box(doc)
     problems = coplanar_audit(geo, new) + uv_audit(geo)
     rep = geometry.validate(doc, "entity")
     problems += [f"MODEL_INVALID: {e}" for e in rep.errors]
@@ -371,7 +485,8 @@ def finish(doc: Dict[str, Any], new: Sequence[Cube], *, joint_tolerance: float =
         raise MeshError(problems[0].split(":", 1)[0], "; ".join(problems[:5]))
     tw, th = _tex(geo)
     return {"cubes": rep.cubes, "bounds": rep.bounds, "texture": [tw, th], "uv_allocated": placed,
-            "coplanar_nudges": nudges, "warnings": rep.warnings[:5]}
+            "coplanar_nudges": nudges, "coplanar_clamps": clamp_log, "render_box_clamped": rb["clamped"],
+            "warnings": rep.warnings[:5]}
 
 
 def _insert_bone(geo: Dict[str, Any], bone: Dict[str, Any]) -> None:
@@ -703,21 +818,25 @@ def mesh_auto_uv(doc: Optional[Dict[str, Any]], spec: Dict[str, Any]) -> Tuple[D
     mode = spec.get("mode", "repack")
     if mode not in ("repack", "fill"):
         raise MeshError("H_PARAM", "mode must be 'repack' (re-allocate every cube) or 'fill' (place only cubes without a valid UV)")
+    auto_scale = bool(spec.get("auto_scale", False))
+    scaled_used = False
     if mode == "repack":
-        count, tw2, th2 = repack_uv(geo, tw, th)
+        count, tw2, th2, scaled_used = repack_uv(geo, tw, th, auto_scale=auto_scale)
     else:
         if tw and th:
             _set_tex(geo, tw, th)
         unplaced = [c for _b, c in geometry.cubes_of(geo) if "uv" not in c]
         count = allocate_uv(geo, unplaced, fixed=bool(tw and th))
         tw2, th2 = _tex(geo)
+    rb = clamp_render_box(doc)
     problems = uv_audit(geo)
     rep = geometry.validate(doc, "entity")
     problems += [f"MODEL_INVALID: {e}" for e in rep.errors if not e.startswith("UV box")]
     if problems:
         raise MeshError(problems[0].split(":", 1)[0], "; ".join(problems[:5]))
     return doc, {"op": "mesh_auto_uv", "mode": mode, "cubes_placed": count, "texture": [tw2, th2], "cubes": rep.cubes,
-                 "uv_out_of_bounds": 0, "uv_overlap": 0}
+                 "uv_out_of_bounds": 0, "uv_overlap": 0, "uv_margin_px": UV_MARGIN,
+                 "uv_scaled": scaled_used, "render_box_clamped": rb["clamped"]}
 
 
 # ------------------------------------------------------------------ dispatch
