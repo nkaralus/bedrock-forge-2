@@ -1884,7 +1884,7 @@ At least one of: `modules`, `rows`.
 | `materials` | map<string, `iron` \| `brass` \| `copper` \| `wood` \| `stone` \| `cloth` \| `skin` \| `rope` \| `glow`> |  |  |  |
 | `colors` | map<string, int3> |  |  |  |
 | `details` | boolean |  | true |  |
-| `backend` | `procedural` \| `hf_image` |  | "procedural" |  |
+| `backend` | `procedural` \| `hf_image` \| `pbr_compiler` |  | "procedural" |  |
 | `prompt` | string |  | "" | len <= 300 |
 | `image_backend` | `sdxl` \| `sd15` \| `flux` |  | "sdxl" |  |
 | `detail_weight` | number |  | 0.5 | >= 0, <= 1 |

@@ -1,17 +1,18 @@
 {
   "ok": true,
-  "bundles_count": 4,
+  "bundles_count": 5,
   "tested_world_min_engine": [
     1,
     26,
     30
   ],
   "vibrant_visuals_ready": true,
-  "all_compatible": false,
+  "all_compatible": true,
   "bundles": [
     {
       "bundle": "Xero-Light-Addon-bedrock",
       "mcaddon": "xero-light-addon.mcaddon",
+      "source": "flagship_addons",
       "min_engine_version": [
         1,
         21,
@@ -29,32 +30,47 @@
         "rp_textures": 270,
         "rp_animations": 0
       },
-      "compatible_with": [],
-      "conflicts": [
+      "compatible_with": [
+        "minecraft-tech-crafting-bedrock",
+        "air-ship-mincraft-addon",
+        "bedrock_master_block",
+        "fluid_combat"
+      ],
+      "conflicts": [],
+      "advisories": [
         {
           "with": "minecraft-tech-crafting-bedrock",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         },
         {
           "with": "air-ship-mincraft-addon",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         },
         {
           "with": "bedrock_master_block",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        },
+        {
+          "with": "fluid_combat",
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         }
@@ -63,6 +79,7 @@
     {
       "bundle": "minecraft-tech-crafting-bedrock",
       "mcaddon": "minecraft-tech-crafting.mcaddon",
+      "source": "flagship_addons",
       "min_engine_version": [
         1,
         26,
@@ -81,16 +98,19 @@
         "rp_animations": 0
       },
       "compatible_with": [
+        "Xero-Light-Addon-bedrock",
         "air-ship-mincraft-addon",
-        "bedrock_master_block"
+        "bedrock_master_block",
+        "fluid_combat"
       ],
-      "conflicts": [
+      "conflicts": [],
+      "advisories": [
         {
           "with": "Xero-Light-Addon-bedrock",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         }
@@ -99,6 +119,7 @@
     {
       "bundle": "air-ship-mincraft-addon",
       "mcaddon": "air-ship-mincraft-addon.mcaddon",
+      "source": "flagship_addons",
       "min_engine_version": [
         1,
         26,
@@ -117,16 +138,19 @@
         "rp_animations": 11
       },
       "compatible_with": [
+        "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
-        "bedrock_master_block"
+        "bedrock_master_block",
+        "fluid_combat"
       ],
-      "conflicts": [
+      "conflicts": [],
+      "advisories": [
         {
           "with": "Xero-Light-Addon-bedrock",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         }
@@ -135,6 +159,7 @@
     {
       "bundle": "bedrock_master_block",
       "mcaddon": "bedrock_master_block.mcaddon",
+      "source": "flagship_addons",
       "min_engine_version": [
         1,
         26,
@@ -153,16 +178,59 @@
         "rp_animations": 0
       },
       "compatible_with": [
+        "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
-        "air-ship-mincraft-addon"
+        "air-ship-mincraft-addon",
+        "fluid_combat"
       ],
-      "conflicts": [
+      "conflicts": [],
+      "advisories": [
         {
           "with": "Xero-Light-Addon-bedrock",
-          "collisions": {
-            "script_api_mismatch": [
-              "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-              "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "bundle": "fluid_combat",
+      "mcaddon": "fluid_combat (com.mojang)",
+      "source": "com.mojang",
+      "min_engine_version": [
+        1,
+        21,
+        120
+      ],
+      "vibrant_visuals_ready": true,
+      "counts": {
+        "block_ids": 0,
+        "item_ids": 4,
+        "entity_ids": 0,
+        "recipe_ids": 0,
+        "loot_tables": 0,
+        "script_entrypoints": 1,
+        "rp_geometries": 0,
+        "rp_textures": 8,
+        "rp_animations": 50
+      },
+      "compatible_with": [
+        "Xero-Light-Addon-bedrock",
+        "minecraft-tech-crafting-bedrock",
+        "air-ship-mincraft-addon",
+        "bedrock_master_block"
+      ],
+      "conflicts": [],
+      "advisories": [
+        {
+          "with": "Xero-Light-Addon-bedrock",
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
         }
@@ -171,66 +239,105 @@
   ],
   "pairwise": {
     "Xero-Light-Addon-bedrock<->minecraft-tech-crafting-bedrock": {
-      "compatible": false,
-      "collisions": {
-        "script_api_mismatch": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+      "compatible": true,
+      "collisions": {},
+      "advisories": {
+        "cross_pack_script_major_drift": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       }
     },
     "Xero-Light-Addon-bedrock<->air-ship-mincraft-addon": {
-      "compatible": false,
-      "collisions": {
-        "script_api_mismatch": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+      "compatible": true,
+      "collisions": {},
+      "advisories": {
+        "cross_pack_script_major_drift": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       }
     },
     "Xero-Light-Addon-bedrock<->bedrock_master_block": {
-      "compatible": false,
-      "collisions": {
-        "script_api_mismatch": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+      "compatible": true,
+      "collisions": {},
+      "advisories": {
+        "cross_pack_script_major_drift": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
+    },
+    "Xero-Light-Addon-bedrock<->fluid_combat": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {
+        "cross_pack_script_major_drift": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       }
     },
     "minecraft-tech-crafting-bedrock<->air-ship-mincraft-addon": {
       "compatible": true,
-      "collisions": {}
+      "collisions": {},
+      "advisories": {}
     },
     "minecraft-tech-crafting-bedrock<->bedrock_master_block": {
       "compatible": true,
-      "collisions": {}
+      "collisions": {},
+      "advisories": {}
+    },
+    "minecraft-tech-crafting-bedrock<->fluid_combat": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
     },
     "air-ship-mincraft-addon<->bedrock_master_block": {
       "compatible": true,
-      "collisions": {}
+      "collisions": {},
+      "advisories": {}
+    },
+    "air-ship-mincraft-addon<->fluid_combat": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
+    },
+    "bedrock_master_block<->fluid_combat": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
     }
   },
-  "global_collisions": {
-    "script_api_mismatch": [
+  "global_collisions": {},
+  "global_advisories": {
+    "cross_pack_script_major_drift": [
       {
         "pair": "Xero-Light-Addon-bedrock<->minecraft-tech-crafting-bedrock",
-        "collisions": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        "advisories": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       },
       {
         "pair": "Xero-Light-Addon-bedrock<->air-ship-mincraft-addon",
-        "collisions": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        "advisories": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       },
       {
         "pair": "Xero-Light-Addon-bedrock<->bedrock_master_block",
-        "collisions": [
-          "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0",
-          "SCRIPT_API_MISMATCH:@minecraft/server-ui:1.1.0!=2.1.0"
+        "advisories": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      },
+      {
+        "pair": "Xero-Light-Addon-bedrock<->fluid_combat",
+        "advisories": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
         ]
       }
     ]

@@ -13,7 +13,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import sop, lighting_geometry, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
+from . import sop, lighting_geometry, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, pbr_compiler, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -433,7 +433,10 @@ def visual_gate_check(
             active_fault = vp_clip or coplanar
             fault_code = (
                 "VIEWPORT_BOUNDS_CLIP" if vp_clip
-                else ("COPLANAR_Z_FIGHT" if coplanar else "VISUAL_GATE_FAIL")
+                else ("COPLANAR_Z_FIGHT" if coplanar
+                      else (pbr_compiler.PBR_DUAL_NORMAL_HEIGHT_CONFLICT if pbr_compiler.PBR_DUAL_NORMAL_HEIGHT_CONFLICT in v.reason
+                            else (pbr_compiler.PBR_ALBEDO_LUMINANCE_CLAMP if pbr_compiler.PBR_ALBEDO_LUMINANCE_CLAMP in v.reason
+                                  else "VISUAL_GATE_FAIL")))
             )
             tkt = wal_bridge.build_shop_ticket(
                 layer="L3_VISUAL",
@@ -711,8 +714,21 @@ def studio_build(
                 f.unlink(missing_ok=True)
             else:
                 f.write_bytes(text)
+    def _verify_plan(plan: studio.Plan) -> None:
+        if op == "paint_pbr":
+            import io
+            from PIL import Image
+            for rel, data in plan.writes.items():
+                if rel.endswith(".texture_set.json") and isinstance(data, str):
+                    pbr_compiler.assert_no_dual_relief(json.loads(data))
+                elif rel.endswith(".png") and not rel.endswith(("_mer.png", "_mers.png", "_normal.png", "_heightmap.png")) and isinstance(data, bytes):
+                    with Image.open(io.BytesIO(data)) as im:
+                        lum_err = pbr_compiler.check_albedo_luminance(im)
+                    if lum_err is not None:
+                        raise ValueError(f"{lum_err['code']}: {lum_err['message']}")
+
     return json.dumps(_bus.run(frame, paths=paths, fs_op="write" if paths else "read", fs_root=root if paths else None,
-                               handler=lambda: studio.run(op, spec, root), commit=commit, rollback=_restore))
+                               handler=lambda: studio.run(op, spec, root), verify=_verify_plan, commit=commit, rollback=_restore))
 
 
 def _rag2_search(rag2_url: str, query: str, domain: str, limit: int = 3) -> list[dict[str, Any]]:

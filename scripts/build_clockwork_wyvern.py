@@ -107,7 +107,7 @@ def build(root_dir: Path = SHOW, publish: bool = True) -> Dict[str, Any]:
         log["anim"].append(sb(st["op"], st["spec"])["animation"])
 
     log["controller"] = sb("anim_controller_graph", CONTROLLER)["controller_id"]
-    sb("paint_pbr", {"rig": NAME, "name": NAME, "seed": 7, "materials": {
+    sb("paint_pbr", {"rig": NAME, "name": NAME, "seed": 7, "backend": "pbr_compiler", "materials": {
         "body": "brass", "plate_*": "iron", "gear": "copper", "neck_*": "brass", "head": "iron", "tail_*": "brass",
         "wing_*": "cloth", "leg_*": "iron"}})
     log["validate"] = json.loads(server.model_validate(NAME, SRC_MODEL, "entity"))

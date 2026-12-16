@@ -2,12 +2,13 @@
 Entity models must be articulated, textured with a non-flat albedo and a varied MERS map, with no floating parts."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Dict, List
 
 from PIL import Image
 
-from . import geometry, paint
+from . import geometry, paint, pbr_compiler
 
 
 MIN_ENTITY_CUBES = 6
@@ -69,24 +70,39 @@ def precheck(model: Dict[str, Any], root: Path, stem: str, kind: str) -> List[st
     if cubes < MIN_ENTITY_CUBES:   # Gemma 4 E2B cannot tell a 3-box stack from a creature (live-tested), so code decides
         failures.append(f"low detail: {cubes} cube(s); an entity needs >= {MIN_ENTITY_CUBES} sculpted sub-cubes")
     tex = Path(root) / "RP" / "textures" / "entity"
-    albedo, mers = tex / f"{stem}.png", tex / f"{stem}_mers.png"
+    albedo = tex / f"{stem}.png"
+    mers = tex / f"{stem}_mers.png"
+    mer = tex / f"{stem}_mer.png"
+    tset_path = tex / f"{stem}.texture_set.json"
     if not albedo.is_file():
         failures.append(f"untextured: RP/textures/entity/{stem}.png is missing (run paint_pbr)")
         return failures
-    if not mers.is_file() or not (tex / f"{stem}.texture_set.json").is_file():
-        failures.append(f"no PBR: {stem}_mers.png and {stem}.texture_set.json are required")
+    mer_file = mer if mer.is_file() else (mers if mers.is_file() else None)
+    if mer_file is None or not tset_path.is_file():
+        failures.append(f"no PBR: {stem}_mer.png / {stem}_mers.png and {stem}.texture_set.json are required")
+    if tset_path.is_file():
+        try:
+            tset_doc = json.loads(tset_path.read_text(encoding="utf-8"))
+            dual_err = pbr_compiler.check_texture_set_dual_relief(tset_doc)
+            if dual_err is not None:
+                failures.append(f"{dual_err['code']}: {dual_err['message']}")
+        except Exception as e:
+            failures.append(f"invalid texture_set.json: {e}")
     with Image.open(albedo) as im:
         a = im.convert("RGBA")
+    lum_err = pbr_compiler.check_albedo_luminance(a)
+    if lum_err is not None:
+        failures.append(f"{lum_err['code']}: {lum_err['message']}")
     try:
         paint.assert_not_flat(a, _face_rects(model))
     except paint.PaintError as e:
         failures.append(f"flat or unshaded albedo: {e}")
-    if mers.is_file():
-        with Image.open(mers) as im:
+    if mer_file is not None:
+        with Image.open(mer_file) as im:
             m = im.convert("RGBA")
         vals = {p for p in m.getdata() if p[3] or p[0] or p[1] or p[2]}
         if len(vals) < 2:
-            failures.append("MERS map is uniform; metalness/roughness must vary across the surface")
+            failures.append("MER/MERS map is uniform; metalness/roughness must vary across the surface")
     return failures
 
 

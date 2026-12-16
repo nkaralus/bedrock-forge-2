@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, animation_compiler, branch_telemetry, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, mesh_compiler, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, animation_compiler, branch_telemetry, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, mesh_compiler, organic, paint, pbr_compiler, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
@@ -91,8 +91,15 @@ def keypoints_path(name: str) -> str:
     return f"src/rigs/{_name(name, 'name')}.keypoints.json"
 
 
-def texture_paths(stem: str) -> List[str]:
+def texture_paths(stem: str, backend: str = "procedural") -> List[str]:
     stem = _name(stem, "name")
+    if backend == "pbr_compiler":
+        return [
+            f"RP/textures/entity/{stem}.png",
+            f"RP/textures/entity/{stem}_mer.png",
+            f"RP/textures/entity/{stem}_normal.png",
+            f"RP/textures/entity/{stem}.texture_set.json",
+        ]
     return [f"RP/textures/entity/{stem}.png", f"RP/textures/entity/{stem}_mers.png",
             f"RP/textures/entity/{stem}.texture_set.json"]
 
@@ -166,7 +173,7 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
             out_paths.append(fences.safe_rel(ent_file))
         return out_paths
     if op == "paint_pbr":
-        return texture_paths(spec.get("name") or spec.get("rig"))
+        return texture_paths(spec.get("name") or spec.get("rig"), backend=str(spec.get("backend", "procedural")))
     if op in mesh_compiler.MESH_OPS:
         return [model_path(spec.get("model"))]
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -877,9 +884,26 @@ def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
             raise FileNotFoundError(f"{crel} does not exist; run studio_build op=analyze_concept first")
         cm, cc = concept.paint_spec(json.loads(ws.read_text(crel)))
         materials, colors = {**cm, **(materials or {})}, {**cc, **(colors or {})}
+    stem = _name(spec.get("name") or rig_name, "name")
+    backend = str(spec.get("backend", "procedural"))
+    if backend == "pbr_compiler":
+        albedo, mer, normal, tset, rep = pbr_compiler.compile_pbr(
+            model, stem, materials=materials, colors=colors,
+            seed=int(spec.get("seed", 1)), details=bool(spec.get("details", True)),
+        )
+        p_color, p_mer, p_norm, p_set = texture_paths(stem, backend="pbr_compiler")
+        return Plan(
+            {"rig": rig_name, "model": rel, "textures": [p_color, p_mer, p_norm, p_set], **rep},
+            {
+                p_color: paint.png_bytes(albedo),
+                p_mer: paint.png_bytes(mer),
+                p_norm: paint.png_bytes(normal),
+                p_set: json.dumps(tset, indent=2) + "\n",
+            },
+        )
     albedo, mers, rep = paint.paint_geo(model, materials, colors, int(spec.get("seed", 1)),
                                         bool(spec.get("details", True)))
-    if spec.get("backend", "procedural") == "hf_image":   # optional high-detail layer; fails closed, never falls back silently
+    if backend == "hf_image":   # optional high-detail layer; fails closed, never falls back silently
         prompt = spec.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("backend=hf_image needs a prompt")
@@ -890,11 +914,14 @@ def _paint(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         except (image_engine.EngineError, paint.PaintError) as e:
             raise ValueError(f"hf_image backend failed: {e}") from e
         rep["backend"] = "hf_image"
-    stem = _name(spec.get("name") or rig_name, "name")
+    albedo, clamped_px = pbr_compiler.clamp_albedo_luminance(albedo)
+    rep["luminance_clamped_pixels"] = clamped_px
+    tset = paint.texture_set(stem)
+    pbr_compiler.assert_no_dual_relief(tset)
     p_color, p_mers, p_set = texture_paths(stem)
     return Plan({"rig": rig_name, "model": rel, "textures": [p_color, p_mers, p_set], **rep},
                 {p_color: paint.png_bytes(albedo), p_mers: paint.png_bytes(mers),
-                 p_set: json.dumps(paint.texture_set(stem), indent=2) + "\n"})
+                 p_set: json.dumps(tset, indent=2) + "\n"})
 
 
 def _compile_entity(ws: "Workspace", spec: Dict[str, Any]) -> Plan:

@@ -520,7 +520,7 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
     _op("paint_pbr", "After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face.",
         obj({"rig": NAME, "model": NAME, "name": NAME, "seed": integer(0, 2 ** 31 - 1, 1), "materials": mapping(enum(*_MATS)),
              "colors": mapping({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3}),
-             "details": boolean(True), "backend": enum("procedural", "hf_image", default="procedural"),
+             "details": boolean(True), "backend": enum("procedural", "hf_image", "pbr_compiler", default="procedural"),
              "prompt": string(300, ""), "image_backend": enum("sdxl", "sd15", "flux", default="sdxl"),
              "detail_weight": num(0, 1, 0.5),
              "from_concept": {**NAME, "description": "name of an analyze_concept result: its material zones and palette paint the bones (explicit materials/colors win)"}}, ["rig"]),

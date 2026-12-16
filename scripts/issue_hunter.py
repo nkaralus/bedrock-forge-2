@@ -768,6 +768,13 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                     measured={"normal": ts_body.get("normal"), "heightmap": ts_body.get("heightmap")},
                     expected_bound="at most one relief layer (normal OR heightmap)",
                 ) if emit else {"code": "PBR_RELIEF_CONFLICT", "target": rel})
+                findings.append(_emit_hunter_ticket(
+                    layer="L3_VISUAL", gate="BATTERY_D", code="PBR_DUAL_NORMAL_HEIGHT_CONFLICT",
+                    message=f"Texture set {rel} names both normal and heightmap (Vibrant Visuals rejects dual relief)",
+                    project_root=project_root, target_file=rel, entity_or_bone=ts_path.stem,
+                    measured={"normal": ts_body.get("normal"), "heightmap": ts_body.get("heightmap")},
+                    expected_bound="at most one relief layer (normal XOR heightmap)",
+                ) if emit else {"code": "PBR_DUAL_NORMAL_HEIGHT_CONFLICT", "target": rel})
             color_stem = str(ts_body.get("color") or ts_path.name.replace(".texture_set.json", ""))
             color_png = ts_path.parent / (color_stem if color_stem.endswith(".png") else f"{color_stem}.png")
             if not color_png.is_file():
@@ -777,8 +784,24 @@ def run_battery_d(project_root: Path, *, emit: bool = True) -> List[Dict[str, An
                     project_root=project_root, target_file=rel, entity_or_bone=color_stem,
                     measured={"missing": color_png.name}, expected_bound="companion color PNG present",
                 ) if emit else {"code": "PBR_MISSING_COLOR", "target": rel})
+            else:
+                try:
+                    from PIL import Image
+                    from bedrock_forge_2 import pbr_compiler
+                    with Image.open(color_png) as cim:
+                        lum_err = pbr_compiler.check_albedo_luminance(cim)
+                    if lum_err is not None:
+                        findings.append(_emit_hunter_ticket(
+                            layer="L3_VISUAL", gate="BATTERY_D", code="PBR_ALBEDO_LUMINANCE_CLAMP",
+                            message=f"{color_png.name}: {lum_err['message']}",
+                            project_root=project_root, target_file=color_png.relative_to(project_root).as_posix(),
+                            entity_or_bone=color_stem, measured=lum_err["measured"],
+                            expected_bound=lum_err["expected_bound"],
+                        ) if emit else {"code": "PBR_ALBEDO_LUMINANCE_CLAMP", "target": color_png.relative_to(project_root).as_posix()})
+                except Exception:
+                    pass
 
-            mers_ref = str(ts_body.get("metalness_emissive_roughness") or "")
+            mers_ref = str(ts_body.get("metalness_emissive_roughness_subsurface") or ts_body.get("metalness_emissive_roughness") or "")
             if mers_ref:
                 mers_png = ts_path.parent / (mers_ref if mers_ref.endswith(".png") else f"{mers_ref}.png")
                 if not mers_png.is_file():

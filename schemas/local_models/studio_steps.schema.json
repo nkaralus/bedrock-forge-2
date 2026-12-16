@@ -2458,7 +2458,8 @@
                 "type": "string",
                 "enum": [
                   "procedural",
-                  "hf_image"
+                  "hf_image",
+                  "pbr_compiler"
                 ],
                 "default": "procedural"
               },

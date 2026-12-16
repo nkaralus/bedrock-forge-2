@@ -1,7 +1,8 @@
 {
-  "format_version": "1.21.30",
+  "format_version": "1.16.100",
   "minecraft:texture_set": {
     "color": "clockwork_wyvern",
-    "metalness_emissive_roughness_subsurface": "clockwork_wyvern_mers"
+    "metalness_emissive_roughness": "clockwork_wyvern_mer",
+    "normal": "clockwork_wyvern_normal"
   }
 }

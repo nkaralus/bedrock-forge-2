@@ -80,6 +80,7 @@ def test_compat_matrix_detects_script_api_mismatch(tmp_path):
             )
 
     res = cm.build_compat_matrix(bundles_dir=bdir, out_matrix_path=tmp_path / "COMPATIBILITY_MATRIX.json")
-    assert res["all_compatible"] is False
-    assert res["global_collisions"]["script_api_mismatch"]
-    assert "SCRIPT_API_MISMATCH:@minecraft/server:1.13.0!=2.8.0" in res["global_collisions"]["script_api_mismatch"][0]["collisions"]
+    assert res["all_compatible"] is True
+    assert res["global_collisions"] == {}
+    assert res["global_advisories"]["cross_pack_script_major_drift"]
+    assert "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0" in res["global_advisories"]["cross_pack_script_major_drift"][0]["advisories"]
