@@ -1762,9 +1762,9 @@ At least one of: `modules`, `rows`.
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
 | `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
-| `bones` | array[string `^[a-z][a-z0-9_]{0,31}$`] (1..64) |  |  |  |
-| `side` | `left` \| `right` |  |  |  |
-| `about` | number |  | 0.0 | >= -512, <= 512 |
+| `bones` | array[string `^[a-z][a-z0-9_]{0,31}$`] (1..64) |  |  | Optional list of *_left or *_right bone names to mirror (omit to mirror all bones matching spec.side). |
+| `side` | `left` \| `right` |  |  | Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left). |
+| `about` | number |  | 0.0 | >= -512, <= 512 X-axis mirror plane coordinate (default 0.0; mirrors across X only). |
 | `overwrite` | boolean |  | false |  |
 | `uv_flip` | boolean |  | false |  |
 
@@ -1784,8 +1784,9 @@ At least one of: `modules`, `rows`.
 **Invariants**
 
 - Negates X origin / pivot (about spec.about), flips rotation y and z, allocates a fresh non-overlapping box UV per mirrored cube.
+- Pass side='left' (or 'right') or bones=['..._left']; there are no axis/source_bone/target_bone keys (mirrors across X only).
 - uv_flip=true also sets cube mirror=true (texture-shared mirror); Battery D flags that on left/right bones (MIRROR_INFLATE_TRAP), so it is off by default.
-- New cubes end >= 0.002 px from every other cube's face planes (COPLANAR_Z_FIGHT).
+- New cubes end >= 0.005 px from every other cube's face planes (COPLANAR_Z_FIGHT).
 - Mirrored parent is re-pointed; a missing counterpart is a DETACHED_HIERARCHY refusal.
 
 **Failure traps**
@@ -1883,12 +1884,12 @@ At least one of: `modules`, `rows`.
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `name` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
-| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
-| `archetype` | `biped` \| `quadruped` \| `hull` |  | "biped" |  |
-| `template` | `biped` \| `quadruped` \| `hull` |  | "biped" |  |
-| `scale` | number |  | 1.0 | >= 0.25, <= 4.0 |
-| `kind` | `block` \| `entity` |  | "entity" |  |
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | Required snake_case rig and model name (writes src/rigs/<name>.rig.json and src/models/<name>.geo.json). |
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | Optional alias for name. |
+| `archetype` | `biped` \| `quadruped` \| `hull` |  | "biped" | Parametric skeleton archetype template. |
+| `template` | `biped` \| `quadruped` \| `hull` |  | "biped" | Optional alias for archetype. |
+| `scale` | number |  | 1.0 | >= 0.25, <= 4.0 Uniform rig scale multiplier (0.25..4.0). |
+| `kind` | `block` \| `entity` |  | "entity" | Target validation kind: 'entity' (512 px) or 'block' (30 px). |
 | `identifier` | string `^geometry\.[a-z0-9_.]{1,64}$` |  |  |  |
 | `overwrite` | boolean |  | true |  |
 | `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |

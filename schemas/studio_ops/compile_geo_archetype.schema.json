@@ -11,12 +11,12 @@
       "name": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]{0,31}$",
-        "description": "snake_case ASCII, 1-32 chars"
+        "description": "Required snake_case rig and model name (writes src/rigs/<name>.rig.json and src/models/<name>.geo.json)."
       },
       "rig": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]{0,31}$",
-        "description": "snake_case ASCII, 1-32 chars"
+        "description": "Optional alias for name."
       },
       "archetype": {
         "type": "string",
@@ -25,7 +25,8 @@
           "quadruped",
           "hull"
         ],
-        "default": "biped"
+        "default": "biped",
+        "description": "Parametric skeleton archetype template."
       },
       "template": {
         "type": "string",
@@ -34,13 +35,15 @@
           "quadruped",
           "hull"
         ],
-        "default": "biped"
+        "default": "biped",
+        "description": "Optional alias for archetype."
       },
       "scale": {
         "type": "number",
         "minimum": 0.25,
         "maximum": 4.0,
-        "default": 1.0
+        "default": 1.0,
+        "description": "Uniform rig scale multiplier (0.25..4.0)."
       },
       "kind": {
         "type": "string",
@@ -48,7 +51,8 @@
           "block",
           "entity"
         ],
-        "default": "entity"
+        "default": "entity",
+        "description": "Target validation kind: 'entity' (512 px) or 'block' (30 px)."
       },
       "identifier": {
         "type": "string",
@@ -65,7 +69,10 @@
         "default": 0.5
       }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
   },
   "outputs": {
     "type": "object",

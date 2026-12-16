@@ -2402,12 +2402,12 @@
               "name": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "description": "snake_case ASCII, 1-32 chars"
+                "description": "Required snake_case rig and model name (writes src/rigs/<name>.rig.json and src/models/<name>.geo.json)."
               },
               "rig": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "description": "snake_case ASCII, 1-32 chars"
+                "description": "Optional alias for name."
               },
               "archetype": {
                 "type": "string",
@@ -2416,7 +2416,8 @@
                   "quadruped",
                   "hull"
                 ],
-                "default": "biped"
+                "default": "biped",
+                "description": "Parametric skeleton archetype template."
               },
               "template": {
                 "type": "string",
@@ -2425,13 +2426,15 @@
                   "quadruped",
                   "hull"
                 ],
-                "default": "biped"
+                "default": "biped",
+                "description": "Optional alias for archetype."
               },
               "scale": {
                 "type": "number",
                 "minimum": 0.25,
                 "maximum": 4.0,
-                "default": 1.0
+                "default": 1.0,
+                "description": "Uniform rig scale multiplier (0.25..4.0)."
               },
               "kind": {
                 "type": "string",
@@ -2439,7 +2442,8 @@
                   "block",
                   "entity"
                 ],
-                "default": "entity"
+                "default": "entity",
+                "description": "Target validation kind: 'entity' (512 px) or 'block' (30 px)."
               },
               "identifier": {
                 "type": "string",
@@ -2456,7 +2460,10 @@
                 "default": 0.5
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
           }
         },
         "additionalProperties": false,
@@ -3135,20 +3142,23 @@
                   "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
                 },
                 "minItems": 1,
-                "maxItems": 64
+                "maxItems": 64,
+                "description": "Optional list of *_left or *_right bone names to mirror (omit to mirror all bones matching spec.side)."
               },
               "side": {
                 "type": "string",
                 "enum": [
                   "left",
                   "right"
-                ]
+                ],
+                "description": "Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left)."
               },
               "about": {
                 "type": "number",
                 "minimum": -512,
                 "maximum": 512,
-                "default": 0.0
+                "default": 0.0,
+                "description": "X-axis mirror plane coordinate (default 0.0; mirrors across X only)."
               },
               "overwrite": {
                 "type": "boolean",

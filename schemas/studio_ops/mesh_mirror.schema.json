@@ -21,20 +21,23 @@
           "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
         },
         "minItems": 1,
-        "maxItems": 64
+        "maxItems": 64,
+        "description": "Optional list of *_left or *_right bone names to mirror (omit to mirror all bones matching spec.side)."
       },
       "side": {
         "type": "string",
         "enum": [
           "left",
           "right"
-        ]
+        ],
+        "description": "Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left)."
       },
       "about": {
         "type": "number",
         "minimum": -512,
         "maximum": 512,
-        "default": 0.0
+        "default": 0.0,
+        "description": "X-axis mirror plane coordinate (default 0.0; mirrors across X only)."
       },
       "overwrite": {
         "type": "boolean",
@@ -111,8 +114,9 @@
   },
   "invariants": [
     "Negates X origin / pivot (about spec.about), flips rotation y and z, allocates a fresh non-overlapping box UV per mirrored cube.",
+    "Pass side='left' (or 'right') or bones=['..._left']; there are no axis/source_bone/target_bone keys (mirrors across X only).",
     "uv_flip=true also sets cube mirror=true (texture-shared mirror); Battery D flags that on left/right bones (MIRROR_INFLATE_TRAP), so it is off by default.",
-    "New cubes end >= 0.002 px from every other cube's face planes (COPLANAR_Z_FIGHT).",
+    "New cubes end >= 0.005 px from every other cube's face planes (COPLANAR_Z_FIGHT).",
     "Mirrored parent is re-pointed; a missing counterpart is a DETACHED_HIERARCHY refusal."
   ],
   "failure_traps": [
