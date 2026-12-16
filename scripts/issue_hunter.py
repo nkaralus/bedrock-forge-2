@@ -22,6 +22,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,7 +35,7 @@ MULE_ROOT = REPO_ROOT.parent / "mule-protocol"
 if MULE_ROOT.is_dir() and str(MULE_ROOT) not in sys.path:
     sys.path.insert(0, str(MULE_ROOT))
 
-from bedrock_forge_2 import animation_compiler, geometry, os_profile, pack_resolver, scrapyard, wal_bridge  # noqa: E402
+from bedrock_forge_2 import animation_compiler, branch_telemetry, geometry, joint_limits, os_profile, pack_resolver, scrapyard, spatial, wal_bridge  # noqa: E402
 
 
 def _iter_pack_roots(project_root: Path) -> Tuple[List[Path], List[Path]]:
@@ -341,6 +342,14 @@ def sweep_animation_kinematics(
     return findings
 
 
+_NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+
+
+def _err_key(err: str) -> str:
+    """Error text with its numbers masked, so a rest-pose fault matches the same fault seen at another pose."""
+    return _NUM_RE.sub("#", err)
+
+
 def _scale_model(model: Dict[str, Any], scale: float) -> Dict[str, Any]:
     if scale == 1.0:
         return model
@@ -385,6 +394,7 @@ def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool 
             model_dirs.append((rp / "models" / "blocks", "block"))
     if not model_dirs:
         return findings
+    joint_rules = joint_limits.load_rules(project_root)
 
     for model_dir, base_kind in model_dirs:
       for geo_path in sorted(model_dir.glob("*.geo.json")):
@@ -466,20 +476,39 @@ def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool 
                                 model_fingerprint=fp,
                             ) if emit else {"code": "SCALE_BOUND_FAIL", "scale": scale, "error": err, "target": rel})
 
-            # Pose sweep: validate rotated bone metadata stays finite & non-NaN (entity rigs)
+            # Pose sweep (entity rigs). Each bone is swept inside its own envelope: explicit `joint_limits` (bone metadata or
+            # FORGE_RULES.json) first, then a name-inferred hinge/head envelope, else the legacy full +-180 sweep. Only errors
+            # the pose itself introduces count: a fault already present at rest (a UV overlap, an over-size model) is
+            # reported by the scale/validate gates and must not be re-blamed on every joint.
             if base_kind == "entity":
+              rest_keys = {_err_key(e) for e in geometry.validate(sub_model, "entity").errors}
               for bone in bones:
                 bname = str(bone.get("name") or "bone")
-                for angle in POSE_ANGLES:
+                jl = joint_limits.limits_for_bone(bone, joint_rules)
+                limit_source = "explicit"
+                if jl is None:
+                    inferred = spatial.default_limits(bname)
+                    if inferred != spatial.default_limits("_"):
+                        jl = {"role": "inferred", "axes": list("xyz"), "min": inferred["min"], "max": inferred["max"], "explicit": False}
+                        limit_source = "inferred"
+                    else:
+                        limit_source = "none"
+                if jl is not None:
+                    poses = joint_limits.sweep_rotations(jl)
+                else:
+                    poses = [{"rotation": [float(a)] * 3, "angle": float(a)} for a in POSE_ANGLES]
+                for pose in poses:
+                    angle, rot = pose["angle"], pose["rotation"]
                     posed = copy.deepcopy(sub_model)
                     for pb in posed["minecraft:geometry"][0]["bones"]:
                         if pb.get("name") == bname:
-                            pb["rotation"] = [float(angle), float(angle), float(angle)]
+                            pb["rotation"] = list(rot)
                             break
                     rep_p = geometry.validate(posed, "entity")
                     pose_errs = [
                         e for e in rep_p.errors
                         if not e.startswith("floating parts:")
+                        and _err_key(e) not in rest_keys
                         and not (is_atlas and (e == "model has no cubes" or e.startswith("UV boxes ")))
                     ]
                     if pose_errs:
@@ -499,16 +528,23 @@ def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool 
                         measured_pose = {
                             "bone": bname,
                             "angle_deg": angle,
-                            "rotation": [float(angle), float(angle), float(angle)],
+                            "rotation": list(rot),
                             "error": pose_errs[0],
                             "posed_bounds": rep_p.bounds,
                             "aabb_penetration_vol": round(max_ov, 4),
                             "aabb_penetration_pairs": pen_pairs[:3],
+                            "joint_limits_source": limit_source,
+                            "joint_role": jl["role"] if jl else None,
+                            "joint_limits_required": limit_source != "explicit",
                         }
                         expected_pose = {
                             "rotation_range_deg": [-safe_limit, safe_limit],
                             "max_aabb_penetration": 0.0,
                         }
+                        if jl is not None:
+                            expected_pose["joint_limits"] = {"axes": jl["axes"], "min": jl["min"], "max": jl["max"]}
+                        if limit_source != "explicit":
+                            expected_pose["declare"] = f"add joint_limits to bone {bname!r} in the .geo.json or FORGE_RULES.json"
                         patch_pose = {
                             "op": "clamp_rotation_limit",
                             "args": {
@@ -520,7 +556,8 @@ def run_battery_a(project_root: Path, *, emit: bool = True, include_flush: bool 
                         }
                         findings.append(_emit_hunter_ticket(
                             layer="L3_VISUAL", gate="BATTERY_A", code="POSE_FUZZ_FAIL",
-                            message=f"Pose {angle} deg on bone {bname} failed: {pose_errs[0]}",
+                            message=f"Pose {angle} deg on bone {bname} failed: {pose_errs[0]}"
+                                    + ("" if limit_source == "explicit" else " (no explicit joint_limits declared)"),
                             project_root=project_root, target_file=rel, entity_or_bone=bname,
                             measured=measured_pose,
                             expected_bound=expected_pose, model_fingerprint=fp,
@@ -1721,13 +1758,25 @@ def check_noop_zero_delta_patch(patch: Dict[str, Any]) -> Optional[Dict[str, Any
     return None
 
 
+def _timed_battery(root: Path, letter: str, run: Any) -> List[Dict[str, Any]]:
+    """Run one battery and log it to branch_telemetry (ai_family issue_hunter) when the project already has a bus DB."""
+    t0 = time.monotonic()
+    findings = run()
+    if (root / branch_telemetry.DB_NAME).is_file():
+        code = str(findings[0].get("code") or (findings[0].get("fault") or {}).get("code") or "FINDINGS") if findings else ""
+        branch_telemetry.record(root, f"issue_hunter_battery_{letter}", ok=not findings, latency_ms=(time.monotonic() - t0) * 1000,
+                                fault_code=code, outcome="PASS" if not findings else "FAIL", ai_family="issue_hunter",
+                                branch_id=f"issue_hunter:{root.name}")
+    return findings
+
+
 def hunt_project(project_root: Path, *, check_locks: bool = False, emit: bool = True) -> Dict[str, Any]:
     root = Path(project_root)
-    a = run_battery_a(root, emit=emit)
-    c = run_battery_c(root, check_locks=check_locks, emit=emit)
-    d = run_battery_d(root, emit=emit)
-    e = run_battery_e(root, emit=emit)
-    f = run_battery_f(root, emit=emit)
+    a = _timed_battery(root, "a", lambda: run_battery_a(root, emit=emit))
+    c = _timed_battery(root, "c", lambda: run_battery_c(root, check_locks=check_locks, emit=emit))
+    d = _timed_battery(root, "d", lambda: run_battery_d(root, emit=emit))
+    e = _timed_battery(root, "e", lambda: run_battery_e(root, emit=emit))
+    f = _timed_battery(root, "f", lambda: run_battery_f(root, emit=emit))
     combined = a + c + d + e + f
     deduped = deduplicate_findings(combined)
     return {

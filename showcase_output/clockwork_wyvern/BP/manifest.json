@@ -1,0 +1,39 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "clockwork_wyvern BP",
+    "description": "clockwork_wyvern",
+    "uuid": "fcd46437-072d-584f-a0fd-596b2551020d",
+    "version": [
+      0,
+      1,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      30
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "444e6096-daeb-5238-a65a-a1e0f229473a",
+      "version": [
+        0,
+        1,
+        0
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "c88b94c0-2c27-57ce-98ec-ac5f26f3fe4c",
+      "version": [
+        0,
+        1,
+        0
+      ]
+    }
+  ]
+}

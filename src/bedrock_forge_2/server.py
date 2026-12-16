@@ -654,7 +654,8 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch"],
+                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+                          "mesh_mirror", "mesh_extrude_taper", "mesh_bevel_chamfer", "mesh_auto_uv"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "
                         "mirror, update/add/remove/rename_part). inspect_rig: compact outline. build_organic_mesh: smooth "
@@ -663,6 +664,8 @@ def studio_build(
                         "slice_audit: kit slice/clearance audit (read-only). build_kit: audited deployable kit -> rig. "
                         "compile_animation: .animation.json from motion points. compile_geo: rig -> .geo.json. "
                         "paint_pbr: shaded albedo + mers + texture_set. compile_entity: BP entity + RP client entity + en_US.lang from a compiled, painted rig. "
+                        "mesh_mirror / mesh_extrude_taper / mesh_bevel_chamfer / mesh_auto_uv: parametric edits of src/models/<model>.geo.json (spec.model), "
+                        "audited for z-fighting, detached joints and UV bounds/overlap. "
                         "extract_keypoints / budget_lod / collect_telemetry: see docs/studio_build.md. run_branch: ordered ops, all-or-nothing.")],
     spec: Annotated[Dict[str, Any], Field(description="Op arguments. create_rig: {name, template: biped|quadruped|hull, "
                     "params} or {name, parts:[{id,parent,min,size,pivot?,subdivide?,taper?,inflate?,array?}]}. Most ops "

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/mesh_auto_uv",
+  "title": "studio_build:mesh_auto_uv",
+  "tool": "studio_build",
+  "op": "mesh_auto_uv",
+  "when": "Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "texture_width": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 2048
+      },
+      "texture_height": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 2048
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "repack",
+          "fill"
+        ],
+        "default": "repack"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "model"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "mode": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "cubes_placed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "texture": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "uv_out_of_bounds": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "uv_overlap": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "model",
+      "mode",
+      "cubes_placed",
+      "texture",
+      "uv_out_of_bounds",
+      "uv_overlap",
+      "file",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Both texture_width and texture_height = fixed atlas (UV_OUT_OF_BOUNDS refusal when it cannot hold the cubes); none = smallest power of two <= 2048.",
+    "'repack' re-allocates every cube (repaint afterwards); 'fill' only places cubes without a UV and keeps painted ones.",
+    "Output is audited with the same rectangles geometry.validate uses."
+  ],
+  "failure_traps": [
+    "Fixed atlas too small.",
+    "Cube with per-face UV (only box UV is managed).",
+    "Model not found."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "mesh_auto_uv",
+      "spec": {
+        "model": "wyvern",
+        "texture_width": 128,
+        "texture_height": 128
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/models/<model>.geo.json"
+  ]
+}

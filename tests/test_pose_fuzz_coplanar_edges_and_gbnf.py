@@ -168,7 +168,7 @@ def test_pose_fuzz_fail_shop_ticket_bounds_and_clamp(tmp_path):
     ent_dir = tmp_path / "RP" / "models" / "entity"
     ent_dir.mkdir(parents=True, exist_ok=True)
     geo_path = ent_dir / "long_arm.geo.json"
-    # Rest pose fits <= 768 px, but rotating arm by 45/135 deg pushes diagonal > 768 px
+    # Rest pose fits <= 768 px (x: 760, y: 700), but swinging the 700 px arm 90 deg about z throws it to x = -700 (> 768 total).
     model = {
         "format_version": "1.12.0",
         "minecraft:geometry": [
@@ -178,13 +178,13 @@ def test_pose_fuzz_fail_shop_ticket_bounds_and_clamp(tmp_path):
                     {
                         "name": "root",
                         "pivot": [0, 0, 0],
-                        "cubes": [{"origin": [-4, 0, -4], "size": [8, 8, 8], "uv": [0, 0]}],
+                        "cubes": [{"origin": [-380, 0, -4], "size": [760, 8, 8], "uv": [0, 0]}],
                     },
                     {
                         "name": "arm",
                         "parent": "root",
                         "pivot": [0, 0, 0],
-                        "cubes": [{"origin": [0, 0, -1], "size": [750, 4, 4], "uv": [0, 20]}],
+                        "cubes": [{"origin": [-2, 0, -2], "size": [4, 700, 4], "uv": [0, 20]}],
                     },
                 ],
             }

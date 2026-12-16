@@ -1,0 +1,38 @@
+{
+  "format_version": "1.10.0",
+  "animation_controllers": {
+    "controller.animation.clockwork_wyvern.main": {
+      "initial_state": "idle",
+      "states": {
+        "idle": {
+          "animations": [
+            "gear_spin",
+            "tail_sway"
+          ],
+          "transitions": [
+            {
+              "fly": "q.modified_move_speed > 0.1"
+            }
+          ],
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
+        },
+        "fly": {
+          "animations": [
+            "gear_spin",
+            "tail_sway",
+            "wing_flap_left",
+            "wing_flap_right"
+          ],
+          "transitions": [
+            {
+              "idle": "q.modified_move_speed <= 0.1"
+            }
+          ],
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
+        }
+      }
+    }
+  }
+}

@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, Optional, Sequence
 from mule import MuleValidator
 from subnetbus import Action, PathError, PathGuard, Registry, check_all
 
-from . import scrapyard, usage_log, wal_bridge
+from . import branch_telemetry, scrapyard, usage_log, wal_bridge
 
 SUBNET = "10.2.2.0/24"
 NODES = ("%ProjectRoot", "%RigRenderer", "%VisualGate", "%PackExporter", "%PatternIndex", "%EnvProbe",
@@ -58,11 +58,23 @@ class Bus:
         return Frame(raw, parsed)
 
     @staticmethod
-    def _log(op: str, ok: bool, t0: float, proj: str, code: str = "", detail: str = "") -> None:
+    def _log(op: str, ok: bool, t0: float, proj: str, code: str = "", detail: str = "", root: Optional[Path] = None,
+             outcome: Optional[str] = None) -> None:
+        ms = (time.monotonic() - t0) * 1000
         if not usage_log.HARNESS_ACTIVE.get():
-            usage_log.append_event(op, ok, (time.monotonic() - t0) * 1000, proj, code, detail)
+            usage_log.append_event(op, ok, ms, proj, code, detail)
+        branch_telemetry.record(root, op, ok=ok, latency_ms=ms, fault_code=code, outcome=outcome)
 
-    def run(self, frame: Frame, *, handler: Callable[[], Any], verify: Callable[[Any], None] = lambda r: None,
+    def run(self, frame: Frame, **kwargs: Any) -> Any:
+        """Run one framed operation; every call (and every ``run_branch`` step) lands in ``branch_telemetry``."""
+        root = kwargs.get("fs_root")
+        token = branch_telemetry.BRANCH_ID.set(f"{branch_telemetry.SESSION}:{Path(root).name if root else ''}:{frame.block.get('frame_id', '')}")
+        try:
+            return self._run(frame, **kwargs)
+        finally:
+            branch_telemetry.BRANCH_ID.reset(token)
+
+    def _run(self, frame: Frame, *, handler: Callable[[], Any], verify: Callable[[Any], None] = lambda r: None,
             commit: Callable[[Any], Any] = lambda r: r, rollback: Callable[[], None] = lambda: None,
             paths: Sequence[str] = (), fs_op: Optional[str] = None, fs_root: Optional[Path] = None) -> Any:
         t0 = time.monotonic()
@@ -107,7 +119,7 @@ class Bus:
                 rollback()
                 raise
         except Rejected as e:
-            self._log(op, False, t0, proj, e.stage, e.detail)
+            self._log(op, False, t0, proj, e.stage, e.detail, fs_root, "ROLLBACK" if in_tx else "TRAP")
             scrapyard.append_trajectory(
                 tool_label, full_args, "ROLLBACK" if in_tx else "TRAP",
                 repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,
@@ -117,7 +129,7 @@ class Bus:
             raise
         except BaseException as e:
             err_code = "VERIFY_FAILED" if in_verify else "HANDLER"
-            self._log(op, False, t0, proj, err_code, str(e))
+            self._log(op, False, t0, proj, branch_telemetry.fault_code_of(e, err_code), str(e), fs_root, "ROLLBACK" if in_tx else "TRAP")
             scrapyard.append_trajectory(
                 tool_label, full_args, "ROLLBACK" if in_tx else "TRAP",
                 repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,
@@ -125,7 +137,7 @@ class Bus:
             )
             scrapyard.SCRAPYARD_LOGGED.set(True)
             raise
-        self._log(op, True, t0, proj)
+        self._log(op, True, t0, proj, root=fs_root)
         scrapyard.append_trajectory(
             tool_label, full_args, "PASS",
             repo_path=repo_str, base_revision=base_rev, scene_sha256=scene_sha,

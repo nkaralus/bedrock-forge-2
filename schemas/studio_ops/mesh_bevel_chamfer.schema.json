@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/mesh_bevel_chamfer",
+  "title": "studio_build:mesh_bevel_chamfer",
+  "tool": "studio_build",
+  "op": "mesh_bevel_chamfer",
+  "when": "Generate a stepped / chamfered hull or armour plate from width, height, depth and chamfer_size (no hand-computed cube offsets).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "bone": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+      },
+      "width": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 512
+      },
+      "height": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 512
+      },
+      "depth": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 512
+      },
+      "parent": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+      },
+      "origin": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "chamfer_size": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 256,
+        "default": 0.0
+      },
+      "chamfer_steps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4,
+        "default": 1
+      },
+      "edges": {
+        "type": "string",
+        "enum": [
+          "vertical",
+          "all"
+        ],
+        "default": "vertical"
+      },
+      "pivot": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "rotation": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "joint_limits": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "hinge",
+              "limb",
+              "free_rotor",
+              "fixed"
+            ],
+            "default": "limb"
+          },
+          "axes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            },
+            "maxItems": 3
+          },
+          "min": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "max": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "additionalProperties": false,
+        "description": "explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it"
+      },
+      "joint_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "model",
+      "bone",
+      "width",
+      "height",
+      "depth"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "bones_added": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "cubes_added": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "chamfer_size": {
+        "type": "number"
+      },
+      "chamfer_steps": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "edges": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "texture": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "model",
+      "bones_added",
+      "cubes_added",
+      "cubes",
+      "texture",
+      "file",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Cubes of one bone never overlap (staircase strips, and stepped caps for edges='all').",
+    "chamfer_size < half of width/depth (and of height for 'all'); each step >= 0.25 px.",
+    "origin defaults to a footprint centred on x/z with the base on y = 0; pivot defaults to the bounds centre."
+  ],
+  "failure_traps": [
+    "chamfer_size too large.",
+    "Missing parent in a non-empty model.",
+    "New plate floating free of the body (model_validate floating parts)."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "mesh_bevel_chamfer",
+      "spec": {
+        "model": "wyvern",
+        "bone": "body",
+        "width": 12,
+        "height": 8,
+        "depth": 20,
+        "chamfer_size": 2,
+        "chamfer_steps": 2
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/models/<model>.geo.json"
+  ]
+}

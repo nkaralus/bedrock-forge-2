@@ -39,7 +39,11 @@
                 "compile_item",
                 "compile_building",
                 "refine_detail_passes",
-                "concept_art"
+                "concept_art",
+                "mesh_mirror",
+                "mesh_extrude_taper",
+                "mesh_bevel_chamfer",
+                "mesh_auto_uv"
               ]
             },
             "spec": {

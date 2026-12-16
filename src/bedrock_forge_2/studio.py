@@ -4,18 +4,20 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from typing import Union
 
-from . import animation, animation_compiler, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
+from . import animation, animation_compiler, branch_telemetry, concept, entity_wiring, test_manual, fences, geometry, image_engine, keypoints as kpmod, kit, lod_budget, mesh_compiler, organic, paint, rig as rigmod, solver, spatial, telemetry_collector
 from .gates import fingerprint
 
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo",
-       "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch")
+       "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+       *mesh_compiler.MESH_OPS)
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
@@ -165,6 +167,8 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return out_paths
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"))
+    if op in mesh_compiler.MESH_OPS:
+        return [model_path(spec.get("model"))]
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
     paths = [rig_path(name)]
     if op == "build_organic_mesh":
@@ -992,10 +996,14 @@ def _run_branch(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     targets("run_branch", spec)  # validates shape and step ops
     results: List[Dict[str, Any]] = []
     for n, st in enumerate(steps):
+        t0 = time.monotonic()
         try:
             plan = HANDLERS[st["op"]](ws, _spec(st.get("spec") or {}))
         except Exception as e:
+            branch_telemetry.record(ws.root, f"studio_{st['op']}", ok=False, latency_ms=(time.monotonic() - t0) * 1000,
+                                    fault_code=branch_telemetry.fault_code_of(e, "HANDLER"), step=n)
             raise type(e)(f"branch step {n} ({st.get('op')}): {e}") from e
+        branch_telemetry.record(ws.root, f"studio_{st['op']}", ok=True, latency_ms=(time.monotonic() - t0) * 1000, step=n)
         ws.apply(plan.writes)
         results.append({"op": st["op"], **{k: v for k, v in plan.result.items() if k in ("rig", "file", "ok", "revision", "cubes", "textures")}})
     return Plan({"steps": results, "steps_run": len(results)}, {})
@@ -1353,6 +1361,20 @@ def _refine_detail_passes(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"rig": rig_name, "passes_completed": passes, "cubes": geo_res["cubes"], "animations": anim_res["animations"]}, writes)
 
 
+def _mesh_op(op: str) -> Callable[["Workspace", Dict[str, Any]], Plan]:
+    def handler(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+        name = _name(spec.get("model"), "model")
+        rel = model_path(name)
+        doc = json.loads(ws.read_text(rel)) if ws.exists(rel) else None
+        try:
+            new_doc, summary = mesh_compiler.run(op, doc, spec, name)
+        except mesh_compiler.MeshError as e:
+            raise ValueError(str(e)) from e
+        return Plan({"model": name, "file": rel, **summary, "fingerprint": fingerprint(new_doc),
+                     "next": "audit via model_validate -> render_rig_views -> visual_gate_check"}, {rel: json.dumps(new_doc, indent=2) + "\n"})
+    return handler
+
+
 def _anim_keyframe_track(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     def _ov_read(rel: str) -> str:
         if not ws.exists(rel):
@@ -1390,6 +1412,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "anim_keyframe_track": _anim_keyframe_track, "anim_procedural_cycle": _anim_procedural_cycle, "anim_controller_graph": _anim_controller_graph,
     "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
+    **{m: _mesh_op(m) for m in mesh_compiler.MESH_OPS},
 }
 
 

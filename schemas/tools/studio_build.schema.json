@@ -38,7 +38,11 @@
           "extract_keypoints",
           "budget_lod",
           "collect_telemetry",
-          "run_branch"
+          "run_branch",
+          "mesh_mirror",
+          "mesh_extrude_taper",
+          "mesh_bevel_chamfer",
+          "mesh_auto_uv"
         ]
       },
       "spec": {

@@ -453,7 +453,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -511,6 +511,10 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `anim_keyframe_track` | Compile explicit bone keyframe tracks (rotation, position, scale) into 1.10.0 .animation.json after validating bones against .geo.json. |
 | `anim_procedural_cycle` | Deterministically generate cyclical keyframe math (continuous_spin, hover_bob, oscillate, drag_lag, overshoot_envelope) into 1.10.0 .animation.json. |
 | `anim_controller_graph` | Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON. |
+| `mesh_bevel_chamfer` | Generate a stepped / chamfered hull or armour plate from width, height, depth and chamfer_size (no hand-computed cube offsets). |
+| `mesh_extrude_taper` | Generate a multi-segment tapered / bent bone chain (tail, horn, limb, wing finger) along one axis; every segment overlaps its parent. |
+| `mesh_mirror` | Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept. |
+| `mesh_auto_uv` | Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
@@ -1578,6 +1582,287 @@ At least one of: `modules`, `rows`.
           "transitions": []
         }
       }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `mesh_bevel_chamfer`
+
+**When:** Generate a stepped / chamfered hull or armour plate from width, height, depth and chamfer_size (no hand-computed cube offsets).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `bone` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `width` | number | yes |  | >= 0.01, <= 512 |
+| `height` | number | yes |  | >= 0.01, <= 512 |
+| `depth` | number | yes |  | >= 0.01, <= 512 |
+| `parent` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `origin` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `chamfer_size` | number |  | 0.0 | >= 0, <= 256 |
+| `chamfer_steps` | integer |  | 1 | >= 1, <= 4 |
+| `edges` | `vertical` \| `all` |  | "vertical" |  |
+| `pivot` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `rotation` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `joint_limits` | object |  |  | explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `model` | string | yes |
+| `bones_added` | array[string] (1..1) | yes |
+| `cubes_added` | integer | yes |
+| `cubes` | integer | yes |
+| `chamfer_size` | number |  |
+| `chamfer_steps` | integer |  |
+| `edges` | string |  |
+| `texture` | array[integer] (2..2) | yes |
+| `file` | string | yes |
+| `fingerprint` | string |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Cubes of one bone never overlap (staircase strips, and stepped caps for edges='all').
+- chamfer_size < half of width/depth (and of height for 'all'); each step >= 0.25 px.
+- origin defaults to a footprint centred on x/z with the base on y = 0; pivot defaults to the bounds centre.
+
+**Failure traps**
+
+- chamfer_size too large.
+- Missing parent in a non-empty model.
+- New plate floating free of the body (model_validate floating parts).
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<model>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "mesh_bevel_chamfer",
+    "spec": {
+      "model": "wyvern",
+      "bone": "body",
+      "width": 12,
+      "height": 8,
+      "depth": 20,
+      "chamfer_size": 2,
+      "chamfer_steps": 2
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `mesh_extrude_taper`
+
+**When:** Generate a multi-segment tapered / bent bone chain (tail, horn, limb, wing finger) along one axis; every segment overlaps its parent.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `bone` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `length` | number | yes |  | >= 0.01, <= 512 |
+| `start_size` | number \| array[number] (2..2) | yes |  | cross-section size, or [a, b] for the two axes perpendicular to the chain |
+| `parent` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `start` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `axis` | `+x` \| `-x` \| `+y` \| `-y` \| `+z` \| `-z` |  | "+y" |  |
+| `segments` | integer |  | 4 | >= 1, <= 16 |
+| `end_size` | number \| array[number] (2..2) |  |  | cross-section size, or [a, b] for the two axes perpendicular to the chain |
+| `taper_curve` | `linear` \| `ease_in` \| `ease_out` \| `smooth` \| number |  |  |  |
+| `bend_deg` | number |  | 0.0 | >= -720, <= 720 |
+| `bend_axis` | `x` \| `y` \| `z` |  |  |  |
+| `overlap` | number |  | 0.5 | >= 0, <= 64 |
+| `joint_limits` | object |  |  | explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `model` | string | yes |
+| `bones_added` | array[string] (1..16) | yes |
+| `cubes_added` | integer | yes |
+| `cubes` | integer | yes |
+| `axis` | string | yes |
+| `texture` | array[integer] (2..2) | yes |
+| `file` | string | yes |
+| `fingerprint` | string |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Bones are <bone>_1..<bone>_n, each parented to the previous; the first to spec.parent.
+- Child pivot sits inside the parent cube (kinematic audit, 0.5 px).
+- Consecutive cross-sections differ by >= 0.004 px so side planes never coincide.
+- Segments default to joint_limits role 'limb' (see joint_limits.py).
+
+**Failure traps**
+
+- Chain axis equal to bend_axis.
+- Missing parent in a non-empty model (DETACHED_HIERARCHY).
+- Bounds beyond 768 px.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<model>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "mesh_extrude_taper",
+    "spec": {
+      "model": "wyvern",
+      "bone": "wing_left",
+      "parent": "body",
+      "start": [
+        6,
+        4,
+        0
+      ],
+      "axis": "+x",
+      "length": 12,
+      "segments": 4,
+      "start_size": 3,
+      "end_size": 1,
+      "bend_deg": 30
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `mesh_mirror`
+
+**When:** Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `bones` | array[string `^[a-z][a-z0-9_]{0,31}$`] (1..64) |  |  |  |
+| `side` | `left` \| `right` |  |  |  |
+| `about` | number |  | 0.0 | >= -512, <= 512 |
+| `overwrite` | boolean |  | false |  |
+| `uv_flip` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `model` | string | yes |
+| `bones_added` | array[string] (1..64) | yes |
+| `cubes_added` | integer | yes |
+| `cubes` | integer | yes |
+| `texture` | array[integer] (2..2) | yes |
+| `file` | string | yes |
+| `fingerprint` | string |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Negates X origin / pivot (about spec.about), flips rotation y and z, allocates a fresh non-overlapping box UV per mirrored cube.
+- uv_flip=true also sets cube mirror=true (texture-shared mirror); Battery D flags that on left/right bones (MIRROR_INFLATE_TRAP), so it is off by default.
+- New cubes end >= 0.002 px from every other cube's face planes (COPLANAR_Z_FIGHT).
+- Mirrored parent is re-pointed; a missing counterpart is a DETACHED_HIERARCHY refusal.
+
+**Failure traps**
+
+- Bone without a _left / _right token.
+- Target bone already exists (MIRROR_TARGET_EXISTS) unless overwrite=true.
+- Parent has no mirrored counterpart.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<model>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "mesh_mirror",
+    "spec": {
+      "model": "wyvern",
+      "side": "left"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `mesh_auto_uv`
+
+**When:** Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `texture_width` | integer |  |  | >= 16, <= 2048 |
+| `texture_height` | integer |  |  | >= 16, <= 2048 |
+| `mode` | `repack` \| `fill` |  | "repack" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `model` | string | yes |
+| `mode` | string | yes |
+| `cubes_placed` | integer | yes |
+| `cubes` | integer |  |
+| `texture` | array[integer] (2..2) | yes |
+| `uv_out_of_bounds` | integer | yes |
+| `uv_overlap` | integer | yes |
+| `file` | string | yes |
+| `fingerprint` | string |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Both texture_width and texture_height = fixed atlas (UV_OUT_OF_BOUNDS refusal when it cannot hold the cubes); none = smallest power of two <= 2048.
+- 'repack' re-allocates every cube (repaint afterwards); 'fill' only places cubes without a UV and keeps painted ones.
+- Output is audited with the same rectangles geometry.validate uses.
+
+**Failure traps**
+
+- Fixed atlas too small.
+- Cube with per-face UV (only box UV is managed).
+- Model not found.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<model>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "mesh_auto_uv",
+    "spec": {
+      "model": "wyvern",
+      "texture_width": 128,
+      "texture_height": 128
     },
     "project": "demo_mob"
   }

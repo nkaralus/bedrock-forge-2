@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .forge2/
 *.mcaddon
+showcase_output/.forge_bus.sqlite*
+showcase_output/*/.forge_bus.sqlite*
