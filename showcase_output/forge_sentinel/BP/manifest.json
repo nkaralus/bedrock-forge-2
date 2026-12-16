@@ -1,0 +1,58 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "forge_sentinel BP",
+    "description": "forge_sentinel",
+    "uuid": "74bc1048-b730-544b-a069-3f536732e5ee",
+    "version": [
+      0,
+      1,
+      1
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "88ae3487-8727-5adf-bc67-0496a65bbc8e",
+      "version": [
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "84fcf2d3-d79d-550c-84c9-8065719f34fc",
+      "entry": "scripts/main.js",
+      "version": [
+        0,
+        1,
+        1
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "9f9eaa70-b933-593b-b417-8a4cf8599b84",
+      "version": [
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.8.0"
+    },
+    {
+      "module_name": "@minecraft/server-ui",
+      "version": "2.1.0"
+    }
+  ]
+}

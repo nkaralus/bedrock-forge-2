@@ -321,7 +321,7 @@ def run_with_worker(
     stop_other_workers(WORKER_PORTS, keep_port=None)
     ticket_id = f"{bus_worker}:{port}:{time.monotonic_ns()}"
     check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s)
-    vram_before = vram_used_mb()
+    vram_before = active_gpu_process_vram_mb()
     FORGE_BUS.acquire_worker(bus_worker)
     try:
         start_worker(spec, port, llama_exe=llama_exe)
@@ -333,7 +333,7 @@ def run_with_worker(
                 stop_worker(port)
                 if isinstance(proc, subprocess.Popen) and proc.poll() is None:
                     raise ResourceTripwireError(f"WORKER_STILL_ALIVE: llama-server PID {proc.pid} on port {port} not terminated")
-                vram_after = vram_used_mb()
+                vram_after = active_gpu_process_vram_mb()
                 if vram_before is not None and vram_after is not None and (vram_after - vram_before) != 0:
                     raise ResourceTripwireError(
                         f"VRAM_DELTA_NONZERO: process VRAM delta {vram_after - vram_before} MB != 0 MB"

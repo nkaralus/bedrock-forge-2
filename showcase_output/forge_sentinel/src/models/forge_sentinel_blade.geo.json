@@ -1,0 +1,40 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.forge_sentinel_blade",
+        "texture_width": 32,
+        "texture_height": 32
+      },
+      "bones": [
+        {
+          "name": "blade",
+          "pivot": [
+            0.0,
+            1.0,
+            -6.5
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -0.5,
+                0.0,
+                -10.0
+              ],
+              "size": [
+                1.0,
+                2.0,
+                7.0
+              ],
+              "uv": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+entity.forge:forge_sentinel.name=Forge Sentinel
+item.spawn_egg.entity.forge:forge_sentinel.name=Spawn Forge Sentinel
+item.forge:test_manual=Forge Test Manual

@@ -1,0 +1,8 @@
+{
+  "format_version": "1.16.100",
+  "minecraft:texture_set": {
+    "color": "forge_sentinel",
+    "metalness_emissive_roughness": "forge_sentinel_mer",
+    "normal": "forge_sentinel_normal"
+  }
+}

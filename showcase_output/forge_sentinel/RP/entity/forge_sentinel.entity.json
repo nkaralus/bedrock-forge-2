@@ -1,0 +1,36 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "forge:forge_sentinel",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/forge_sentinel"
+      },
+      "geometry": {
+        "default": "geometry.forge_sentinel"
+      },
+      "render_controllers": [
+        "controller.render.default"
+      ],
+      "animations": {
+        "idle": "animation.forge_sentinel.idle",
+        "walk": "animation.forge_sentinel.walk"
+      },
+      "scripts": {
+        "animate": [
+          "idle",
+          {
+            "walk": "query.modified_move_speed > 0.1"
+          }
+        ]
+      },
+      "spawn_egg": {
+        "base_color": "#3a4a5e",
+        "overlay_color": "#9fd4ff"
+      }
+    }
+  }
+}

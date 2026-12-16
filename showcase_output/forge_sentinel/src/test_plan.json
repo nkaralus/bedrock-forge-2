@@ -1,0 +1,9 @@
+{
+  "forge:forge_sentinel": {
+    "checklist": [
+      "Spawn Forge Sentinel (Creative > Spawn Eggs, or Spawn test mobs in this menu) -> check the 3D limbs and PBR shading",
+      "Walk around it and watch the idle/walk animation"
+    ],
+    "summary": "Forge Sentinel: articulated 3D mob with PBR shading and idle, walk animations."
+  }
+}

@@ -61,6 +61,8 @@ def test_run_with_worker_swaps_and_stops_in_finally(tmp_path: Path, monkeypatch:
 
     monkeypatch.setattr(worker_manager, "start_worker", fake_start)
     monkeypatch.setattr(worker_manager, "stop_worker", spy_stop)
+    monkeypatch.setattr(worker_manager, "free_ram_mb", lambda: 8192)
+    monkeypatch.setattr(worker_manager, "active_gpu_process_vram_mb", lambda: 0)
 
     def boom(url: str) -> None:
         assert url == "http://127.0.0.1:8081"

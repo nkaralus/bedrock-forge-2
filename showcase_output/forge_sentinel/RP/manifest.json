@@ -1,0 +1,32 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "forge_sentinel RP",
+    "description": "forge_sentinel",
+    "uuid": "9f9eaa70-b933-593b-b417-8a4cf8599b84",
+    "version": [
+      0,
+      1,
+      1
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "1fd56ae8-927e-512d-b14b-da4cc26a0f29",
+      "version": [
+        0,
+        1,
+        1
+      ]
+    }
+  ],
+  "capabilities": [
+    "pbr"
+  ]
+}

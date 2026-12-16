@@ -1,0 +1,9 @@
+{
+  "resource_pack_name": "forge",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "forge_test_manual": {
+      "textures": "textures/items/forge_test_manual"
+    }
+  }
+}

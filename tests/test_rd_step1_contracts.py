@@ -110,9 +110,8 @@ def test_worker_manager_ram_vram_tripwire_and_zero_delta(tmp_path, monkeypatch):
     gguf = tmp_path / "deepseek-r1-14b.gguf"
     gguf.write_bytes(b"GGUF")
     monkeypatch.setattr(worker_manager, "free_ram_mb", lambda: 8192)
-    monkeypatch.setattr(worker_manager, "active_gpu_process_vram_mb", lambda: 0)
-    vram_seq = iter([100, 350])
-    monkeypatch.setattr(worker_manager, "vram_used_mb", lambda: next(vram_seq))
+    vram_seq = iter([0, 0, 250])  # preflight=0, before=0, after=250
+    monkeypatch.setattr(worker_manager, "active_gpu_process_vram_mb", lambda: next(vram_seq))
 
     class _DummyProc:
         pid = 99999

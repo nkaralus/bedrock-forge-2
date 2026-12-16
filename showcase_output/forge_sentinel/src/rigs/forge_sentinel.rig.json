@@ -1,0 +1,196 @@
+{
+  "animations": [],
+  "mesh_mode": "voxel",
+  "motion_points": [],
+  "name": "forge_sentinel",
+  "parts": [
+    {
+      "id": "torso",
+      "inflate": 0.0,
+      "min": [
+        -4.0,
+        12.0,
+        -2.0
+      ],
+      "pivot": [
+        0.0,
+        12.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        8.0,
+        12.0,
+        4.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    },
+    {
+      "id": "head",
+      "inflate": 0.0,
+      "min": [
+        -4.0,
+        24.0,
+        -4.0
+      ],
+      "parent": "torso",
+      "pivot": [
+        0.0,
+        24.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        8.0,
+        8.0,
+        8.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    },
+    {
+      "id": "arm_l",
+      "inflate": 0.0,
+      "min": [
+        4.0,
+        12.0,
+        -2.0
+      ],
+      "parent": "torso",
+      "pivot": [
+        6.0,
+        22.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    },
+    {
+      "id": "arm_r",
+      "inflate": 0.0,
+      "min": [
+        -8.0,
+        12.0,
+        -2.0
+      ],
+      "mirror_of": "arm_l",
+      "parent": "torso",
+      "pivot": [
+        -6.0,
+        22.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    },
+    {
+      "id": "leg_l",
+      "inflate": 0.0,
+      "min": [
+        0.0,
+        0.0,
+        -2.0
+      ],
+      "parent": "torso",
+      "pivot": [
+        2.0,
+        12.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    },
+    {
+      "id": "leg_r",
+      "inflate": 0.0,
+      "min": [
+        -4.0,
+        0.0,
+        -2.0
+      ],
+      "mirror_of": "leg_l",
+      "parent": "torso",
+      "pivot": [
+        -2.0,
+        12.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "subdivide": [
+        1,
+        1,
+        1
+      ],
+      "taper_to": "top"
+    }
+  ],
+  "revision": 0
+}
