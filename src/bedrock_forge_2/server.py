@@ -392,7 +392,8 @@ def render_rig_views(
 
     def commit(res: Dict[str, Any]) -> Dict[str, Any]:
         Ledger(root).record("render_rig_views", fp, "structural", f"{res['cubes']} cubes ({mode})")
-        return {**res, "fingerprint": fp, "sheet": sheet_rel}
+        return {**res, "defect_code": render.normalize_defect_code(res.get("defect_code")),
+                "fingerprint": fp, "sheet": sheet_rel}
     return json.dumps(_bus.run(frame, paths=(model_file,), fs_op="read", fs_root=root, handler=handler,
                                commit=commit))
 

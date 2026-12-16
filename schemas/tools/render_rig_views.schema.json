@@ -105,6 +105,18 @@
         "type": "integer",
         "minimum": 0
       },
+      "defect_code": {
+        "type": "string",
+        "enum": [
+          "CLEAN",
+          "AABB_INTERSECTION",
+          "COPLANAR_Z_FIGHT",
+          "VIEWPORT_BOUNDS_CLIP",
+          "DETACHED_HIERARCHY",
+          "EYE_RELIEF_VIOLATION"
+        ],
+        "default": "CLEAN"
+      },
       "fingerprint": {
         "type": "string",
         "maxLength": 300

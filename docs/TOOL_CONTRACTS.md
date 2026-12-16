@@ -146,6 +146,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `views` | array[string] (0..*) |  |
 | `bbox` | object | yes |
 | `cubes` | integer | yes |
+| `defect_code` | `CLEAN` \| `AABB_INTERSECTION` \| `COPLANAR_Z_FIGHT` \| `VIEWPORT_BOUNDS_CLIP` \| `DETACHED_HIERARCHY` \| `EYE_RELIEF_VIOLATION` |  |
 | `fingerprint` | string | yes |
 
 **Invariants**

@@ -38,6 +38,48 @@ UV_CORNERS: Dict[str, Tuple[int, int, int]] = {
 FACE_NAMES = {(0, 1, 3, 2): "west", (4, 6, 7, 5): "east", (0, 4, 5, 1): "down", (2, 3, 7, 6): "up",
               (0, 2, 6, 4): "north", (1, 5, 7, 3): "south"}
 
+DEFECT_CODES: Tuple[str, ...] = (
+    "CLEAN",
+    "AABB_INTERSECTION",
+    "COPLANAR_Z_FIGHT",
+    "VIEWPORT_BOUNDS_CLIP",
+    "DETACHED_HIERARCHY",
+    "EYE_RELIEF_VIOLATION",
+)
+
+CODE_ALIASES: Dict[str, str] = {
+    "OK": "CLEAN",
+    "PASS": "CLEAN",
+    "NONE": "CLEAN",
+    "NO_DEFECT": "CLEAN",
+    "Z_FIGHT": "COPLANAR_Z_FIGHT",
+    "Z_FIGHTING": "COPLANAR_Z_FIGHT",
+    "COPLANAR": "COPLANAR_Z_FIGHT",
+    "AABB_OVERLAP": "AABB_INTERSECTION",
+    "INTERSECTION": "AABB_INTERSECTION",
+    "CLIP": "VIEWPORT_BOUNDS_CLIP",
+    "VIEWPORT_CLIP": "VIEWPORT_BOUNDS_CLIP",
+    "BOUNDS_CLIP": "VIEWPORT_BOUNDS_CLIP",
+    "UV_CANVAS_OVERFLOW": "VIEWPORT_BOUNDS_CLIP",
+    "RENDER_BOX_SCALE_CLIP": "VIEWPORT_BOUNDS_CLIP",
+    "DETACHED": "DETACHED_HIERARCHY",
+    "ORPHAN_BONE": "DETACHED_HIERARCHY",
+    "PIVOT_SOCKET_DETACH": "DETACHED_HIERARCHY",
+    "EYE_RELIEF": "EYE_RELIEF_VIOLATION",
+    "FIRST_PERSON_CLIP": "EYE_RELIEF_VIOLATION",
+}
+
+
+def normalize_defect_code(code: Optional[str]) -> str:
+    """Normalize a defect_code or legacy alias into DEFECT_CODES; raise ValueError on unknown code."""
+    if code is None or not str(code).strip():
+        return "CLEAN"
+    key = str(code).strip().upper().replace("-", "_").replace(" ", "_")
+    mapped = CODE_ALIASES.get(key, key)
+    if mapped not in DEFECT_CODES:
+        raise ValueError(f"unknown defect_code {code!r}; expected one of {DEFECT_CODES}")
+    return mapped
+
 
 def _textured_face(sheet: Image.Image, tex: Image.Image, rect: Tuple[int, int, int, int],
                    po: Tuple[float, float], pu: Tuple[float, float], pv: Tuple[float, float],
@@ -168,6 +210,7 @@ def _render_view_grid(
         "cubes": len(cubes),
         "som_legend": som_legend,
         "som_legend_block": som_legend_block,
+        "defect_code": "CLEAN",
     }
 
 

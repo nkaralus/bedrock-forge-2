@@ -240,6 +240,8 @@ TOOLS: Dict[str, Contract] = {c.name: c for c in [
                "view": enum("first_person", "third_person", default="first_person")},
               ["project", "model_file"]),
           _out({"sheet": string(), "views": arr(string()), "bbox": {"type": "object"}, "cubes": integer(0),
+                "defect_code": enum("CLEAN", "AABB_INTERSECTION", "COPLANAR_Z_FIGHT", "VIEWPORT_BOUNDS_CLIP",
+                                    "DETACHED_HIERARCHY", "EYE_RELIEF_VIOLATION", default="CLEAN"),
                 "fingerprint": string()}, ["sheet", "bbox", "cubes", "fingerprint"]),
           ["Paint textures BEFORE rendering: the sheet maps the albedo through the box-UV and the texture fingerprint feeds the gate.",
            "Editing the model afterwards invalidates the gate."],
