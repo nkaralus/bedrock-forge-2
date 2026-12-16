@@ -15,7 +15,7 @@ from . import animation, animation_compiler, branch_telemetry, concept, entity_w
 from .gates import fingerprint
 
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
-       "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo",
+       "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part",
        "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
        *mesh_compiler.MESH_OPS)
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
@@ -144,7 +144,10 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     if op == "extract_keypoints":
         return [keypoints_path(spec.get("name"))]
     if op == "collect_telemetry":
-        return [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
+        out_t = [f"{TELEMETRY_DIR}/frames.jsonl", f"{TELEMETRY_DIR}/summary.json"]
+        if bool(spec.get("emit_reporter", False)):
+            out_t.append("BP/scripts/telemetry_reporter.js")
+        return out_t
     if op == "compile_entity":
         return entity_paths(spec.get("name") or spec.get("rig")) + [f"{entity_wiring.CONTROLLER_DIR}/{_name(spec.get('name') or spec.get('rig'), 'name')}.animation_controllers.json"] + (MANUAL_PATHS if spec.get("manual", True) else [])
     if op == "refine_detail_passes":
@@ -172,6 +175,11 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
             ent_file = str(spec.get("entity_file") or f"{rp_dir}/entity/{ent}.entity.json")
             out_paths.append(fences.safe_rel(ent_file))
         return out_paths
+    if op == "compile_geo_archetype":
+        n = _name(spec.get("name") or spec.get("rig"), "name")
+        return [rig_path(n), model_path(spec.get("out") or n)]
+    if op == "compile_geo_part":
+        return [model_path(spec.get("model") or spec.get("rig"))]
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"), backend=str(spec.get("backend", "procedural")))
     if op in mesh_compiler.MESH_OPS:
@@ -465,7 +473,16 @@ def _budget_lod(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
 
 
 def _collect_telemetry(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    writes: Dict[str, Any] = {}
+    if bool(spec.get("emit_reporter", False)):
+        writes["BP/scripts/telemetry_reporter.js"] = telemetry_collector.render_telemetry_reporter_js()
     src = spec.get("source")
+    if src is None and writes:
+        return Plan(
+            {"reporter": "BP/scripts/telemetry_reporter.js",
+             "bus": {"subnet": telemetry_collector.SUBNET, "node": telemetry_collector.NODE}},
+            writes,
+        )
     fences.safe_rel(src)
     if not ws.exists(src):
         raise FileNotFoundError(f"telemetry source {src!r} not found in the project")
@@ -479,9 +496,12 @@ def _collect_telemetry(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         raise ValueError(f"no valid telemetry frames in {src!r} ({got['dropped']} records dropped)")
     summary = telemetry_collector.summarize(frames, float(spec.get("budget_ms", 5.0)))
     summary["dropped"] = got["dropped"]
-    return Plan({"frames": len(frames), "dropped": got["dropped"], "bus": {"subnet": telemetry_collector.SUBNET, "node": telemetry_collector.NODE},
+    writes[rel] = telemetry_collector.dumps_jsonl(frames)
+    writes[f"{TELEMETRY_DIR}/summary.json"] = json.dumps(summary, indent=2) + "\n"
+    return Plan({"frames": len(frames), "dropped": got["dropped"],
+                 "bus": {"subnet": telemetry_collector.SUBNET, "node": telemetry_collector.NODE},
                  "summary": summary},
-                {rel: telemetry_collector.dumps_jsonl(frames), f"{TELEMETRY_DIR}/summary.json": json.dumps(summary, indent=2) + "\n"})
+                writes)
 
 
 def _place_points(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
@@ -677,6 +697,89 @@ def _compile(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
                  "fingerprint": fingerprint(model),
                  "next": "model_validate -> render_rig_views -> visual_gate_check -> export_model"},
                 {out: json.dumps(model, indent=2) + "\n"})
+
+
+def _compile_geo_archetype(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Assemble a verified parametric rig + compiled .geo.json from a template archetype."""
+    name = _name(spec.get("name") or spec.get("rig"), "name")
+    archetype = str(spec.get("archetype") or spec.get("template") or "biped")
+    kind = str(spec.get("kind") or "entity")
+    if kind not in geometry.KIND_LIMITS:
+        raise ValueError(f"kind must be one of {sorted(geometry.KIND_LIMITS)}")
+    params = dict(spec.get("params") or {})
+    if "scale" in spec:
+        params["scale"] = float(spec["scale"])
+    rig_plan = _create_rig(ws, {
+        "name": name,
+        "template": archetype,
+        "params": params,
+        "overwrite": bool(spec.get("overwrite", True)),
+    })
+    r_rel = rig_path(name)
+    rig = rigmod.load_rig(json.loads(rig_plan.writes[r_rel]))
+    model = build_model(rig, {"identifier": spec.get("identifier") or f"geometry.{name}"})
+    norm = mesh_compiler.normalize_compiled_skeleton(model, kind=kind)
+    coplanar_nudges, coplanar_clamps = mesh_compiler.settle_all_coplanar(model)
+    if coplanar_nudges > 0 or norm["cubes_clamped"] > 0:
+        mesh_compiler.repack_uv(mesh_compiler.geo_of(model))
+    rb = mesh_compiler.clamp_render_box(model)
+    rep = geometry.validate(model, kind)
+    if not rep.ok:
+        raise ValueError("compiled archetype failed validation: " + "; ".join(rep.errors[:5]))
+    kin = spatial.rig_kinematic_audit(model, joint_tolerance=float(spec.get("joint_tolerance", 0.5)))
+    if not kin["ok"]:
+        raise ValueError("compiled archetype failed kinematic audit: " + "; ".join(kin["errors"][:5]))
+    r_rel = rig_path(name)
+    m_rel = model_path(spec.get("out") or name)
+    return Plan(
+        {"rig": name, "archetype": archetype, "file": m_rel, "rig_file": r_rel, "cubes": rep.cubes, "bounds": rep.bounds,
+         "skeleton_normalized": norm, "coplanar_nudges": coplanar_nudges, "coplanar_clamps": coplanar_clamps,
+         "render_box_clamped": rb["clamped"], "fingerprint": fingerprint(model)},
+        {r_rel: rigmod.dumps(rig), m_rel: json.dumps(model, indent=2) + "\n"},
+    )
+
+
+def _compile_geo_part(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Add or update a structured parametric bone/part in src/models/<model>.geo.json."""
+    mname = _name(spec.get("model") or spec.get("rig"), "model")
+    rel = model_path(mname)
+    doc = json.loads(ws.read_text(rel)) if ws.exists(rel) else mesh_compiler.new_model(mname)
+    geo = mesh_compiler.geo_of(doc)
+    bone_name = _name(spec.get("bone"), "bone")
+    parent = spec.get("parent")
+    if parent is not None:
+        parent = _name(parent, "parent")
+    origin = [float(x) for x in (spec.get("origin") or [0.0, 0.0, 0.0])]
+    size = [float(x) for x in (spec.get("size") or [4.0, 4.0, 4.0])]
+    if len(origin) != 3 or len(size) != 3:
+        raise ValueError("origin and size must be 3-element vectors")
+    pivot = [float(x) for x in (spec.get("pivot") or [origin[0] + size[0] * 0.5, origin[1], origin[2] + size[2] * 0.5])]
+    cube: Dict[str, Any] = {"origin": origin, "size": size}
+    if spec.get("inflate") is not None:
+        cube["inflate"] = float(spec["inflate"])
+    bone: Dict[str, Any] = {"name": bone_name, "pivot": pivot, "cubes": [cube]}
+    if parent is not None:
+        bone["parent"] = parent
+    if spec.get("rotation") is not None:
+        bone["rotation"] = [float(x) for x in spec["rotation"]]
+    if spec.get("joint_limits") is not None:
+        bone["joint_limits"] = spec["joint_limits"]
+    bones = geo.setdefault("bones", [])
+    replaced = False
+    for idx, existing in enumerate(bones):
+        if existing.get("name") == bone_name:
+            bones[idx] = bone
+            replaced = True
+            break
+    if not replaced:
+        bones.append(bone)
+    norm = mesh_compiler.normalize_compiled_skeleton(doc, kind=str(spec.get("kind") or "entity"))
+    summary = mesh_compiler.finish(doc, [cube], joint_tolerance=float(spec.get("joint_tolerance", 0.5)))
+    return Plan(
+        {"model": mname, "file": rel, "bone": bone_name, "replaced": replaced, "skeleton_normalized": norm,
+         **summary, "fingerprint": fingerprint(doc)},
+        {rel: json.dumps(doc, indent=2) + "\n"},
+    )
 
 
 def _inspect(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
@@ -1444,7 +1547,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
     "anim_keyframe_track": _anim_keyframe_track, "anim_procedural_cycle": _anim_procedural_cycle, "anim_controller_graph": _anim_controller_graph,
-    "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
     **{m: _mesh_op(m) for m in mesh_compiler.MESH_OPS},
 }

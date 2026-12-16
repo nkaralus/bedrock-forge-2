@@ -34,6 +34,8 @@
                 "anim_procedural_cycle",
                 "anim_controller_graph",
                 "compile_geo",
+                "compile_geo_archetype",
+                "compile_geo_part",
                 "paint_pbr",
                 "compile_entity",
                 "compile_item",

@@ -23,12 +23,13 @@
         "minimum": 0.01,
         "maximum": 1000,
         "default": 5
+      },
+      "emit_reporter": {
+        "type": "boolean",
+        "default": false
       }
     },
-    "additionalProperties": false,
-    "required": [
-      "source"
-    ]
+    "additionalProperties": false
   },
   "outputs": {
     "type": "object",

@@ -17,10 +17,71 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 SUBNET = "10.2.2.0/24"
 NODE = "%TelemetryCollector"
 MARK = "FORGE_TEL"
+MARKERS = ("[FORGE_TELEMETRY]", "FORGE_TEL")
 KINDS = ("tick", "ai_state", "friction")
 FRICTION_SIGNALS = ("death", "stuck", "rubber_band", "ui_cancel", "damage_taken", "lag_report")
 MAX_FRAMES = 20000
 _ID = re.compile(r"[a-z][a-z0-9_:.-]{0,63}")
+
+TELEMETRY_REPORTER_JS = """// @minecraft/server 2.x stable telemetry reporter (stable APIs only, zero player names/UUIDs)
+import { system, world } from "@minecraft/server";
+
+const BASE_INTERVAL_TICKS = 20;
+const MAX_INTERVAL_TICKS = 160;
+const BACKOFF_MS = 40;
+
+let intervalTicks = BASE_INTERVAL_TICKS;
+let lastTick = system.currentTick;
+let lastWallMs = Date.now();
+const lastPosByIdx = [];
+
+function emit(payload) {
+  console.warn("[FORGE_TELEMETRY]" + JSON.stringify(payload));
+}
+
+function sample() {
+  const nowTick = system.currentTick;
+  const nowMs = Date.now();
+  const dtTicks = Math.max(1, nowTick - lastTick);
+  const tickMs = Number(((nowMs - lastWallMs) / dtTicks).toFixed(2));
+  lastTick = nowTick;
+  lastWallMs = nowMs;
+
+  const overworld = world.getDimension("overworld");
+  const entities = overworld.getEntities().length;
+  const players = world.getAllPlayers();
+  let stuckSignals = 0;
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    const loc = p.location;
+    const vel = p.getVelocity();
+    const speed = Math.hypot(vel.x, vel.y, vel.z);
+    const prev = lastPosByIdx[i];
+    if (prev && speed > 0.05) {
+      const moved = Math.hypot(loc.x - prev.x, loc.y - prev.y, loc.z - prev.z);
+      if (moved < 0.01) stuckSignals += 1;
+    }
+    lastPosByIdx[i] = { x: loc.x, y: loc.y, z: loc.z };
+  }
+
+  emit({ v: 1, kind: "tick", tick: nowTick, ms: tickMs, entities, players: players.length });
+  if (stuckSignals > 0) {
+    emit({ v: 1, kind: "friction", tick: nowTick, signal: "stuck", value: stuckSignals });
+  }
+
+  intervalTicks = tickMs > BACKOFF_MS
+    ? Math.min(MAX_INTERVAL_TICKS, intervalTicks * 2)
+    : BASE_INTERVAL_TICKS;
+  system.runTimeout(sample, intervalTicks);
+}
+
+system.runTimeout(sample, BASE_INTERVAL_TICKS);
+"""
+
+
+def render_telemetry_reporter_js() -> str:
+    return TELEMETRY_REPORTER_JS
 
 
 class TelemetryError(ValueError):
@@ -42,7 +103,8 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
         return None
     kind = rec["kind"]
     if kind == "tick":
-        ms, ent = _num(rec.get("ms"), 0, 10_000), rec.get("entities", 0)
+        raw_ms = rec.get("ms") if "ms" in rec else rec.get("tick_ms")
+        ms, ent = _num(raw_ms, 0, 10_000), rec.get("entities", 0)
         if ms is None or isinstance(ent, bool) or not isinstance(ent, int) or not 0 <= ent <= 1_000_000:
             return None
         body = {"ms": ms, "entities": ent}
@@ -60,8 +122,9 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
         sig, val = rec.get("signal"), _num(rec.get("value", 1), -1e9, 1e9)
         if sig not in FRICTION_SIGNALS or val is None:
             return None
+        # Never store UUIDs or raw player_name PII; strip `player` on [FORGE_TELEMETRY] frames
         body = {"signal": sig, "value": val}
-        if isinstance(rec.get("player"), str) and _ID.fullmatch(rec["player"]):
+        if not rec.get("_no_pii") and isinstance(rec.get("player"), str) and _ID.fullmatch(rec["player"]):
             body["player"] = rec["player"]
     return {"kind": kind, "tick": tick, **body}
 
@@ -78,8 +141,9 @@ def parse_records(text: str) -> Tuple[List[Dict[str, Any]], int]:
         except json.JSONDecodeError:
             pass
     for line in text.splitlines():
-        if MARK in line:
-            line = line.split(MARK, 1)[1]
+        matched_marker = next((m for m in MARKERS if m in line), None)
+        if matched_marker is not None:
+            line = line.split(matched_marker, 1)[1]
         elif not line.lstrip().startswith("{"):
             continue
         i = line.find("{")
@@ -87,7 +151,10 @@ def parse_records(text: str) -> Tuple[List[Dict[str, Any]], int]:
             bad += 1
             continue
         try:
-            recs.append(json.loads(line[i:]))
+            obj = json.loads(line[i:])
+            if matched_marker == "[FORGE_TELEMETRY]" and isinstance(obj, dict):
+                obj["_no_pii"] = True
+            recs.append(obj)
         except json.JSONDecodeError:
             bad += 1
     return recs, bad

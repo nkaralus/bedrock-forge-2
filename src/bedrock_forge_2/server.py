@@ -334,11 +334,14 @@ def render_rig_views(
     project: Project,
     model_file: ModelFile,
     kind: Kind = "block",
-    mode: Annotated[Literal["views", "anim_strip"], Field(description="Render mode: 'views' (FRONT/SIDE/TOP/ISO) or 'anim_strip' (0%/25%/50%/75% key-pose sheet).")] = "views",
+    mode: Annotated[Literal["views", "anim_strip", "turntable", "held_pose"], Field(description="Render mode: 'views', 'anim_strip', 'turntable', or 'held_pose'.")] = "views",
     anim_file: Annotated[Optional[str], Field(description="Optional project-relative .animation.json path for mode='anim_strip'.")] = None,
     anim_name: Annotated[Optional[str], Field(description="Optional animation name inside anim_file for mode='anim_strip'.")] = None,
+    frames: Annotated[Literal[4, 8], Field(description="Turntable frame count (4 or 8) for mode='turntable'.")] = 4,
+    hand: Annotated[Literal["main_hand", "off_hand"], Field(description="Hand slot for mode='held_pose'.")] = "main_hand",
+    view: Annotated[Literal["first_person", "third_person"], Field(description="Camera framing for mode='held_pose'.")] = "first_person",
 ) -> str:
-    """Render the Set-of-Mark 2x2 sheet (FRONT, RIGHT, BACK, TOP) or 4-frame anim_strip (0%/25%/50%/75%) and record the render gate.
+    """Render the Set-of-Mark sheet (views, anim_strip, turntable, or held_pose) and record the render gate.
 
     WHEN TO USE: after model_validate passes; export_model refuses without it.
     DO NOT USE: on an invalid model (the gate is not recorded) or to judge quality (use visual_gate_check).
@@ -349,7 +352,13 @@ def render_rig_views(
     model = _load(root, model_file)
     fp = _project_fp(root, model)
     frame = _bus.frame("render_views", "%RigRenderer")
-    sheet_rel = f".forge2/renders/{fp}_anim.png" if mode == "anim_strip" else f".forge2/renders/{fp}.png"
+    suffix = {
+        "views": "",
+        "anim_strip": "_anim",
+        "turntable": f"_turntable_{frames}",
+        "held_pose": f"_held_{hand}_{view}",
+    }[mode]
+    sheet_rel = f".forge2/renders/{fp}{suffix}.png"
 
     def handler() -> Dict[str, Any]:
         rep = geometry.validate(model, kind)
@@ -375,6 +384,10 @@ def render_rig_views(
                 raise FileNotFoundError(f"animation file not found for anim_strip: {af}")
             anim_doc = json.loads(af.read_text(encoding="utf-8"))
             return render.render_anim_strip(model, anim_doc, root / sheet_rel, anim_name=anim_name, texture=tex)
+        if mode == "turntable":
+            return render.render_turntable(model, root / sheet_rel, frames=frames, elevation_deg=25.0, texture=tex)
+        if mode == "held_pose":
+            return render.render_held_pose(model, root / sheet_rel, hand=hand, view=view, texture=tex)
         return render.render_sheet(model, root / sheet_rel, texture=tex)
 
     def commit(res: Dict[str, Any]) -> Dict[str, Any]:
@@ -657,7 +670,7 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
                           "mesh_mirror", "mesh_extrude_taper", "mesh_bevel_chamfer", "mesh_auto_uv"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "

@@ -489,16 +489,17 @@ def normalize_compiled_skeleton(doc: Dict[str, Any], kind: str = "entity") -> Di
 
 
 def clamp_render_box(doc: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensure visible_bounds_width/height/offset enclose all cubes with a 1 px safety margin (VIEWPORT_BOUNDS_CLIP-safe)."""
+    """Ensure visible_bounds_width/height/offset enclose all cubes (including rotated world corners, VIEWPORT_BOUNDS_CLIP-safe)."""
     geo = geo_of(doc)
-    cubes = [c for _b, c in geometry.cubes_of(geo)]
-    if not cubes:
+    world_rows = [(b, c, pts) for b, c, pts in geometry.cube_world_corners(geo) if pts]
+    if not world_rows:
         return {"clamped": False}
     clip = geometry.inspect_viewport_bounds_clip(doc, scale=1.0)
     if clip is None:
         return {"clamped": False}
-    mins = [min(float(c["origin"][k]) for c in cubes) for k in range(3)]
-    maxs = [max(float(c["origin"][k]) + float(c["size"][k]) for c in cubes) for k in range(3)]
+    aabbs = [geometry.aabb_of_corners(pts) for _b, _c, pts in world_rows]
+    mins = [min(b[k] for b in aabbs) for k in range(3)]
+    maxs = [max(b[k + 3] for b in aabbs) for k in range(3)]
     cx = (mins[0] + maxs[0]) * 0.5
     cy = (mins[1] + maxs[1]) * 0.5
     cz = (mins[2] + maxs[2]) * 0.5

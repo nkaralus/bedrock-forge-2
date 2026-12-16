@@ -4,12 +4,14 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Tuple, TypeVar
 
 from . import os_profile
 
@@ -23,7 +25,15 @@ ROLE_PORTS: Dict[str, int] = {
     "router": 8082,
 }
 
+MIN_FREE_RAM_MB = 3584      # 3.5 GB pre-flight RAM floor (16 GB system ceiling)
+MAX_ACTIVE_VRAM_MB = 512    # 512 MB active GPU process VRAM ceiling before loading heavy model
 _ACTIVE_PROCS: Dict[int, subprocess.Popen[bytes]] = {}
+_FIFO_QUEUE: Deque[str] = deque()
+_FIFO_LOCK = threading.Lock()
+
+
+class ResourceTripwireError(RuntimeError):
+    """Raised when pre-flight RAM/VRAM ceilings or post-job 0 MB VRAM delta checks fail."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +138,97 @@ def match_model(role_or_model: str, inventory: Dict[str, ModelSpec]) -> Tuple[Mo
     raise ValueError(f"no model matching {role_or_model!r} in inventory: {sorted(inventory)}")
 
 
+def free_ram_mb() -> Optional[int]:
+    """Available host RAM in MiB, or None when it cannot be read."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return int(stat.ullAvailPhys // (1024 * 1024))
+        except Exception:
+            return None
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except OSError:
+        return None
+    return None
+
+
+def active_gpu_process_vram_mb() -> Optional[int]:
+    """Sum of active GPU compute-process VRAM in MiB from nvidia-smi, or None if unavailable."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=used_memory", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if out.returncode != 0:
+            return None
+        total = 0
+        for line in out.stdout.strip().splitlines():
+            s = line.strip()
+            if s and s.isdigit():
+                total += int(s)
+        return total
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def check_preflight_resources(
+    ticket_id: str,
+    *,
+    min_free_ram_mb: int = MIN_FREE_RAM_MB,
+    max_active_vram_mb: int = MAX_ACTIVE_VRAM_MB,
+    fifo_wait_s: float = 0.0,
+) -> Dict[str, Optional[int]]:
+    """Enforce Phase 2.4 RAM/VRAM pre-flight tripwire with FIFO queue serialization."""
+    with _FIFO_LOCK:
+        _FIFO_QUEUE.append(ticket_id)
+    try:
+        deadline = time.monotonic() + max(0.0, fifo_wait_s)
+        while True:
+            with _FIFO_LOCK:
+                is_head = bool(_FIFO_QUEUE and _FIFO_QUEUE[0] == ticket_id)
+            ram = free_ram_mb()
+            proc_vram = active_gpu_process_vram_mb()
+            ram_ok = ram is None or ram >= min_free_ram_mb
+            vram_ok = proc_vram is None or proc_vram <= max_active_vram_mb
+            if is_head and ram_ok and vram_ok:
+                return {"free_ram_mb": ram, "active_vram_mb": proc_vram}
+            if time.monotonic() >= deadline:
+                if not ram_ok:
+                    raise ResourceTripwireError(
+                        f"RAM_TRIPWIRE: free host RAM {ram} MB < {min_free_ram_mb} MB ceiling"
+                    )
+                if not vram_ok:
+                    raise ResourceTripwireError(
+                        f"VRAM_TRIPWIRE: active GPU process VRAM {proc_vram} MB > {max_active_vram_mb} MB ceiling"
+                    )
+                raise ResourceTripwireError(f"FIFO_QUEUE_TIMEOUT: {ticket_id} still waiting behind {_FIFO_QUEUE[0]}")
+            time.sleep(0.1)
+    finally:
+        with _FIFO_LOCK:
+            if ticket_id in _FIFO_QUEUE:
+                _FIFO_QUEUE.remove(ticket_id)
+
+
 def vram_used_mb() -> Optional[int]:
     """Total GPU memory in use (MiB) from nvidia-smi, or None when it cannot be read."""
     try:
@@ -211,17 +312,31 @@ def run_with_worker(
     keep_alive: bool = False,
     models_dir: Optional[Path] = None,
     llama_exe: Optional[Path] = None,
+    fifo_wait_s: float = 0.0,
 ) -> T:
     from .forge_bus import FORGE_BUS
     inventory = discover_models(models_dir)
     spec, port = match_model(role_or_model, inventory)
     bus_worker = "%Gemma26B" if port == 8081 else ("%DeepSeek14B" if "deepseek" in spec.name.lower() else "%Qwen8B")
     stop_other_workers(WORKER_PORTS, keep_port=None)
+    ticket_id = f"{bus_worker}:{port}:{time.monotonic_ns()}"
+    check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s)
+    vram_before = vram_used_mb()
     FORGE_BUS.acquire_worker(bus_worker)
     try:
         start_worker(spec, port, llama_exe=llama_exe)
         return fn(f"http://127.0.0.1:{port}")
     finally:
-        if not keep_alive:
-            stop_worker(port)
-        FORGE_BUS.release_worker(bus_worker)
+        try:
+            if not keep_alive:
+                proc = _ACTIVE_PROCS.get(port)
+                stop_worker(port)
+                if isinstance(proc, subprocess.Popen) and proc.poll() is None:
+                    raise ResourceTripwireError(f"WORKER_STILL_ALIVE: llama-server PID {proc.pid} on port {port} not terminated")
+                vram_after = vram_used_mb()
+                if vram_before is not None and vram_after is not None and (vram_after - vram_before) != 0:
+                    raise ResourceTripwireError(
+                        f"VRAM_DELTA_NONZERO: process VRAM delta {vram_after - vram_before} MB != 0 MB"
+                    )
+        finally:
+            FORGE_BUS.release_worker(bus_worker)

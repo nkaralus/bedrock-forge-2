@@ -2394,6 +2394,238 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "compile_geo_archetype"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "rig": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "archetype": {
+                "type": "string",
+                "enum": [
+                  "biped",
+                  "quadruped",
+                  "hull"
+                ],
+                "default": "biped"
+              },
+              "template": {
+                "type": "string",
+                "enum": [
+                  "biped",
+                  "quadruped",
+                  "hull"
+                ],
+                "default": "biped"
+              },
+              "scale": {
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 4.0,
+                "default": 1.0
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "block",
+                  "entity"
+                ],
+                "default": "entity"
+              },
+              "identifier": {
+                "type": "string",
+                "pattern": "^geometry\\.[a-z0-9_.]{1,64}$"
+              },
+              "overwrite": {
+                "type": "boolean",
+                "default": true
+              },
+              "joint_tolerance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8,
+                "default": 0.5
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "compile_geo_part"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "bone": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "rig": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "parent": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+              },
+              "origin": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -4096,
+                  "maximum": 4096
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+              },
+              "size": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -4096,
+                  "maximum": 4096
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+              },
+              "pivot": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -4096,
+                  "maximum": 4096
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+              },
+              "rotation": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -4096,
+                  "maximum": 4096
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+              },
+              "inflate": {
+                "type": "number",
+                "minimum": -8,
+                "maximum": 8,
+                "default": 0.0
+              },
+              "joint_limits": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "hinge",
+                      "limb",
+                      "free_rotor",
+                      "fixed"
+                    ],
+                    "default": "limb"
+                  },
+                  "axes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "x",
+                        "y",
+                        "z"
+                      ]
+                    },
+                    "maxItems": 3
+                  },
+                  "min": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -360,
+                      "maximum": 360
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "max": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -360,
+                      "maximum": 360
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "additionalProperties": false,
+                "description": "explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "block",
+                  "entity"
+                ],
+                "default": "entity"
+              },
+              "joint_tolerance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8,
+                "default": 0.5
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "bone"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "paint_pbr"
           },
           "spec": {

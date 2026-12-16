@@ -25,6 +25,8 @@
     "compile_building",
     "compile_entity",
     "compile_geo",
+    "compile_geo_archetype",
+    "compile_geo_part",
     "compile_item",
     "concept_art",
     "create_rig",

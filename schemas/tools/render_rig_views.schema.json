@@ -4,7 +4,7 @@
   "title": "render_rig_views",
   "tool": "render_rig_views",
   "op": null,
-  "when": "After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate.",
+  "when": "After model_validate passes: render the Set-of-Mark sheet (views, anim_strip, turntable, or held_pose) and record the render gate.",
   "inputs": {
     "type": "object",
     "properties": {
@@ -31,7 +31,9 @@
         "type": "string",
         "enum": [
           "views",
-          "anim_strip"
+          "anim_strip",
+          "turntable",
+          "held_pose"
         ],
         "default": "views"
       },
@@ -50,6 +52,30 @@
           "null"
         ],
         "maxLength": 128
+      },
+      "frames": {
+        "type": "integer",
+        "enum": [
+          4,
+          8
+        ],
+        "default": 4
+      },
+      "hand": {
+        "type": "string",
+        "enum": [
+          "main_hand",
+          "off_hand"
+        ],
+        "default": "main_hand"
+      },
+      "view": {
+        "type": "string",
+        "enum": [
+          "first_person",
+          "third_person"
+        ],
+        "default": "first_person"
       }
     },
     "additionalProperties": false,

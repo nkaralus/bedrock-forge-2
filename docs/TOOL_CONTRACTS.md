@@ -13,7 +13,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 |---|---|
 | [`project_init`](#project_init) | Once, at the start of a new add-on: create BP/RP manifests and src/models. |
 | [`model_validate`](#model_validate) | After every edit to a model and before render_rig_views: geometry, UV, floating-part and detail checks. |
-| [`render_rig_views`](#render_rig_views) | After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate. |
+| [`render_rig_views`](#render_rig_views) | After model_validate passes: render the Set-of-Mark sheet (views, anim_strip, turntable, or held_pose) and record the render gate. |
 | [`visual_gate_check`](#visual_gate_check) | After render_rig_views on the current model version: deterministic quality checks, then the vision reviewer. |
 | [`export_model`](#export_model) | After render_rig_views: copy the model to RP/models/entity/<export_name>.geo.json. |
 | [`package_pack`](#package_pack) | Last step: zip BP and RP into dist/<project>-<version>.mcaddon once every exported model has a visual pass. |
@@ -122,7 +122,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 ### `render_rig_views`
 
-**When:** After model_validate passes: render the 2x2 sheet (FRONT, SIDE, TOP, ISO) or 4-frame anim_strip and record the render gate.
+**When:** After model_validate passes: render the Set-of-Mark sheet (views, anim_strip, turntable, or held_pose) and record the render gate.
 
 **Parameters**
 
@@ -131,9 +131,12 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `model_file` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative .geo.json path, e.g. src/models/ship.geo.json |
 | `kind` | `block` \| `entity` |  | "block" |  |
-| `mode` | `views` \| `anim_strip` |  | "views" |  |
+| `mode` | `views` \| `anim_strip` \| `turntable` \| `held_pose` |  | "views" |  |
 | `anim_file` | ['string', 'null'] |  |  | ASCII project-relative path; no drive letters, no '..' |
 | `anim_name` | ['string', 'null'] |  |  | len <= 128 |
+| `frames` | `4` \| `8` |  | 4 |  |
+| `hand` | `main_hand` \| `off_hand` |  | "main_hand" |  |
+| `view` | `first_person` \| `third_person` |  | "first_person" |  |
 
 **Returns**
 
@@ -453,7 +456,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -515,6 +518,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `mesh_extrude_taper` | Generate a multi-segment tapered / bent bone chain (tail, horn, limb, wing finger) along one axis; every segment overlaps its parent. |
 | `mesh_mirror` | Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept. |
 | `mesh_auto_uv` | Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP. |
+| `compile_geo_archetype` | Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull). |
+| `compile_geo_part` | Add or update a structured parametric bone/part in src/models/<model>.geo.json with parent-pivot and joint_limits normalization. |
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
@@ -1869,6 +1874,136 @@ At least one of: `modules`, `rows`.
 }
 ```
 
+### studio_build op `compile_geo_archetype`
+
+**When:** Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `archetype` | `biped` \| `quadruped` \| `hull` |  | "biped" |  |
+| `template` | `biped` \| `quadruped` \| `hull` |  | "biped" |  |
+| `scale` | number |  | 1.0 | >= 0.25, <= 4.0 |
+| `kind` | `block` \| `entity` |  | "entity" |  |
+| `identifier` | string `^geometry\.[a-z0-9_.]{1,64}$` |  |  |  |
+| `overwrite` | boolean |  | true |  |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `rig` | string | yes |
+| `archetype` | string | yes |
+| `file` | string | yes |
+| `rig_file` | string | yes |
+| `cubes` | integer | yes |
+| `fingerprint` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Deterministic single-step archetype rig + .geo.json compilation with skeleton normalization, COPLANAR_EPSILON settle, and render-box clamp.
+
+**Failure traps**
+
+- Unknown archetype template.
+- Block bounds > 30 px when kind=block.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/rigs/<name>.rig.json`, `src/models/<name>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_geo_archetype",
+    "spec": {
+      "name": "scout",
+      "archetype": "biped",
+      "kind": "entity"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_geo_part`
+
+**When:** Add or update a structured parametric bone/part in src/models/<model>.geo.json with parent-pivot and joint_limits normalization.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `bone` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `model` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `rig` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `parent` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>) |
+| `origin` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `size` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `pivot` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `rotation` | vec3 `[x, y, z]` |  |  | [x, y, z] in Bedrock model px; +X east, +Y up, +Z south |
+| `inflate` | number |  | 0.0 | >= -8, <= 8 |
+| `joint_limits` | object |  |  | explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it |
+| `kind` | `block` \| `entity` |  | "entity" |  |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `model` | string | yes |
+| `file` | string | yes |
+| `bone` | string | yes |
+| `cubes` | integer | yes |
+| `fingerprint` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Normalizes pivot, enforces non-zero cube size (>= 0.005), allocates UV with 1 px margin, and audits hierarchy.
+
+**Failure traps**
+
+- Missing parent bone (DETACHED_HIERARCHY).
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `src/models/<model>.geo.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_geo_part",
+    "spec": {
+      "bone": "crest",
+      "model": "bob",
+      "origin": [
+        -1.0,
+        16.0,
+        -2.0
+      ],
+      "size": [
+        2.0,
+        2.0,
+        4.0
+      ]
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
 ### studio_build op `paint_pbr`
 
 **When:** After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face.
@@ -2535,9 +2670,10 @@ At least one of: `views`, `keypoints`.
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `source` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative path; no drive letters, no '..' |
+| `source` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` |  |  | ASCII project-relative path; no drive letters, no '..' |
 | `append` | boolean |  | false |  |
 | `budget_ms` | number |  | 5 | >= 0.01, <= 1000 |
+| `emit_reporter` | boolean |  | false |  |
 
 **Returns**
 

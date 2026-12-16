@@ -5,6 +5,7 @@ Conventions: +X EAST, +Y UP, +Z SOUTH; a model's FRONT faces -Z. Supports rotate
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -92,8 +93,15 @@ def render_locus_zoom(sheet_path: Path, out_path: Path, *, size: int = 320) -> s
     return str(out_path)
 
 
-def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture: Optional[Image.Image] = None) -> Dict[str, Any]:
-    """With `texture` (RGBA albedo) every face is mapped through its box-UV, so reviewers see the real surface."""
+def _render_view_grid(
+    model: Dict[str, Any],
+    out_path: Path,
+    panels: List[Tuple[str, Callable[[float, float, float], Tuple[float, float, float]]]],
+    *,
+    cols: int = 2,
+    cell: int = 320,
+    texture: Optional[Image.Image] = None,
+) -> Dict[str, Any]:
     geo = geometry_of(model)
     cube_rows = [(n, c, pts) for n, c, pts in cube_world_corners(geo) if pts]
     cubes: List[Tuple[str, Corners]] = [(n, pts) for n, _, pts in cube_rows]
@@ -107,12 +115,13 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
     ext = {"w": max(b[3] for b in allb) - min(b[0] for b in allb),
            "h": max(b[4] for b in allb) - min(b[1] for b in allb),
            "d": max(b[5] for b in allb) - min(b[2] for b in allb)}
+    rows = max(1, (len(panels) + cols - 1) // cols)
     font = ImageFont.load_default()
-    sheet = Image.new("RGB", (cell * 2, cell * 2), (216, 218, 220))
+    sheet = Image.new("RGB", (cell * cols, cell * rows), (216, 218, 220))
     d = ImageDraw.Draw(sheet)
     pad, top = 28, 22
-    for idx, (title, proj) in enumerate(VIEWS.items()):
-        ox, oy = (idx % 2) * cell, (idx // 2) * cell
+    for idx, (title, proj) in enumerate(panels):
+        ox, oy = (idx % cols) * cell, (idx // cols) * cell
         pts = [proj(*c)[:2] for _, cs in cubes for c in cs]
         x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
         y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
@@ -146,7 +155,7 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
         d.text((ox + 6, oy + 4), f"[{idx + 1}] {title}", fill=(0, 0, 0), font=font)
         d.text((ox + 6, oy + cell - 14), f"W{ext['w']:g} H{ext['h']:g} D{ext['d']:g}  +X EAST +Y UP +Z SOUTH",
                fill=(0, 0, 0), font=font)
-        for t in range(0, int(x1 - x0) + 1, max(1, int((x1 - x0) // 8) or 1)):  # metric ticks along the bottom edge
+        for t in range(0, int(x1 - x0) + 1, max(1, int((x1 - x0) // 8) or 1)):
             tx = px(x0 + t, y1)[0]
             d.line([(tx, oy + cell - 24), (tx, oy + cell - 18)], fill=(0, 0, 0))
     out_path = Path(out_path)
@@ -154,12 +163,90 @@ def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture
     sheet.save(out_path)
     return {
         "sheet": out_path.name,
-        "views": list(VIEWS),
+        "views": [t for t, _ in panels],
         "bbox": ext,
         "cubes": len(cubes),
         "som_legend": som_legend,
         "som_legend_block": som_legend_block,
     }
+
+
+def _orbit_proj(azimuth_deg: float, elevation_deg: float) -> Callable[[float, float, float], Tuple[float, float, float]]:
+    az = math.radians(azimuth_deg)
+    el = math.radians(elevation_deg)
+    ca, sa = math.cos(az), math.sin(az)
+    ce, se = math.cos(el), math.sin(el)
+
+    def proj(x: float, y: float, z: float) -> Tuple[float, float, float]:
+        xr = x * ca - z * sa
+        zr = x * sa + z * ca
+        yr = y * ce - zr * se
+        depth = y * se + zr * ce
+        return (-xr, -yr, depth)
+
+    return proj
+
+
+def render_sheet(model: Dict[str, Any], out_path: Path, cell: int = 320, texture: Optional[Image.Image] = None) -> Dict[str, Any]:
+    """With `texture` (RGBA albedo) every face is mapped through its box-UV, so reviewers see the real surface."""
+    return _render_view_grid(model, out_path, list(VIEWS.items()), cols=2, cell=cell, texture=texture)
+
+
+def render_turntable(
+    model: Dict[str, Any],
+    out_path: Path,
+    *,
+    frames: int = 4,
+    elevation_deg: float = 25.0,
+    cell: int = 320,
+    texture: Optional[Image.Image] = None,
+) -> Dict[str, Any]:
+    """Render a 4-frame (0/90/180/270) or 8-frame turntable sheet at fixed elevation (default 25 deg)."""
+    if frames not in (4, 8):
+        raise ValueError(f"turntable frames must be 4 or 8, got {frames}")
+    step = 360 // frames
+    panels = [(f"AZ {i * step} EL {int(elevation_deg)}", _orbit_proj(i * step, elevation_deg)) for i in range(frames)]
+    res = _render_view_grid(model, out_path, panels, cols=2 if frames == 4 else 4, cell=cell, texture=texture)
+    res["frames"] = frames
+    res["elevation_deg"] = float(elevation_deg)
+    return res
+
+
+def render_held_pose(
+    model: Dict[str, Any],
+    out_path: Path,
+    *,
+    hand: str = "main_hand",
+    view: str = "first_person",
+    cell: int = 320,
+    texture: Optional[Image.Image] = None,
+) -> Dict[str, Any]:
+    """Render a held-pose sheet (main_hand/off_hand, first_person/third_person) with z <= -2.5 eye-relief check."""
+    if hand not in ("main_hand", "off_hand"):
+        raise ValueError(f"hand must be 'main_hand' or 'off_hand', got {hand!r}")
+    if view not in ("first_person", "third_person"):
+        raise ValueError(f"view must be 'first_person' or 'third_person', got {view!r}")
+    geo = geometry_of(model)
+    all_pts = [pt for _n, _c, pts in cube_world_corners(geo) for pt in pts]
+    if not all_pts:
+        raise ValueError("nothing to render: model has no cubes")
+    max_z = max(pt[2] for pt in all_pts)
+    if view == "first_person" and max_z > -2.5:
+        raise ValueError(
+            f"EYE_RELIEF_VIOLATION: first_person held_pose requires z <= -2.5 (max_z={round(max_z, 4)})"
+        )
+    az_base = -25.0 if hand == "main_hand" else 25.0
+    panels = [
+        (f"{hand.upper()} {view.upper()} POV", _orbit_proj(az_base, 12.0)),
+        (f"{hand.upper()} SIDE", _orbit_proj(az_base + 90.0, 10.0)),
+        (f"{hand.upper()} TOP", _orbit_proj(az_base, 75.0)),
+        (f"{hand.upper()} ISO", _orbit_proj(az_base + 45.0, 25.0)),
+    ]
+    res = _render_view_grid(model, out_path, panels, cols=2, cell=cell, texture=texture)
+    res["hand"] = hand
+    res["view"] = view
+    res["eye_relief_z_max"] = round(max_z, 4)
+    return res
 
 
 def render_anim_strip(

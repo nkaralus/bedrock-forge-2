@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_geo_part",
+  "title": "studio_build:compile_geo_part",
+  "tool": "studio_build",
+  "op": "compile_geo_part",
+  "when": "Add or update a structured parametric bone/part in src/models/<model>.geo.json with parent-pivot and joint_limits normalization.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "bone": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+      },
+      "model": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "parent": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII bone name, 1-32 chars (generated chain bones add _<n>)"
+      },
+      "origin": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "size": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "pivot": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "rotation": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -4096,
+          "maximum": 4096
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+      },
+      "inflate": {
+        "type": "number",
+        "minimum": -8,
+        "maximum": 8,
+        "default": 0.0
+      },
+      "joint_limits": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "hinge",
+              "limb",
+              "free_rotor",
+              "fixed"
+            ],
+            "default": "limb"
+          },
+          "axes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            },
+            "maxItems": 3
+          },
+          "min": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "max": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "additionalProperties": false,
+        "description": "explicit rotation envelope in degrees; pose fuzzing sweeps the joint only inside it"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "block",
+          "entity"
+        ],
+        "default": "entity"
+      },
+      "joint_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "bone"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "bone": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "model",
+      "file",
+      "bone",
+      "cubes",
+      "fingerprint",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Normalizes pivot, enforces non-zero cube size (>= 0.005), allocates UV with 1 px margin, and audits hierarchy."
+  ],
+  "failure_traps": [
+    "Missing parent bone (DETACHED_HIERARCHY)."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_geo_part",
+      "spec": {
+        "bone": "crest",
+        "model": "bob",
+        "origin": [
+          -1.0,
+          16.0,
+          -2.0
+        ],
+        "size": [
+          2.0,
+          2.0,
+          4.0
+        ]
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/models/<model>.geo.json"
+  ]
+}

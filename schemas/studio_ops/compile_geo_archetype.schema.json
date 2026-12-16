@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_geo_archetype",
+  "title": "studio_build:compile_geo_archetype",
+  "tool": "studio_build",
+  "op": "compile_geo_archetype",
+  "when": "Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "rig": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "archetype": {
+        "type": "string",
+        "enum": [
+          "biped",
+          "quadruped",
+          "hull"
+        ],
+        "default": "biped"
+      },
+      "template": {
+        "type": "string",
+        "enum": [
+          "biped",
+          "quadruped",
+          "hull"
+        ],
+        "default": "biped"
+      },
+      "scale": {
+        "type": "number",
+        "minimum": 0.25,
+        "maximum": 4.0,
+        "default": 1.0
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "block",
+          "entity"
+        ],
+        "default": "entity"
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^geometry\\.[a-z0-9_.]{1,64}$"
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": true
+      },
+      "joint_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "rig": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "archetype": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "rig_file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "cubes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "fingerprint": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "rig",
+      "archetype",
+      "file",
+      "rig_file",
+      "cubes",
+      "fingerprint",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Deterministic single-step archetype rig + .geo.json compilation with skeleton normalization, COPLANAR_EPSILON settle, and render-box clamp."
+  ],
+  "failure_traps": [
+    "Unknown archetype template.",
+    "Block bounds > 30 px when kind=block."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_geo_archetype",
+      "spec": {
+        "name": "scout",
+        "archetype": "biped",
+        "kind": "entity"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "src/rigs/<name>.rig.json",
+    "src/models/<name>.geo.json"
+  ]
+}

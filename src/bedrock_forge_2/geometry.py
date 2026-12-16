@@ -275,14 +275,28 @@ def inspect_viewport_bounds_clip(model: Dict[str, Any], *, scale: float = 1.0) -
         min_by, max_by = oy * 16.0 - fh * 8.0, oy * 16.0 + fh * 8.0
         min_bz, max_bz = oz * 16.0 - fw * 8.0, oz * 16.0 + fw * 8.0
         bounds = ((min_bx, max_bx), (min_by, max_by), (min_bz, max_bz))
+        # Use rotated world corners (1:1 with model_validate and render_rig_views)
+        corners_map: Dict[Tuple[str, int], Tuple[List[float], List[float]]] = {}
+        for bname_c, _c_ref, pts in cube_world_corners(geo):
+            if not pts:
+                continue
+            b_idx = sum(1 for k in corners_map if k[0] == bname_c)
+            bx = aabb_of_corners(pts)
+            corners_map[(bname_c, b_idx)] = (
+                [round(bx[0], 4), round(bx[1], 4), round(bx[2], 4)],
+                [round(bx[3], 4), round(bx[4], 4), round(bx[5], 4)],
+            )
         for bone in geo.get("bones") or []:
             bname = str(bone.get("name") or "bone")
             for cidx, c in enumerate(bone.get("cubes") or []):
                 ori, sz = c.get("origin"), c.get("size")
                 if not (_num3(ori) and _num3(sz)):
                     continue
-                cmin = [round(float(ori[k]), 4) for k in range(3)]
-                cmax = [round(float(ori[k]) + float(sz[k]), 4) for k in range(3)]
+                if (bname, cidx) in corners_map:
+                    cmin, cmax = corners_map[(bname, cidx)]
+                else:
+                    cmin = [round(float(ori[k]), 4) for k in range(3)]
+                    cmax = [round(float(ori[k]) + float(sz[k]), 4) for k in range(3)]
                 overs = [
                     round(max(0.0, max(bounds[k][0] - cmin[k], cmax[k] - bounds[k][1])), 4)
                     for k in range(3)
