@@ -1762,11 +1762,13 @@ At least one of: `modules`, `rows`.
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
 | `model` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
-| `bones` | array[string `^[a-z][a-z0-9_]{0,31}$`] (1..64) |  |  | Optional list of *_left or *_right bone names to mirror (omit to mirror all bones matching spec.side). |
-| `side` | `left` \| `right` |  |  | Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left). |
+| `bones` | array[string `^[a-z][a-z0-9_]{0,31}$`] (1..64) |  |  | List of *_left or *_right bone names to mirror (mutually exclusive with spec.side). |
+| `side` | `left` \| `right` |  |  | Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left; mutually exclusive with spec.bones). |
 | `about` | number |  | 0.0 | >= -512, <= 512 X-axis mirror plane coordinate (default 0.0; mirrors across X only). |
 | `overwrite` | boolean |  | false |  |
 | `uv_flip` | boolean |  | false |  |
+
+Exactly one of: `bones`, `side`.
 
 **Returns**
 

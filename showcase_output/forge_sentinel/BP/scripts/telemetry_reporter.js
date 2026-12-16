@@ -3,7 +3,9 @@ import { system, world } from "@minecraft/server";
 
 const BASE_INTERVAL_TICKS = 20;
 const MAX_INTERVAL_TICKS = 160;
-const BACKOFF_MS = 40;
+const NOMINAL_TICK_MS = 50.0;
+const WALL_TICK_LAG_MS = 55.0;
+const SCRIPT_WARN_MS = 5.0;
 
 let intervalTicks = BASE_INTERVAL_TICKS;
 let lastTick = system.currentTick;
@@ -15,12 +17,12 @@ function emit(payload) {
 }
 
 function sample() {
+  const tStart = Date.now();
   const nowTick = system.currentTick;
-  const nowMs = Date.now();
   const dtTicks = Math.max(1, nowTick - lastTick);
-  const tickMs = Number(((nowMs - lastWallMs) / dtTicks).toFixed(2));
+  const wallTickMs = Number(((tStart - lastWallMs) / dtTicks).toFixed(2));
   lastTick = nowTick;
-  lastWallMs = nowMs;
+  lastWallMs = tStart;
 
   const overworld = world.getDimension("overworld");
   const entities = overworld.getEntities().length;
@@ -40,12 +42,22 @@ function sample() {
     lastPosByIdx[i] = { x: loc.x, y: loc.y, z: loc.z };
   }
 
-  emit({ v: 1, kind: "tick", tick: nowTick, ms: tickMs, entities, players: players.length });
+  const scriptMs = Number((Date.now() - tStart).toFixed(2));
+  emit({
+    v: 1,
+    kind: "tick",
+    tick: nowTick,
+    ms: scriptMs,
+    script_ms: scriptMs,
+    wall_tick_ms: wallTickMs,
+    entities,
+    players: players.length,
+  });
   if (stuckSignals > 0) {
     emit({ v: 1, kind: "friction", tick: nowTick, signal: "stuck", value: stuckSignals });
   }
 
-  intervalTicks = tickMs > BACKOFF_MS
+  intervalTicks = (wallTickMs > WALL_TICK_LAG_MS || scriptMs > SCRIPT_WARN_MS)
     ? Math.min(MAX_INTERVAL_TICKS, intervalTicks * 2)
     : BASE_INTERVAL_TICKS;
   system.runTimeout(sample, intervalTicks);

@@ -154,7 +154,19 @@ def test_telemetry_reporter_and_forge_telemetry_ingest(tmp_path, monkeypatch):
     js_text = js_path.read_text(encoding="utf-8")
     assert "@minecraft/server" in js_text and "-beta" not in js_text
     assert "[FORGE_TELEMETRY]" in js_text
+    assert "NOMINAL_TICK_MS = 50.0" in js_text
+    assert "WALL_TICK_LAG_MS = 55.0" in js_text
+    assert "SCRIPT_WARN_MS = 5.0" in js_text
+    assert "wall_tick_ms: wallTickMs" in js_text
+    assert "script_ms: scriptMs" in js_text
+    assert "BACKOFF_MS" not in js_text
 
     frames_text = (tmp_path / "tel_demo" / "telemetry" / "frames.jsonl").read_text(encoding="utf-8")
     assert "SecretPlayerName" not in frames_text
     assert "1234-5678" not in frames_text
+
+    from bedrock_forge_2 import telemetry_collector
+    split_frame = telemetry_collector.normalize(
+        {"v": 1, "kind": "tick", "tick": 60, "script_ms": 1.8, "wall_tick_ms": 50.2, "entities": 12}
+    )
+    assert split_frame == {"kind": "tick", "tick": 60, "ms": 1.8, "script_ms": 1.8, "wall_tick_ms": 50.2, "entities": 12}

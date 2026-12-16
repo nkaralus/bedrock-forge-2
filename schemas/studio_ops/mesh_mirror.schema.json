@@ -22,7 +22,7 @@
         },
         "minItems": 1,
         "maxItems": 64,
-        "description": "Optional list of *_left or *_right bone names to mirror (omit to mirror all bones matching spec.side)."
+        "description": "List of *_left or *_right bone names to mirror (mutually exclusive with spec.side)."
       },
       "side": {
         "type": "string",
@@ -30,7 +30,7 @@
           "left",
           "right"
         ],
-        "description": "Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left)."
+        "description": "Which side to mirror across X=about ('left' mirrors *_left -> *_right; 'right' mirrors *_right -> *_left; mutually exclusive with spec.bones)."
       },
       "about": {
         "type": "number",
@@ -51,6 +51,18 @@
     "additionalProperties": false,
     "required": [
       "model"
+    ],
+    "oneOf": [
+      {
+        "required": [
+          "bones"
+        ]
+      },
+      {
+        "required": [
+          "side"
+        ]
+      }
     ]
   },
   "outputs": {

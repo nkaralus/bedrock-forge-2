@@ -93,10 +93,14 @@ def _param_table(schema: Dict[str, Any]) -> List[str]:
         note = " ".join(x for x in (_bounds(v), v.get("description", "")) if x).replace("|", "\\|").replace("\n", " ")
         default = json.dumps(v["default"]) if "default" in v else ""
         rows.append(f"| `{k}` | {_type(v)} | {'yes' if k in req else ''} | {default} | {note} |")
-    one_of = [a["required"] for a in schema.get("anyOf", []) if set(a) == {"required"}]
-    if one_of:
+    any_of = [a["required"] for a in schema.get("anyOf", []) if set(a) == {"required"}]
+    if any_of:
         rows.append("")
-        rows.append("At least one of: " + ", ".join("`" + "` + `".join(r) + "`" for r in one_of) + ".")
+        rows.append("At least one of: " + ", ".join("`" + "` + `".join(r) + "`" for r in any_of) + ".")
+    exact_one = [a["required"] for a in schema.get("oneOf", []) if set(a) == {"required"}]
+    if exact_one:
+        rows.append("")
+        rows.append("Exactly one of: " + ", ".join("`" + "` + `".join(r) + "`" for r in exact_one) + ".")
     return rows + [""]
 
 

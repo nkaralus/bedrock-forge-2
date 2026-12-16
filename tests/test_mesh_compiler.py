@@ -270,3 +270,34 @@ def test_default_mirror_output_passes_battery_d_mirror_trap(project):
     ent.mkdir(parents=True, exist_ok=True)
     (ent / "w.geo.json").write_text((project / "src/models/w.geo.json").read_text())
     assert [f for f in issue_hunter.run_battery_d(project, emit=False) if f["code"] == "MIRROR_INFLATE_TRAP"] == []
+
+
+def test_mesh_mirror_oneof_bones_xor_side_clamp(project):
+    from jsonschema import Draft202012Validator
+    from bedrock_forge_2 import contracts as C, studio
+    from bedrock_forge_2.harness import HarnessRejection
+
+    schema = C.OPS["mesh_mirror"].inputs
+    validator = Draft202012Validator(schema)
+    assert list(validator.iter_errors({"model": "w", "side": "left"})) == []
+    assert list(validator.iter_errors({"model": "w", "bones": ["fin_left"]})) == []
+    assert list(validator.iter_errors({"model": "w", "bones": ["fin_left"], "side": "left"}))
+    assert list(validator.iter_errors({"model": "w"}))
+
+    # Harness gate rejects both-supplied and neither-supplied with H_PARAM
+    with pytest.raises(HarnessRejection) as exc_both:
+        sb("demo_ship", "mesh_mirror", {"model": "w", "bones": ["fin_left"], "side": "left"})
+    assert exc_both.value.code == "H_PARAM"
+    with pytest.raises(HarnessRejection) as exc_none:
+        sb("demo_ship", "mesh_mirror", {"model": "w"})
+    assert exc_none.value.code == "H_PARAM"
+
+    # Direct studio handler also enforces XOR and emits a canonical mule.shop_ticket/v1
+    ws = studio.Workspace(project)
+    with pytest.raises(ValueError, match="H_PARAM") as exc_handler:
+        studio.HANDLERS["mesh_mirror"](ws, {"model": "w", "bones": ["fin_left"], "side": "left"})
+    assert "shop_ticket=" in str(exc_handler.value)
+    tkt = json.loads(str(exc_handler.value).split("shop_ticket=", 1)[1])
+    assert tkt["schema"] == "mule.shop_ticket/v1"
+    assert tkt["fault"]["code"] == "H_PARAM"
+    assert tkt["fault"]["layer"] == "L1_CONTRACT"

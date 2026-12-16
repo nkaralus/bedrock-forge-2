@@ -1502,6 +1502,25 @@ def _mesh_op(op: str) -> Callable[["Workspace", Dict[str, Any]], Plan]:
     def handler(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         name = _name(spec.get("model"), "model")
         rel = model_path(name)
+        if op == "mesh_mirror":
+            has_bones = spec.get("bones") is not None
+            has_side = spec.get("side") is not None
+            if has_bones == has_side:
+                from . import wal_bridge
+                msg = "H_PARAM: mesh_mirror requires exactly one of spec.bones or spec.side (mutually exclusive: bones XOR side)"
+                tkt = wal_bridge.build_shop_ticket(
+                    layer="L1_CONTRACT",
+                    gate="H_PARAM",
+                    code="H_PARAM",
+                    message=msg,
+                    root=ws.root,
+                    target_file=rel,
+                    entity_or_bone=name,
+                    measured={"bones": spec.get("bones"), "side": spec.get("side")},
+                    expected_bound="exactly one of spec.bones or spec.side",
+                    next_tool_hint="studio_build(op='mesh_mirror', spec={'model': '<name>', 'side': 'left'})",
+                )
+                raise ValueError(f"{msg} | shop_ticket={json.dumps(tkt)}")
         doc = json.loads(ws.read_text(rel)) if ws.exists(rel) else None
         try:
             new_doc, summary = mesh_compiler.run(op, doc, spec, name)

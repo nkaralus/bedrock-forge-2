@@ -28,7 +28,9 @@ import { system, world } from "@minecraft/server";
 
 const BASE_INTERVAL_TICKS = 20;
 const MAX_INTERVAL_TICKS = 160;
-const BACKOFF_MS = 40;
+const NOMINAL_TICK_MS = 50.0;
+const WALL_TICK_LAG_MS = 55.0;
+const SCRIPT_WARN_MS = 5.0;
 
 let intervalTicks = BASE_INTERVAL_TICKS;
 let lastTick = system.currentTick;
@@ -40,12 +42,12 @@ function emit(payload) {
 }
 
 function sample() {
+  const tStart = Date.now();
   const nowTick = system.currentTick;
-  const nowMs = Date.now();
   const dtTicks = Math.max(1, nowTick - lastTick);
-  const tickMs = Number(((nowMs - lastWallMs) / dtTicks).toFixed(2));
+  const wallTickMs = Number(((tStart - lastWallMs) / dtTicks).toFixed(2));
   lastTick = nowTick;
-  lastWallMs = nowMs;
+  lastWallMs = tStart;
 
   const overworld = world.getDimension("overworld");
   const entities = overworld.getEntities().length;
@@ -65,12 +67,22 @@ function sample() {
     lastPosByIdx[i] = { x: loc.x, y: loc.y, z: loc.z };
   }
 
-  emit({ v: 1, kind: "tick", tick: nowTick, ms: tickMs, entities, players: players.length });
+  const scriptMs = Number((Date.now() - tStart).toFixed(2));
+  emit({
+    v: 1,
+    kind: "tick",
+    tick: nowTick,
+    ms: scriptMs,
+    script_ms: scriptMs,
+    wall_tick_ms: wallTickMs,
+    entities,
+    players: players.length,
+  });
   if (stuckSignals > 0) {
     emit({ v: 1, kind: "friction", tick: nowTick, signal: "stuck", value: stuckSignals });
   }
 
-  intervalTicks = tickMs > BACKOFF_MS
+  intervalTicks = (wallTickMs > WALL_TICK_LAG_MS || scriptMs > SCRIPT_WARN_MS)
     ? Math.min(MAX_INTERVAL_TICKS, intervalTicks * 2)
     : BASE_INTERVAL_TICKS;
   system.runTimeout(sample, intervalTicks);
@@ -103,11 +115,21 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
         return None
     kind = rec["kind"]
     if kind == "tick":
-        raw_ms = rec.get("ms") if "ms" in rec else rec.get("tick_ms")
+        raw_ms = rec.get("ms") if "ms" in rec else (rec.get("script_ms") if "script_ms" in rec else rec.get("tick_ms"))
         ms, ent = _num(raw_ms, 0, 10_000), rec.get("entities", 0)
         if ms is None or isinstance(ent, bool) or not isinstance(ent, int) or not 0 <= ent <= 1_000_000:
             return None
-        body = {"ms": ms, "entities": ent}
+        body: Dict[str, Any] = {"ms": ms, "entities": ent}
+        if "script_ms" in rec:
+            sms = _num(rec["script_ms"], 0, 10_000)
+            if sms is None:
+                return None
+            body["script_ms"] = sms
+        if "wall_tick_ms" in rec:
+            wms = _num(rec["wall_tick_ms"], 0, 100_000)
+            if wms is None:
+                return None
+            body["wall_tick_ms"] = wms
         if "players" in rec:
             pl = rec["players"]
             if isinstance(pl, bool) or not isinstance(pl, int) or not 0 <= pl <= 10_000:
