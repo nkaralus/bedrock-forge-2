@@ -657,9 +657,11 @@ def _compile(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     if kind not in geometry.KIND_LIMITS:
         raise ValueError(f"kind must be one of {sorted(geometry.KIND_LIMITS)}")
     model = build_model(rig, spec)
+    norm = mesh_compiler.normalize_compiled_skeleton(model, kind=kind)
     coplanar_nudges, coplanar_clamps = mesh_compiler.settle_all_coplanar(model)
-    if coplanar_nudges > 0:
+    if coplanar_nudges > 0 or norm["cubes_clamped"] > 0:
         mesh_compiler.repack_uv(mesh_compiler.geo_of(model))
+    rb = mesh_compiler.clamp_render_box(model)
     rep = geometry.validate(model, kind)
     if not rep.ok:
         raise ValueError("compiled model failed validation: " + "; ".join(rep.errors[:5]))
@@ -668,7 +670,8 @@ def _compile(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
         raise ValueError("compiled model failed kinematic audit: " + "; ".join(kin["errors"][:5]))
     out = model_path(spec.get("out") or rig.name)
     return Plan({"rig": rig.name, "file": out, "cubes": rep.cubes, "bounds": rep.bounds, "warnings": rep.warnings,
-                 "coplanar_nudges": coplanar_nudges, "coplanar_clamps": coplanar_clamps,
+                 "skeleton_normalized": norm, "coplanar_nudges": coplanar_nudges, "coplanar_clamps": coplanar_clamps,
+                 "render_box_clamped": rb["clamped"],
                  "texture": [model["minecraft:geometry"][0]["description"]["texture_width"],
                              model["minecraft:geometry"][0]["description"]["texture_height"]],
                  "fingerprint": fingerprint(model),

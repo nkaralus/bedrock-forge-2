@@ -358,7 +358,7 @@ def _plane_hit(a: Cube, b: Cube, same_bone: bool) -> Optional[Tuple[int, float, 
     m2 = [o2[k] + s2[k] for k in range(3)]
     for ax in range(3):
         other = [k for k in range(3) if k != ax]
-        if not all(min(m1[k], m2[k]) - max(o1[k], o2[k]) > 0.001 for k in other):
+        if not all(min(m1[k], m2[k]) - max(o1[k], o2[k]) > 0.0004 for k in other):
             continue
         for fa, f1 in enumerate((o1[ax], m1[ax])):
             for f2 in (o2[ax], m2[ax]):
@@ -419,6 +419,73 @@ def settle_all_coplanar(doc: Dict[str, Any]) -> Tuple[int, List[Dict[str, Any]]]
     geo = geo_of(doc)
     all_c = [c for _ref, c in _all_cubes(geo)]
     return settle_coplanar_logged(geo, all_c)
+
+
+MIN_CUBE_DIM = 0.005
+
+
+def normalize_compiled_skeleton(doc: Dict[str, Any], kind: str = "entity") -> Dict[str, Any]:
+    """Normalize pivots, non-zero cube sizes, root-chain connectivity, and joint_limits in a compiled .geo.json."""
+    geo = geo_of(doc)
+    bones = _bones(geo)
+    by_name = {b.get("name"): b for b in bones if isinstance(b.get("name"), str)}
+    pivots_fixed = 0
+    cubes_clamped = 0
+    limits_normalized = 0
+
+    # Verify parent connectivity and detect cycles in the bone hierarchy
+    for b in bones:
+        bname = b.get("name")
+        parent = b.get("parent")
+        if parent is not None:
+            if parent not in by_name:
+                raise MeshError("DETACHED_HIERARCHY", f"bone {bname!r} references missing parent {parent!r}")
+            seen = {bname}
+            cur = parent
+            while cur is not None:
+                if cur in seen:
+                    raise MeshError("DETACHED_HIERARCHY", f"bone hierarchy cycle detected at {cur!r}")
+                seen.add(cur)
+                cur = by_name[cur].get("parent") if cur in by_name else None
+
+        # Normalize pivot to finite 3-float vector
+        piv = b.get("pivot")
+        if not (isinstance(piv, list) and len(piv) == 3 and all(isinstance(v, (int, float)) and math.isfinite(float(v)) for v in piv)):
+            cubes = b.get("cubes") or []
+            if cubes and isinstance(cubes[0].get("origin"), list) and isinstance(cubes[0].get("size"), list):
+                o0, s0 = cubes[0]["origin"], cubes[0]["size"]
+                b["pivot"] = [_r(float(o0[k]) + float(s0[k]) * 0.5) for k in range(3)]
+            else:
+                b["pivot"] = [0.0, 0.0, 0.0]
+            pivots_fixed += 1
+
+        # Enforce strict non-zero cube sizes (>= MIN_CUBE_DIM)
+        for c in b.get("cubes") or []:
+            sz = c.get("size")
+            if isinstance(sz, list) and len(sz) == 3:
+                new_sz = list(sz)
+                changed = False
+                for k in range(3):
+                    val = float(sz[k])
+                    if not math.isfinite(val) or val < MIN_CUBE_DIM:
+                        new_sz[k] = MIN_CUBE_DIM
+                        changed = True
+                if changed:
+                    c["size"] = new_sz
+                    cubes_clamped += 1
+
+        # Normalize explicit joint_limits if present
+        if "joint_limits" in b and b["joint_limits"] is not None:
+            b["joint_limits"] = joint_limits.resolve(b["joint_limits"], source="compiled")
+            limits_normalized += 1
+
+    return {
+        "bones": len(bones),
+        "pivots_fixed": pivots_fixed,
+        "cubes_clamped": cubes_clamped,
+        "limits_normalized": limits_normalized,
+        "kind": kind,
+    }
 
 
 def clamp_render_box(doc: Dict[str, Any]) -> Dict[str, Any]:
