@@ -72,9 +72,9 @@
       "addon": "fluid-combat-movement",
       "addon_path": "C:\\Users\\Nkara\\fluid-combat-movement",
       "mcaddon_path": "C:\\Users\\Nkara\\fluid-combat-movement\\dist\\fluid-combat-movement.mcaddon",
-      "mcaddon_sha256": "728c4b8a71b64235bacc420d38f941add0c8bb9e10a644d300f854e28bae0711",
-      "git_commit_sha": "22a2134e271b689f2a10d0053a817f2277d98959",
-      "battery_gate_fingerprint": "e319c402db9fe355103d755dafbbfa1cf5c80e01604b1fc939f1740989fbdf43",
+      "mcaddon_sha256": "55e4a45a155788d06d75532c0273673cfad43e6397e5593deeadbf0910909ac8",
+      "git_commit_sha": "09915a515b4f6f786ce7e9d7d087b09dea6a61de",
+      "battery_gate_fingerprint": "b2660afab9887da8907771b5d61d8a6315d4f15df84c7967125b4e5e3598e15e",
       "battery_counts": {
         "A": 0,
         "C": 0,
@@ -83,7 +83,7 @@
         "F": 0,
         "parity": 0
       },
-      "timestamp": "2026-12-15T05:49:55.093988+00:00"
+      "timestamp": "2026-12-15T06:21:43.358515+00:00"
     }
   }
 }
