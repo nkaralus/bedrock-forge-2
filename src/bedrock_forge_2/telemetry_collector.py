@@ -22,6 +22,7 @@ KINDS = ("tick", "ai_state", "friction")
 FRICTION_SIGNALS = ("death", "stuck", "rubber_band", "ui_cancel", "damage_taken", "lag_report")
 MAX_FRAMES = 20000
 _ID = re.compile(r"[a-z][a-z0-9_:.-]{0,63}")
+_BUCKET_RE = re.compile(r"[a-z0-9_:,.-]{1,32}")
 
 TELEMETRY_REPORTER_JS = """// @minecraft/server 2.x stable telemetry reporter (stable APIs only, zero player names/UUIDs)
 import { system, world } from "@minecraft/server";
@@ -146,6 +147,9 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
             return None
         # Never store UUIDs or raw player_name PII; strip `player` on [FORGE_TELEMETRY] frames
         body = {"signal": sig, "value": val}
+        bucket = rec.get("bucket")
+        if isinstance(bucket, str) and _BUCKET_RE.fullmatch(bucket):
+            body["bucket"] = bucket
         if not rec.get("_no_pii") and isinstance(rec.get("player"), str) and _ID.fullmatch(rec["player"]):
             body["player"] = rec["player"]
     return {"kind": kind, "tick": tick, **body}
@@ -254,4 +258,49 @@ def summarize(frames: Sequence[Dict[str, Any]], budget_ms: float = 5.0) -> Dict[
     out["ai_thrash"] = [{"entity": e, "flips": n} for e, n in sorted(flips.items(), key=lambda kv: -kv[1])[:5]]
     fr = Counter(f["signal"] for f in frames if f["kind"] == "friction")
     out["friction"] = dict(fr.most_common())
+    out["friction_metrics"] = summarize_friction(frames)
     return out
+
+
+def summarize_friction(frames: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Aggregate the 3 Phase 3.5 privacy-safe friction metrics (zero player names/IDs stored)."""
+    death_buckets: Counter[str] = Counter()
+    total_deaths = 0
+    stuck_vals: List[float] = []
+    ui_vals: List[float] = []
+
+    for f in frames:
+        if f.get("kind") != "friction":
+            continue
+        sig = f.get("signal")
+        val = float(f.get("value", 1.0))
+        if sig == "death":
+            total_deaths += 1
+            b = f.get("bucket")
+            if isinstance(b, str) and _BUCKET_RE.fullmatch(b):
+                death_buckets[b] += 1
+        elif sig == "stuck":
+            stuck_vals.append(val)
+        elif sig == "ui_cancel":
+            ui_vals.append(val)
+
+    repeated = [
+        {"bucket": b, "count": n}
+        for b, n in death_buckets.most_common()
+        if n >= 2
+    ]
+    return {
+        "death_hotspots": {
+            "total_deaths": total_deaths,
+            "repeated_buckets": repeated,
+        },
+        "stuck_duration": {
+            "events": len(stuck_vals),
+            "total": round(sum(stuck_vals), 4),
+            "max": round(max(stuck_vals), 4) if stuck_vals else 0.0,
+        },
+        "ui_abandonment": {
+            "events": len(ui_vals),
+            "total": round(sum(ui_vals), 4),
+        },
+    }
