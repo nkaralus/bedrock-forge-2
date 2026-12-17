@@ -92,6 +92,8 @@ def run_ingest(
             "ref": node.ip if node else "10.2.2.17",
         },
         "tick_ms": summary.get("tick_ms"),
+        "wall_tick_ms": summary.get("wall_tick_ms"),
+        "script_ms": summary.get("script_ms"),
         "entities": summary.get("entities"),
         "friction": summary.get("friction"),
         "ai_transitions": summary.get("ai_transitions"),

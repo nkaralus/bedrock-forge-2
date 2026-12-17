@@ -131,6 +131,9 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
             if wms is None:
                 return None
             body["wall_tick_ms"] = wms
+        elif "script_ms" not in rec:
+            # legacy FORGE_TEL emitter (pre wall/script split): `ms` was the observed wall-clock ms per tick
+            body["wall_tick_ms"] = ms
         if "players" in rec:
             pl = rec["players"]
             if isinstance(pl, bool) or not isinstance(pl, int) or not 0 <= pl <= 10_000:
@@ -235,6 +238,10 @@ def summarize(frames: Sequence[Dict[str, Any]], budget_ms: float = 5.0) -> Dict[
     ticks = [f for f in frames if f["kind"] == "tick"]
     ms = [f["ms"] for f in ticks]
     out: Dict[str, Any] = {"frames": len(frames), "tick_samples": len(ticks), "budget_ms": budget_ms}
+    for key in ("wall_tick_ms", "script_ms"):   # None (not 0) when no frame carries the field
+        vals = [f[key] for f in ticks if key in f]
+        out[key] = ({"mean": round(sum(vals) / len(vals), 4), "p95": _pct(vals, 0.95), "max": max(vals), "samples": len(vals)}
+                    if vals else None)
     if ticks:
         peak = max(ticks, key=lambda f: f["ms"])
         over = [f for f in ticks if f["ms"] > budget_ms]

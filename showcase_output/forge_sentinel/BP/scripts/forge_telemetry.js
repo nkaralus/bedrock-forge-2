@@ -3,7 +3,8 @@
 // Writes one `FORGE_TEL {json}` line per sample to the ContentLog. Pull the log into the project, then run
 // studio_build op=collect_telemetry with {"source": "<that file>", "budget_ms": 55}.
 //
-//   tick      {v,kind,tick,ms,entities,players}  every `intervalTicks`; ms = observed wall-clock ms per game tick (50 = nominal)
+//   tick      {v,kind,tick,ms,wall_tick_ms,script_ms,entities,players}  every `intervalTicks`; ms = wall_tick_ms = observed
+//             wall-clock ms per game tick (50 = nominal); script_ms = time this sample itself spent in script
 //   ai_state  {v,kind,tick,entity,from,to}       when your AI code calls reportAiState(entity, state) and the state changed
 //   friction  {v,kind,tick,signal,value,player}  player death, damage_taken, lag_report, or reportFriction(...)
 //
@@ -93,13 +94,11 @@ function countEntities() {
 function measure(now, tick) {
   const ticks = Math.max(1, tick - lastSampleTick);
   const ms = lastSampleMs ? Math.min(10000, Math.max(0, (now - lastSampleMs) / ticks)) : 0;
-  return {
-    kind: "tick",
-    tick,
-    ms: Math.round(ms * 100) / 100,
-    entities: cfg.countEntities ? countEntities() : 0,
-    players: world.getAllPlayers().length,
-  };
+  const wall = Math.round(ms * 100) / 100;
+  const entities = cfg.countEntities ? countEntities() : 0;
+  const players = world.getAllPlayers().length;
+  const scriptMs = Math.round(Math.min(10000, Math.max(0, Date.now() - now)) * 100) / 100; // cost of this sample (the census)
+  return { kind: "tick", tick, ms: wall, wall_tick_ms: wall, script_ms: scriptMs, entities, players };
 }
 
 function flush() {

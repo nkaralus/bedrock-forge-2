@@ -22,6 +22,36 @@ NAME = "forge_sentinel"
 SRC_MODEL = f"src/models/{NAME}.geo.json"
 
 
+PACK_VERSION = [0, 2, 2]  # bumped from the deployed 0.2.1: Bedrock collides on a repeated UUID + version pair
+MIN_ENGINE = [1, 26, 30]  # @minecraft/server 2.8.0 / server-ui 2.1.0 need >= 1.26.30 (preflight)
+LEG_GAP_HALF = 0.4  # px each side of x = 0: a 0.8 px inner-thigh gap (the biped template butts the legs together at x = 0)
+
+
+def open_leg_gap(proj: Path, half: float = LEG_GAP_HALF) -> None:
+    """Move leg_l to x >= half and leg_r to x <= -half, in both the rig and the compiled model, keeping the 4 px outer edges."""
+    rig_p = proj / "src" / "rigs" / f"{NAME}.rig.json"
+    rig = json.loads(rig_p.read_text(encoding="utf-8"))
+    for part in rig["parts"]:
+        if part.get("id") in ("leg_l", "leg_r"):
+            left = part["id"] == "leg_l"
+            width = 4.0 - half
+            part["size"][0] = width
+            part["min"][0] = half if left else -4.0
+            part["pivot"][0] = round((half + width / 2.0) * (1 if left else -1), 4)
+    rig_p.write_text(json.dumps(rig, indent=2) + "\n", encoding="utf-8", newline="\n")
+    geo_p = proj / "src" / "models" / f"{NAME}.geo.json"
+    geo = json.loads(geo_p.read_text(encoding="utf-8"))
+    for bone in geo["minecraft:geometry"][0]["bones"]:
+        if bone.get("name") in ("leg_l", "leg_r"):
+            left = bone["name"] == "leg_l"
+            width = 4.0 - half
+            for cube in bone.get("cubes", []):
+                cube["size"][0] = width
+                cube["origin"][0] = half if left else -4.0
+            bone["pivot"][0] = round((half + width / 2.0) * (1 if left else -1), 4)
+    geo_p.write_text(json.dumps(geo, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def build(root_dir: Path = SHOW) -> Dict[str, Any]:
     os.environ["FORGE2_PROJECTS"] = str(root_dir)
     os.environ.setdefault("BEDROCK_FORGE_AI_FAMILY", "antigravity")
@@ -38,10 +68,10 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
     rp_mf = proj / "RP" / "manifest.json"
     rp_doc = json.loads(rp_mf.read_text(encoding="utf-8"))
     rp_doc["capabilities"] = ["pbr"]
-    rp_doc["header"]["min_engine_version"] = [1, 21, 120]
-    rp_doc["header"]["version"] = [0, 2, 0]
+    rp_doc["header"]["min_engine_version"] = MIN_ENGINE
+    rp_doc["header"]["version"] = PACK_VERSION
     for mod in rp_doc.get("modules") or []:
-        mod["version"] = [0, 2, 0]
+        mod["version"] = PACK_VERSION
     rp_mf.write_text(json.dumps(rp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     def sb(op: str, spec: Dict[str, Any]) -> Dict[str, Any]:
@@ -49,6 +79,7 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
 
     log: Dict[str, Any] = {}
     log["archetype"] = sb("compile_geo_archetype", {"name": NAME, "archetype": "biped", "kind": "entity"})
+    open_leg_gap(proj)
     # Articulated crest + beveled chest reactor + 4-deep left wing/arm chain + pauldron, mirrored to right
     log["part_crest"] = sb("compile_geo_part", {
         "model": NAME, "bone": "crest", "parent": "head",
@@ -119,6 +150,7 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
     log["anim_walk"] = sb("anim_procedural_cycle", {
         "entity": NAME, "animation": "walk", "intent": "oscillate",
         "bones": ["leg_l", "leg_r"], "axis": "x", "amplitude_deg": 24.0, "duration": 1.0,
+        "phase_lag": 0.5,  # leg_r half a cycle behind leg_l: opposite-phase stride (+24 / -24 at 0.25 s, mirrored at 0.75 s)
     })
     log["anim_windup"] = sb("anim_keyframe_track", {
         "entity": NAME, "animation": "windup", "loop": False, "duration": 0.45,
@@ -206,17 +238,17 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
 
     bp_mf = proj / "BP" / "manifest.json"
     bp_doc = json.loads(bp_mf.read_text(encoding="utf-8"))
-    bp_doc["header"]["min_engine_version"] = [1, 21, 120]
-    bp_doc["header"]["version"] = [0, 2, 0]
+    bp_doc["header"]["min_engine_version"] = MIN_ENGINE
+    bp_doc["header"]["version"] = PACK_VERSION
     for mod in bp_doc.get("modules") or []:
-        mod["version"] = [0, 2, 0]
+        mod["version"] = PACK_VERSION
     for dep in bp_doc.get("dependencies") or []:
         if dep.get("module_name") == "@minecraft/server":
             dep["version"] = "2.8.0"
         elif dep.get("module_name") == "@minecraft/server-ui":
             dep["version"] = "2.1.0"
         elif dep.get("uuid") == rp_doc["header"]["uuid"]:
-            dep["version"] = [0, 2, 0]
+            dep["version"] = PACK_VERSION
     bp_mf.write_text(json.dumps(bp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     # Fingerprint-keyed gate sequence

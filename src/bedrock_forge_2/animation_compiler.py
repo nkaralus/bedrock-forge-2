@@ -374,7 +374,10 @@ def compile_procedural_cycle(
             lag_sec = spec.get("lag_sec")
             phase_lag = (float(lag_sec) / duration) if lag_sec is not None else float(spec.get("phase_lag", 0.12))
         else:
-            phase_lag = 0.0
+            # oscillate: every bone swings in phase unless the caller asks for a per-bone offset. phase_lag=0.5 puts
+            # alternate bones in antiphase (leg_l / leg_r walk cycles); only an explicit value is honoured.
+            pl = spec.get("phase_lag")
+            phase_lag = float(pl) if pl is not None else 0.0
         for idx, b in enumerate(bones):
             rframes: Dict[str, List[float]] = {}
             bone_phase = phase_offset - idx * phase_lag
