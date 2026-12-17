@@ -50,7 +50,7 @@ def detect(env: Optional[Mapping[str, str]] = None) -> OsProfile:
 
 
 def gdk_com_mojang_roots(env: Optional[Mapping[str, str]] = None) -> List[Path]:
-    """Dynamically discover GDK com.mojang roots under %APPDATA%\\Minecraft Bedrock\\Users\\*\\games\\com.mojang."""
+    """Dynamically discover GDK com.mojang roots under %APPDATA%\\Minecraft Bedrock\\<users>\\*\\games\\com.mojang."""
     e = os.environ if env is None else env
     appdata = e.get("APPDATA")
     if not appdata:

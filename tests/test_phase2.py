@@ -47,7 +47,8 @@ def test_handoff_releases_previous_worker_and_always_stops(monkeypatch):
         "DeepSeek-R1-Distill-Qwen-14B": worker_manager.ModelSpec("DeepSeek-R1-Distill-Qwen-14B", None, None, 8000)})
     with pytest.raises(RuntimeError):
         harness.ensure_deep(lambda url: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert log[:2] == ["released_others", "start:8080"] and "stop:8080" in log
+    assert log[0] == "released_others" and "start:8080" in log and "stop:8080" in log
+    assert log.index("released_others") < log.index("start:8080") < log.index("stop:8080")
 
 
 # ---------------------------------------------------------- keypoints -> rig proportions

@@ -69,13 +69,28 @@ def test_budget_lod_op_with_rig_tiers_and_adaptive_share(project):
 
 def test_normalize_rejects_malformed_records():
     ok = {"v": 1, "kind": "tick", "tick": 5, "ms": 3.5, "entities": 12}
-    assert tc.normalize(ok) == {"kind": "tick", "tick": 5, "ms": 3.5, "entities": 12}
+    assert tc.normalize(ok) == {"kind": "tick", "tick": 5, "ms": 3.5, "wall_tick_ms": 3.5, "entities": 12}
     for bad in ({**ok, "ms": -1}, {**ok, "ms": float("nan")}, {**ok, "tick": True}, {**ok, "kind": "boom"}, {**ok, "v": 2},
                 {**ok, "entities": 1.5}, {"v": 1, "kind": "ai_state", "tick": 1, "entity": "Zombie!", "from": "a", "to": "b"},
                 {"v": 1, "kind": "friction", "tick": 1, "signal": "nope"}, "text", None):
         assert tc.normalize(bad) is None, bad
     assert tc.normalize({"v": 1, "kind": "ai_state", "tick": 1, "entity": "t:sentinel", "from": "idle", "to": "chase"})["to"] == "chase"
     assert tc.normalize({"v": 1, "kind": "friction", "tick": 1, "signal": "death", "player": "steve"})["value"] == 1.0
+
+
+def test_ingest_live_telemetry_summary_only_no_project(tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import ingest_live_telemetry as ilt
+    log = tmp_path / "ContentLog_test.txt"
+    log.write_text(
+        '[FORGE_TELEMETRY]{"v":1,"kind":"tick","tick":10,"ms":1,"script_ms":1,"wall_tick_ms":42.5,"entities":5,"players":1}\n',
+        encoding="utf-8",
+    )
+    res = ilt.run_ingest("nonexistent_project_xyz", log_file=log, summary_only=True)
+    assert res["ok"] is True and res["summary_only"] is True
+    assert res["frames"] == 1 and res["wall_tick_ms"]["max"] == 42.5 and res["script_ms"]["max"] == 1
 
 
 def test_ingest_contentlog_json_lines_and_array_formats():
@@ -324,7 +339,7 @@ def test_entity_gate_rejects_low_detail_before_asking_the_vision_model(project):
 # ------------------------------------------------------------------ contracts
 
 def test_new_ops_and_grammars_are_contracted():
-    assert len(C.OPS) == 34 and len(C.TOOLS) == 10
+    assert len(C.OPS) == 39 and len(C.TOOLS) == 10
     for op in ("extract_keypoints", "budget_lod", "collect_telemetry"):
         assert op in C.OPS and op in studio.OPS
     assert "telemetry_optimize" in C.TOOLS["forge_guide"].inputs["properties"]["mode"]["enum"]

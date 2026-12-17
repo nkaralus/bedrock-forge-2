@@ -49,10 +49,31 @@ def run_ingest(
     budget_ms: float = 5.0,
     append: bool = False,
     optimize_llm: bool = False,
+    summary_only: bool = False,
 ) -> Dict[str, Any]:
     src_log = Path(log_file) if log_file else find_latest_content_log(log_dir)
     if src_log is None or not src_log.is_file():
         return {"ok": False, "error": "no ContentLog*.txt found", "log_dir": str(log_dir or "")}
+
+    if summary_only:
+        from bedrock_forge_2 import telemetry_collector as tc
+        ingested = tc.ingest(src_log.read_text(encoding="utf-8", errors="ignore"))
+        frames = ingested.get("frames") or []
+        dropped = ingested.get("dropped", 0)
+        summary = tc.summarize(frames, budget_ms=float(budget_ms))
+        return {
+            "ok": True,
+            "summary_only": True,
+            "source_log": str(src_log),
+            "frames": len(frames),
+            "dropped": dropped,
+            "tick_ms": summary.get("tick_ms"),
+            "wall_tick_ms": summary.get("wall_tick_ms"),
+            "script_ms": summary.get("script_ms"),
+            "entities": summary.get("entities"),
+            "friction": summary.get("friction"),
+            "ai_transitions": summary.get("ai_transitions"),
+        }
 
     root = server._root(project)
     rel_src = "telemetry/live_content.log"
@@ -110,6 +131,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--budget-ms", type=float, default=5.0, help="Target tick budget in ms.")
     ap.add_argument("--append", action="store_true", help="Merge with existing telemetry/frames.jsonl.")
     ap.add_argument("--optimize-llm", action="store_true", help="Also run forge_guide(mode='telemetry_optimize') on local LLM.")
+    ap.add_argument("--summary-only", action="store_true", help="Read-only summary without requiring a workspace project.")
     args = ap.parse_args(argv)
     os.environ.setdefault("BEDROCK_FORGE_AI_FAMILY", "antigravity")
     res = run_ingest(
@@ -119,6 +141,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         budget_ms=args.budget_ms,
         append=args.append,
         optimize_llm=args.optimize_llm,
+        summary_only=args.summary_only,
     )
     print(json.dumps(res, indent=2))
     return 0 if res.get("ok") else 1
