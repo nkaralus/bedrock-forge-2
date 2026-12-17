@@ -33,9 +33,8 @@ Environment (all optional): `FORGE2_HOME`, `FORGE2_PROJECTS`, `FORGE2_COM_MOJANG
 ## Plan
 See `ROADMAP.md` (Phases 0-3: extraction, in-house 3D/texture studio, local-AI supervisor and visual gates, in-game telemetry) and `EXTRACTION_PLAN.md` (what moves from `bedrock-forge-mcp`, what stays behind).
 
-## Not built yet
-Held-pose and FPS rendering, texture/PBR tooling, deploy-and-watch playtests. Each returns
-only as a clean tool after its pattern is approved in RAG 2. Cube rotations are not modeled by validate/render yet.
+## Shipped Studio Capabilities
+Held-pose & turntable rendering (`render_rig_views`), deterministic PBR & MERS painting (`paint_pbr`), rotated-cube `validate`/`render` parity, `39` `studio_build` ops (`10/10` MCP tool cap), preflight `API_MIN_ENGINE` & `1.26+` lints, and `ContentLog` telemetry ingestion (`scripts/ingest_live_telemetry.py`, `scripts/verify_content_log.py`). Live `deploy-and-watch` auto-reload remains opt-in.
 
 ## `forge_guide` (Local AI Supervisor)
 Call `forge_guide(task, repo_path="", error_context="", model_role="coder")` at the start of non-trivial tasks or after a gate/test failure to get a RAG 2-grounded execution plan from the local `Qwen` / `DeepSeek` worker with automatic `0 MB` VRAM teardown.
