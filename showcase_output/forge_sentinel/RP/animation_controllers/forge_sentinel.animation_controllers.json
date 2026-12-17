@@ -10,10 +10,17 @@
           ],
           "transitions": [
             {
+              "hurt": "q.hurt_time > 0"
+            },
+            {
+              "windup": "q.has_target && q.is_charging"
+            },
+            {
               "walk": "q.modified_move_speed > 0.1"
             }
           ],
-          "blend_transition": 0.2
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
         },
         "walk": {
           "animations": [
@@ -21,10 +28,59 @@
           ],
           "transitions": [
             {
+              "hurt": "q.hurt_time > 0"
+            },
+            {
+              "windup": "q.has_target && q.is_charging"
+            },
+            {
               "idle": "q.modified_move_speed <= 0.1"
             }
           ],
-          "blend_transition": 0.2
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
+        },
+        "windup": {
+          "animations": [
+            "windup"
+          ],
+          "transitions": [
+            {
+              "hurt": "q.hurt_time > 0"
+            },
+            {
+              "cleave": "q.all_animations_finished"
+            }
+          ],
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
+        },
+        "cleave": {
+          "animations": [
+            "cleave"
+          ],
+          "transitions": [
+            {
+              "hurt": "q.hurt_time > 0"
+            },
+            {
+              "idle": "q.all_animations_finished"
+            }
+          ],
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
+        },
+        "hurt": {
+          "animations": [
+            "hurt"
+          ],
+          "transitions": [
+            {
+              "idle": "q.all_animations_finished"
+            }
+          ],
+          "blend_transition": 0.2,
+          "blend_via_shortest_path": true
         }
       }
     }

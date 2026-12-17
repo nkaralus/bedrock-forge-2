@@ -6,7 +6,7 @@ export const MANIFEST = {
     {
       "id": "forge:forge_sentinel",
       "name": "Forge Sentinel",
-      "summary": "Forge Sentinel: articulated 3D mob with PBR shading and idle, walk animations.",
+      "summary": "Forge Sentinel: articulated 3D mob with PBR shading and cleave, hurt, idle, walk, windup animations.",
       "checklist": [
         "Spawn Forge Sentinel (Creative > Spawn Eggs, or Spawn test mobs in this menu) -> check the 3D limbs and PBR shading",
         "Walk around it and watch the idle/walk animation"

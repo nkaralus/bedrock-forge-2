@@ -34,11 +34,14 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         shutil.rmtree(proj)
     server.project_init(NAME)
 
-    # Enable PBR capability + 1.21.120 min_engine_version on RP/BP manifests (Vibrant Visuals)
+    # Enable PBR capability + 1.21.120 min_engine_version + 0.2.0 base on RP/BP manifests (Vibrant Visuals)
     rp_mf = proj / "RP" / "manifest.json"
     rp_doc = json.loads(rp_mf.read_text(encoding="utf-8"))
     rp_doc["capabilities"] = ["pbr"]
     rp_doc["header"]["min_engine_version"] = [1, 21, 120]
+    rp_doc["header"]["version"] = [0, 2, 0]
+    for mod in rp_doc.get("modules") or []:
+        mod["version"] = [0, 2, 0]
     rp_mf.write_text(json.dumps(rp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     def sb(op: str, spec: Dict[str, Any]) -> Dict[str, Any]:
@@ -46,10 +49,15 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
 
     log: Dict[str, Any] = {}
     log["archetype"] = sb("compile_geo_archetype", {"name": NAME, "archetype": "biped", "kind": "entity"})
-    # Articulated crest + 4-deep left wing/arm chain + pauldron, mirrored to right (>= 14 bones, >= 4 chain depth)
+    # Articulated crest + beveled chest reactor + 4-deep left wing/arm chain + pauldron, mirrored to right
     log["part_crest"] = sb("compile_geo_part", {
         "model": NAME, "bone": "crest", "parent": "head",
         "origin": [-1.0, 31.5, -2.0], "size": [2.0, 3.0, 4.0], "pivot": [0.0, 31.5, 0.0],
+    })
+    log["chest_core"] = sb("mesh_bevel_chamfer", {
+        "model": NAME, "bone": "chest_core", "parent": "torso",
+        "origin": [-2.0, 16.0, -3.5], "width": 4.0, "height": 4.0, "depth": 1.5,
+        "chamfer_size": 0.5, "chamfer_steps": 1, "pivot": [0.0, 18.0, -2.0],
     })
     log["part_pauldron"] = sb("compile_geo_part", {
         "model": NAME, "bone": "pauldron_left", "parent": "torso",
@@ -60,6 +68,22 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         "start": [8.0, 22.0, 0.0], "axis": "+x", "length": 10.0, "segments": 4,
         "start_size": [2.0, 3.0], "end_size": [1.0, 1.5], "bend_deg": -20.0,
     })
+    # Combat upgrade: beveled tower shield on arm_l + heavy greatsword on arm_r
+    log["tower_shield"] = sb("mesh_bevel_chamfer", {
+        "model": NAME, "bone": "tower_shield", "parent": "arm_l",
+        "origin": [7.5, 11.0, -4.0], "width": 1.5, "height": 12.0, "depth": 8.0,
+        "chamfer_size": 0.4, "chamfer_steps": 1, "pivot": [6.0, 17.0, 0.0],
+    })
+    log["greatsword_hilt"] = sb("compile_geo_part", {
+        "model": NAME, "bone": "greatsword_hilt", "parent": "arm_r",
+        "origin": [-7.0, 10.5, -4.0], "size": [2.0, 2.0, 6.0], "pivot": [-6.0, 11.5, -1.0],
+    })
+    log["greatsword_blade"] = sb("mesh_bevel_chamfer", {
+        "model": NAME, "bone": "greatsword_blade", "parent": "greatsword_hilt",
+        "origin": [-6.5, 10.0, -18.0], "width": 1.0, "height": 3.0, "depth": 14.0,
+        "chamfer_size": 0.3, "chamfer_steps": 1, "pivot": [-6.0, 11.5, -4.0],
+    })
+    # Strictly side XOR bones per 51f55d0 oneOf lock
     log["mirror"] = sb("mesh_mirror", {"model": NAME, "side": "left"})
     log["auto_uv"] = sb("mesh_auto_uv", {"model": NAME, "texture_width": 128, "texture_height": 128})
 
@@ -69,13 +93,25 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         "origin": [-0.5, 0.0, -10.0], "size": [1.0, 2.0, 7.0], "pivot": [0.0, 1.0, -6.5],
     })
 
-    # Phase 3 deterministic PBR (1.16.100 + _mer + _normal)
+    # Deterministic PBR (*_mers.png + _normal.png + 1.21.30 texture_set.json) with distinct metal/emissive zones
     log["paint_pbr"] = sb("paint_pbr", {
-        "rig": NAME, "name": NAME, "seed": 11, "backend": "pbr_compiler",
-        "materials": {"torso": "iron", "head": "brass", "crest": "glow", "pauldron_*": "copper", "fin_*": "brass"},
+        "rig": NAME, "name": NAME, "seed": 11, "backend": "procedural",
+        "materials": {
+            "torso": "iron",
+            "chest_core": "glow",
+            "head": "brass",
+            "crest": "glow",
+            "pauldron_*": "copper",
+            "fin_*": "brass",
+            "tower_shield": "iron",
+            "greatsword_hilt": "copper",
+            "greatsword_blade": "brass",
+            "arm_*": "iron",
+            "leg_*": "iron",
+        },
     })
 
-    # Animations & controller
+    # Combat animations & controller graph (idle -> walk -> windup -> cleave -> hurt)
     log["anim_idle"] = sb("anim_procedural_cycle", {
         "entity": NAME, "animation": "idle", "intent": "oscillate",
         "bones": ["fin_left_1", "fin_right_1"], "axis": "z", "amplitude_deg": 12.0, "duration": 2.0,
@@ -84,26 +120,103 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         "entity": NAME, "animation": "walk", "intent": "oscillate",
         "bones": ["leg_l", "leg_r"], "axis": "x", "amplitude_deg": 24.0, "duration": 1.0,
     })
-    log["controller"] = sb("anim_controller_graph", {
-        "entity": NAME, "initial_state": "idle", "wire_entity": False,
-        "states": {
-            "idle": {"animations": ["idle"], "transitions": [{"walk": "q.modified_move_speed > 0.1"}]},
-            "walk": {"animations": ["walk"], "transitions": [{"idle": "q.modified_move_speed <= 0.1"}]},
+    log["anim_windup"] = sb("anim_keyframe_track", {
+        "entity": NAME, "animation": "windup", "loop": False, "duration": 0.45,
+        "interpolation": "catmullrom",
+        "tracks": {
+            "torso": {"rotation": {"0.0": [0, 0, 0], "0.45": [-8, -22, 0]}},
+            "arm_l": {"rotation": {"0.0": [0, 0, 0], "0.45": [-35, 18, 12]}},
+            "arm_r": {"rotation": {"0.0": [0, 0, 0], "0.45": [-115, -15, 20]}},
+            "greatsword_hilt": {"rotation": {"0.0": [0, 0, 0], "0.45": [-25, 0, 0]}},
+        },
+    })
+    log["anim_cleave"] = sb("anim_keyframe_track", {
+        "entity": NAME, "animation": "cleave", "loop": False, "duration": 0.5,
+        "interpolation": "catmullrom",
+        "tracks": {
+            "torso": {"rotation": {"0.0": [-8, -22, 0], "0.25": [14, 28, 0], "0.5": [0, 0, 0]}},
+            "arm_l": {"rotation": {"0.0": [-35, 18, 12], "0.25": [-15, 30, 20], "0.5": [0, 0, 0]}},
+            "arm_r": {"rotation": {"0.0": [-115, -15, 20], "0.25": [35, 25, -15], "0.5": [0, 0, 0]}},
+            "greatsword_hilt": {"rotation": {"0.0": [-25, 0, 0], "0.25": [30, 0, 0], "0.5": [0, 0, 0]}},
+        },
+    })
+    log["anim_hurt"] = sb("anim_keyframe_track", {
+        "entity": NAME, "animation": "hurt", "loop": False, "duration": 0.4,
+        "interpolation": "linear",
+        "tracks": {
+            "torso": {"rotation": {"0.0": [0, 0, 0], "0.15": [18, 0, -6], "0.4": [0, 0, 0]}},
+            "head": {"rotation": {"0.0": [0, 0, 0], "0.15": [-20, 12, 0], "0.4": [0, 0, 0]}},
+            "arm_l": {"rotation": {"0.0": [0, 0, 0], "0.15": [-25, 10, 15], "0.4": [0, 0, 0]}},
         },
     })
     log["compile_entity"] = sb("compile_entity", {
         "rig": NAME, "identifier": f"forge:{NAME}", "display_name": "Forge Sentinel",
+    })
+    log["controller"] = sb("anim_controller_graph", {
+        "entity": NAME, "initial_state": "idle", "wire_entity": True,
+        "states": {
+            "idle": {
+                "animations": ["idle"],
+                "blend_via_shortest_path": True,
+                "transitions": [
+                    {"hurt": "q.hurt_time > 0"},
+                    {"windup": "q.has_target && q.is_charging"},
+                    {"walk": "q.modified_move_speed > 0.1"},
+                ],
+            },
+            "walk": {
+                "animations": ["walk"],
+                "blend_via_shortest_path": True,
+                "transitions": [
+                    {"hurt": "q.hurt_time > 0"},
+                    {"windup": "q.has_target && q.is_charging"},
+                    {"idle": "q.modified_move_speed <= 0.1"},
+                ],
+            },
+            "windup": {
+                "animations": ["windup"],
+                "blend_via_shortest_path": True,
+                "transitions": [
+                    {"hurt": "q.hurt_time > 0"},
+                    {"cleave": "q.all_animations_finished"},
+                ],
+            },
+            "cleave": {
+                "animations": ["cleave"],
+                "blend_via_shortest_path": True,
+                "transitions": [
+                    {"hurt": "q.hurt_time > 0"},
+                    {"idle": "q.all_animations_finished"},
+                ],
+            },
+            "hurt": {
+                "animations": ["hurt"],
+                "blend_via_shortest_path": True,
+                "transitions": [
+                    {"idle": "q.all_animations_finished"},
+                ],
+            },
+        },
+        "pre_animation_smooth": [
+            {"name": "move_speed", "expr": "q.modified_move_speed", "rate": 10.0},
+            {"name": "hurt_blend", "expr": "q.hurt_time > 0 ? 1.0 : 0.0", "rate": 14.0},
+        ],
     })
     log["telemetry_reporter"] = sb("collect_telemetry", {"emit_reporter": True})
 
     bp_mf = proj / "BP" / "manifest.json"
     bp_doc = json.loads(bp_mf.read_text(encoding="utf-8"))
     bp_doc["header"]["min_engine_version"] = [1, 21, 120]
+    bp_doc["header"]["version"] = [0, 2, 0]
+    for mod in bp_doc.get("modules") or []:
+        mod["version"] = [0, 2, 0]
     for dep in bp_doc.get("dependencies") or []:
         if dep.get("module_name") == "@minecraft/server":
             dep["version"] = "2.8.0"
         elif dep.get("module_name") == "@minecraft/server-ui":
             dep["version"] = "2.1.0"
+        elif dep.get("uuid") == rp_doc["header"]["uuid"]:
+            dep["version"] = [0, 2, 0]
     bp_mf.write_text(json.dumps(bp_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     # Fingerprint-keyed gate sequence

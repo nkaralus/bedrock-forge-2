@@ -5,7 +5,20 @@
       "identifier": "forge:forge_sentinel",
       "is_spawnable": true,
       "is_summonable": true,
-      "is_experimental": false
+      "is_experimental": false,
+      "properties": {
+        "forge:state": {
+          "type": "enum",
+          "values": [
+            "patrol",
+            "alert",
+            "attack",
+            "damaged"
+          ],
+          "default": "patrol",
+          "client_sync": true
+        }
+      }
     },
     "components": {
       "minecraft:type_family": {

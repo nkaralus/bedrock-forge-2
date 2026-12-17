@@ -17,14 +17,19 @@
       ],
       "animations": {
         "idle": "animation.forge_sentinel.idle",
-        "walk": "animation.forge_sentinel.walk"
+        "walk": "animation.forge_sentinel.walk",
+        "windup": "animation.forge_sentinel.windup",
+        "cleave": "animation.forge_sentinel.cleave",
+        "hurt": "animation.forge_sentinel.hurt",
+        "main": "controller.animation.forge_sentinel.main"
       },
       "scripts": {
         "animate": [
-          "idle",
-          {
-            "walk": "query.modified_move_speed > 0.1"
-          }
+          "main"
+        ],
+        "pre_animation": [
+          "v.smooth_move_speed = math.lerp(v.smooth_move_speed ?? 0.0, q.modified_move_speed, math.min(1.0, q.delta_time * 10));",
+          "v.smooth_hurt_blend = math.lerp(v.smooth_hurt_blend ?? 0.0, q.hurt_time > 0 ? 1.0 : 0.0, math.min(1.0, q.delta_time * 14));"
         ]
       },
       "spawn_egg": {

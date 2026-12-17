@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "bundles_count": 5,
+  "bundles_count": 6,
   "tested_world_min_engine": [
     1,
     26,
@@ -34,7 +34,8 @@
         "minecraft-tech-crafting-bedrock",
         "air-ship-mincraft-addon",
         "bedrock_master_block",
-        "fluid_combat"
+        "fluid_combat",
+        "forge_sentinel"
       ],
       "conflicts": [],
       "advisories": [
@@ -73,6 +74,15 @@
               "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
             ]
           }
+        },
+        {
+          "with": "forge_sentinel",
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
         }
       ]
     },
@@ -101,7 +111,8 @@
         "Xero-Light-Addon-bedrock",
         "air-ship-mincraft-addon",
         "bedrock_master_block",
-        "fluid_combat"
+        "fluid_combat",
+        "forge_sentinel"
       ],
       "conflicts": [],
       "advisories": [
@@ -141,7 +152,8 @@
         "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
         "bedrock_master_block",
-        "fluid_combat"
+        "fluid_combat",
+        "forge_sentinel"
       ],
       "conflicts": [],
       "advisories": [
@@ -181,7 +193,8 @@
         "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
         "air-ship-mincraft-addon",
-        "fluid_combat"
+        "fluid_combat",
+        "forge_sentinel"
       ],
       "conflicts": [],
       "advisories": [
@@ -221,7 +234,49 @@
         "Xero-Light-Addon-bedrock",
         "minecraft-tech-crafting-bedrock",
         "air-ship-mincraft-addon",
-        "bedrock_master_block"
+        "bedrock_master_block",
+        "forge_sentinel"
+      ],
+      "conflicts": [],
+      "advisories": [
+        {
+          "with": "Xero-Light-Addon-bedrock",
+          "advisories": {
+            "cross_pack_script_major_drift": [
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+              "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "bundle": "forge_sentinel",
+      "mcaddon": "forge_sentinel (com.mojang)",
+      "source": "com.mojang",
+      "min_engine_version": [
+        1,
+        21,
+        120
+      ],
+      "vibrant_visuals_ready": true,
+      "counts": {
+        "block_ids": 0,
+        "item_ids": 1,
+        "entity_ids": 1,
+        "recipe_ids": 0,
+        "loot_tables": 0,
+        "script_entrypoints": 1,
+        "rp_geometries": 1,
+        "rp_textures": 3,
+        "rp_animations": 5
+      },
+      "compatible_with": [
+        "Xero-Light-Addon-bedrock",
+        "minecraft-tech-crafting-bedrock",
+        "air-ship-mincraft-addon",
+        "bedrock_master_block",
+        "fluid_combat"
       ],
       "conflicts": [],
       "advisories": [
@@ -278,6 +333,16 @@
         ]
       }
     },
+    "Xero-Light-Addon-bedrock<->forge_sentinel": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {
+        "cross_pack_script_major_drift": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      }
+    },
     "minecraft-tech-crafting-bedrock<->air-ship-mincraft-addon": {
       "compatible": true,
       "collisions": {},
@@ -293,6 +358,11 @@
       "collisions": {},
       "advisories": {}
     },
+    "minecraft-tech-crafting-bedrock<->forge_sentinel": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
+    },
     "air-ship-mincraft-addon<->bedrock_master_block": {
       "compatible": true,
       "collisions": {},
@@ -303,7 +373,22 @@
       "collisions": {},
       "advisories": {}
     },
+    "air-ship-mincraft-addon<->forge_sentinel": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
+    },
     "bedrock_master_block<->fluid_combat": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
+    },
+    "bedrock_master_block<->forge_sentinel": {
+      "compatible": true,
+      "collisions": {},
+      "advisories": {}
+    },
+    "fluid_combat<->forge_sentinel": {
       "compatible": true,
       "collisions": {},
       "advisories": {}
@@ -335,6 +420,13 @@
       },
       {
         "pair": "Xero-Light-Addon-bedrock<->fluid_combat",
+        "advisories": [
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
+          "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
+        ]
+      },
+      {
+        "pair": "Xero-Light-Addon-bedrock<->forge_sentinel",
         "advisories": [
           "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server:1.13.0!=2.8.0",
           "CROSS_PACK_SCRIPT_MAJOR_DRIFT:@minecraft/server-ui:1.1.0!=2.1.0"
