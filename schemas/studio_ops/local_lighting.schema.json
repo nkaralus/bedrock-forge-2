@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/local_lighting",
+  "title": "studio_build:local_lighting",
+  "tool": "studio_build",
+  "op": "local_lighting",
+  "when": "Emit RP/local_lighting/local_lighting.json (1.21.120) with point_light/static_light entries; rejects legacy point_lights/global.json.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "lights": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "light_color": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -4096,
+                    "maximum": 4096
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                }
+              ]
+            },
+            "light_type": {
+              "type": "string",
+              "enum": [
+                "point_light",
+                "static_light"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "light_color",
+            "light_type"
+          ]
+        },
+        "minProperties": 1,
+        "maxProperties": 32
+      },
+      "format_version": {
+        "type": "string",
+        "enum": [
+          "1.21.120"
+        ],
+        "default": "1.21.120"
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "lights"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "lights": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "file",
+      "format_version",
+      "lights",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Enforces opt-in min_engine_version >= [1, 21, 120] on RP/manifest.json and 32-entry point_light budget."
+  ],
+  "failure_traps": [
+    "Legacy RP/point_lights/global.json present.",
+    "RP/manifest.json min_engine_version < [1, 21, 120]."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "local_lighting",
+      "spec": {
+        "lights": {
+          "forge:brazier": {
+            "light_color": "#ff9e44",
+            "light_type": "point_light"
+          }
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/local_lighting/local_lighting.json"
+  ]
+}

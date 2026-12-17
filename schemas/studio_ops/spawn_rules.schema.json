@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/spawn_rules",
+  "title": "studio_build:spawn_rules",
+  "tool": "studio_build",
+  "op": "spawn_rules",
+  "when": "Emit BP/spawn_rules/<name>.json (1.8.0 or 1.17.0) with population_control, brightness/difficulty filters, weight, and optional underground flag.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "namespace": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$"
+      },
+      "format_version": {
+        "type": "string",
+        "enum": [
+          "1.8.0",
+          "1.17.0"
+        ],
+        "default": "1.8.0"
+      },
+      "population_control": {
+        "type": "string",
+        "enum": [
+          "animal",
+          "monster",
+          "water_animal",
+          "ambient",
+          "pillager",
+          "cat"
+        ],
+        "default": "monster"
+      },
+      "min_brightness": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 15,
+        "default": 0
+      },
+      "max_brightness": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 15,
+        "default": 7
+      },
+      "min_difficulty": {
+        "type": "string",
+        "enum": [
+          "peaceful",
+          "easy",
+          "normal",
+          "hard"
+        ],
+        "default": "easy"
+      },
+      "max_difficulty": {
+        "type": "string",
+        "enum": [
+          "peaceful",
+          "easy",
+          "normal",
+          "hard"
+        ],
+        "default": "hard"
+      },
+      "weight": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "default": 40
+      },
+      "spawns_underground": {
+        "type": "boolean",
+        "default": false
+      },
+      "bp_dir": {
+        "type": "string",
+        "enum": [
+          "BP",
+          "pack_BP"
+        ],
+        "default": "BP"
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "identifier": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "file",
+      "identifier",
+      "format_version",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Opt-in deterministic spawn rules generator using verified Bedrock 1.8.0/1.17.0 schema."
+  ],
+  "failure_traps": [
+    "min_brightness > max_brightness.",
+    "Missing entity/name/identifier."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "spawn_rules",
+      "spec": {
+        "entity": "scout",
+        "population_control": "monster",
+        "weight": 40
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "BP/spawn_rules/<name>.json"
+  ]
+}

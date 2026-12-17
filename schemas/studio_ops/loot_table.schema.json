@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/loot_table",
+  "title": "studio_build:loot_table",
+  "tool": "studio_build",
+  "op": "loot_table",
+  "when": "Emit BP/loot_tables/<path>.json with pools, rolls, weighted entries, and optional random_chance_with_looting.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+        "description": "ASCII project-relative path; no drive letters, no '..'",
+        "x-path": true
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "item",
+                "loot_table"
+              ],
+              "default": "item"
+            },
+            "weight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 1
+            },
+            "count": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "min",
+                    "max"
+                  ]
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 32
+      },
+      "rolls": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "min",
+              "max"
+            ]
+          }
+        ]
+      },
+      "random_chance_with_looting": {
+        "type": "object",
+        "properties": {
+          "chance": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "default": 0.25
+          },
+          "looting_multiplier": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "default": 0.05
+          }
+        },
+        "additionalProperties": false
+      },
+      "bp_dir": {
+        "type": "string",
+        "enum": [
+          "BP",
+          "pack_BP"
+        ],
+        "default": "BP"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "path",
+      "entries"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "pools": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "entries": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "file",
+      "pools",
+      "entries",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Deterministic loot table generator with weighted entries and optional looting condition."
+  ],
+  "failure_traps": [
+    "Empty entries list.",
+    "Path traversal outside BP/loot_tables/."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "loot_table",
+      "spec": {
+        "path": "entities/scout.json",
+        "entries": [
+          {
+            "name": "minecraft:iron_ingot",
+            "weight": 10
+          }
+        ],
+        "rolls": 1
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "BP/loot_tables/<path>.json"
+  ]
+}

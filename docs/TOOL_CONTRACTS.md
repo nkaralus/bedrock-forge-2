@@ -457,7 +457,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -517,6 +517,9 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `anim_controller_graph` | Compile 1.10.0 animation controller state machine and wire animations + scripts.animate into client entity JSON. |
 | `mesh_bevel_chamfer` | Generate a stepped / chamfered hull or armour plate from width, height, depth and chamfer_size (no hand-computed cube offsets). |
 | `mesh_extrude_taper` | Generate a multi-segment tapered / bent bone chain (tail, horn, limb, wing finger) along one axis; every segment overlaps its parent. |
+| `spawn_rules` | Emit BP/spawn_rules/<name>.json (1.8.0 or 1.17.0) with population_control, brightness/difficulty filters, weight, and optional underground flag. |
+| `loot_table` | Emit BP/loot_tables/<path>.json with pools, rolls, weighted entries, and optional random_chance_with_looting. |
+| `local_lighting` | Emit RP/local_lighting/local_lighting.json (1.21.120) with point_light/static_light entries; rejects legacy point_lights/global.json. |
 | `mesh_mirror` | Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept. |
 | `mesh_auto_uv` | Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP. |
 | `compile_geo_archetype` | Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull). |
@@ -1747,6 +1750,179 @@ At least one of: `modules`, `rows`.
       "start_size": 3,
       "end_size": 1,
       "bend_deg": 30
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `spawn_rules`
+
+**When:** Emit BP/spawn_rules/<name>.json (1.8.0 or 1.17.0) with population_control, brightness/difficulty filters, weight, and optional underground flag.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `entity` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `namespace` | string `^[a-z][a-z0-9_]{0,31}$` |  |  | snake_case ASCII, 1-32 chars |
+| `identifier` | string `^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$` |  |  |  |
+| `format_version` | `1.8.0` \| `1.17.0` |  | "1.8.0" |  |
+| `population_control` | `animal` \| `monster` \| `water_animal` \| `ambient` \| `pillager` \| `cat` |  | "monster" |  |
+| `min_brightness` | integer |  | 0 | >= 0, <= 15 |
+| `max_brightness` | integer |  | 7 | >= 0, <= 15 |
+| `min_difficulty` | `peaceful` \| `easy` \| `normal` \| `hard` |  | "easy" |  |
+| `max_difficulty` | `peaceful` \| `easy` \| `normal` \| `hard` |  | "hard" |  |
+| `weight` | integer |  | 40 | >= 1, <= 1000 |
+| `spawns_underground` | boolean |  | false |  |
+| `bp_dir` | `BP` \| `pack_BP` |  | "BP" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `file` | string | yes |
+| `identifier` | string | yes |
+| `format_version` | string | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Opt-in deterministic spawn rules generator using verified Bedrock 1.8.0/1.17.0 schema.
+
+**Failure traps**
+
+- min_brightness > max_brightness.
+- Missing entity/name/identifier.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `BP/spawn_rules/<name>.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "spawn_rules",
+    "spec": {
+      "entity": "scout",
+      "population_control": "monster",
+      "weight": 40
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `loot_table`
+
+**When:** Emit BP/loot_tables/<path>.json with pools, rolls, weighted entries, and optional random_chance_with_looting.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `path` | string `^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$` | yes |  | ASCII project-relative path; no drive letters, no '..' |
+| `entries` | array[object] (1..32) | yes |  |  |
+| `rolls` | integer \| object |  |  |  |
+| `random_chance_with_looting` | object |  |  |  |
+| `bp_dir` | `BP` \| `pack_BP` |  | "BP" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `file` | string | yes |
+| `pools` | integer | yes |
+| `entries` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Deterministic loot table generator with weighted entries and optional looting condition.
+
+**Failure traps**
+
+- Empty entries list.
+- Path traversal outside BP/loot_tables/.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `BP/loot_tables/<path>.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "loot_table",
+    "spec": {
+      "path": "entities/scout.json",
+      "entries": [
+        {
+          "name": "minecraft:iron_ingot",
+          "weight": 10
+        }
+      ],
+      "rolls": 1
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `local_lighting`
+
+**When:** Emit RP/local_lighting/local_lighting.json (1.21.120) with point_light/static_light entries; rejects legacy point_lights/global.json.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `lights` | map<string, object> | yes |  |  |
+| `format_version` | `1.21.120` |  | "1.21.120" |  |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `file` | string | yes |
+| `format_version` | string | yes |
+| `lights` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Enforces opt-in min_engine_version >= [1, 21, 120] on RP/manifest.json and 32-entry point_light budget.
+
+**Failure traps**
+
+- Legacy RP/point_lights/global.json present.
+- RP/manifest.json min_engine_version < [1, 21, 120].
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/local_lighting/local_lighting.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "local_lighting",
+    "spec": {
+      "lights": {
+        "forge:brazier": {
+          "light_color": "#ff9e44",
+          "light_type": "point_light"
+        }
+      }
     },
     "project": "demo_mob"
   }

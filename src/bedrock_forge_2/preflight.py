@@ -18,7 +18,9 @@ MENU_CATEGORIES = {"construction", "equipment", "items", "nature", "none"}
 MIN_SCRIPT_ENGINE = (1, 21, 0)
 # Optional lower bounds: {(module, "x.y.z"): (engine major, minor, patch)}. Seed with values verified against
 # the Mojang script-API release notes; unknown pairs are not an error.
-API_MIN_ENGINE: Dict[Tuple[str, str], Tuple[int, int, int]] = {}
+API_MIN_ENGINE: Dict[Tuple[str, str], Tuple[int, int, int]] = {
+    ("@minecraft/server", "2.0.0"): (1, 21, 90),
+}
 STABLE_VER = re.compile(r"^\d+\.\d+\.\d+$")
 SCRIPT_MODULES = ("@minecraft/server", "@minecraft/server-ui")
 TEX_EXTS = (".png", ".tga")
@@ -238,7 +240,58 @@ def check_spawn_eggs(root: Path) -> List[str]:
     return errs
 
 
+def check_script_v2_and_components(root: Path) -> List[str]:
+    """Flag deprecated Script API v1 worldInitialize events and legacy minecraft:custom_components arrays."""
+    errs: List[str] = []
+    scripts_dir = root / "BP" / "scripts"
+    if scripts_dir.is_dir():
+        for p in sorted(scripts_dir.rglob("*.js")):
+            txt = p.read_text(encoding="utf-8", errors="replace")
+            rel = p.relative_to(root).as_posix()
+            if "world.beforeEvents.worldInitialize" in txt:
+                errs.append(f"scripts: {rel} uses deprecated world.beforeEvents.worldInitialize; use system.beforeEvents.startup")
+            if "world.afterEvents.worldInitialize" in txt:
+                errs.append(f"scripts: {rel} uses deprecated world.afterEvents.worldInitialize; use world.afterEvents.worldLoad")
+    for folder, key in (("blocks", "minecraft:block"), ("items", "minecraft:item")):
+        d_dir = root / "BP" / folder
+        if not d_dir.is_dir():
+            continue
+        for p in sorted(d_dir.rglob("*.json")):
+            doc = _load(p)
+            comps = ((doc or {}).get(key) or {}).get("components")
+            if isinstance(comps, dict) and isinstance(comps.get("minecraft:custom_components"), list):
+                rel = p.relative_to(root).as_posix()
+                errs.append(f"components: {rel} uses legacy minecraft:custom_components array; use flattened Custom Components v2")
+    return errs
+
+
+def check_lighting_and_deferred(root: Path) -> List[str]:
+    """Flag deprecated point_lights/global.json and enforce opt-in min_engine_version floors."""
+    errs: List[str] = []
+    if (root / "RP" / "point_lights" / "global.json").is_file():
+        errs.append("lighting: RP/point_lights/global.json is deprecated; use RP/local_lighting/local_lighting.json")
+
+    def _check_floor(floor: Tuple[int, int, int], feature: str) -> None:
+        for sub in ("RP", "BP"):
+            mf = _load(root / sub / "manifest.json")
+            if not mf:
+                continue
+            eng = (mf.get("header") or {}).get("min_engine_version")
+            if not (isinstance(eng, list) and len(eng) == 3 and all(isinstance(x, int) for x in eng)):
+                errs.append(f"lighting: {sub}/manifest.json missing valid min_engine_version for {feature} (needs >= {list(floor)})")
+            elif tuple(eng) < floor:
+                errs.append(f"lighting: {sub}/manifest.json min_engine_version {eng} is below {list(floor)} required by {feature}")
+
+    if (root / "RP" / "local_lighting" / "local_lighting.json").is_file():
+        _check_floor((1, 21, 120), "RP/local_lighting/local_lighting.json")
+    cubemaps_dir = root / "RP" / "cubemaps"
+    if cubemaps_dir.is_dir() and any(cubemaps_dir.glob("*.json")):
+        _check_floor((1, 21, 130), "RP/cubemaps/*.json")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
-        + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root)
+        + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
+        + check_script_v2_and_components(root) + check_lighting_and_deferred(root)

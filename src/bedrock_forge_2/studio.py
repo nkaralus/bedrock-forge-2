@@ -17,6 +17,7 @@ from .gates import fingerprint
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part",
        "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+       "spawn_rules", "loot_table", "local_lighting",
        *mesh_compiler.MESH_OPS)
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
@@ -182,6 +183,26 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         return [model_path(spec.get("model") or spec.get("rig"))]
     if op == "paint_pbr":
         return texture_paths(spec.get("name") or spec.get("rig"), backend=str(spec.get("backend", "procedural")))
+    if op == "spawn_rules":
+        bp_dir = str(spec.get("bp_dir") or "BP")
+        if bp_dir not in ("BP", "pack_BP"):
+            raise ValueError(f"bp_dir must be 'BP' or 'pack_BP', got {bp_dir!r}")
+        ident = str(spec.get("identifier") or "")
+        name = str(spec.get("name") or spec.get("entity") or (ident.split(":")[-1] if ident else ""))
+        return [f"{bp_dir}/spawn_rules/{_name(name, 'entity')}.json"]
+    if op == "loot_table":
+        bp_dir = str(spec.get("bp_dir") or "BP")
+        if bp_dir not in ("BP", "pack_BP"):
+            raise ValueError(f"bp_dir must be 'BP' or 'pack_BP', got {bp_dir!r}")
+        raw_path = str(spec.get("path") or "").strip().lstrip("/")
+        if not raw_path.endswith(".json"):
+            raw_path += ".json"
+        return [fences.safe_rel(f"{bp_dir}/loot_tables/{raw_path}")]
+    if op == "local_lighting":
+        rp_dir = str(spec.get("rp_dir") or "RP")
+        if rp_dir not in ("RP", "pack_RP"):
+            raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+        return [f"{rp_dir}/local_lighting/local_lighting.json"]
     if op in mesh_compiler.MESH_OPS:
         return [model_path(spec.get("model"))]
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -1561,6 +1582,140 @@ def _anim_controller_graph(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan(summary, writes)
 
 
+def _spawn_rules(ws: Workspace, spec: Dict[str, Any]) -> Plan:
+    bp_dir = str(spec.get("bp_dir") or "BP")
+    if bp_dir not in ("BP", "pack_BP"):
+        raise ValueError(f"bp_dir must be 'BP' or 'pack_BP', got {bp_dir!r}")
+    ident = str(spec.get("identifier") or "")
+    name = str(spec.get("name") or spec.get("entity") or "")
+    if not name and ident:
+        name = ident.split(":")[-1]
+    if not name:
+        raise ValueError("spawn_rules requires 'entity', 'name', or 'identifier'")
+    if not ident:
+        ns = str(spec.get("namespace") or "forge")
+        ident = f"{ns}:{name}"
+    fmt = str(spec.get("format_version") or "1.8.0")
+    if fmt not in ("1.8.0", "1.17.0"):
+        raise ValueError(f"spawn_rules format_version must be '1.8.0' or '1.17.0', got {fmt!r}")
+    pop = str(spec.get("population_control") or "monster")
+    min_b = int(spec.get("min_brightness", 0))
+    max_b = int(spec.get("max_brightness", 7))
+    if min_b > max_b:
+        raise ValueError(f"min_brightness ({min_b}) cannot exceed max_brightness ({max_b})")
+    min_d = str(spec.get("min_difficulty") or "easy")
+    max_d = str(spec.get("max_difficulty") or "hard")
+    weight = int(spec.get("weight", 40))
+
+    cond: Dict[str, Any] = {
+        "minecraft:brightness_filter": {"min": min_b, "max": max_b, "adjust_for_weather": True},
+        "minecraft:difficulty_filter": {"min": min_d, "max": max_d},
+        "minecraft:weight": {"default": weight},
+    }
+    if spec.get("spawns_underground"):
+        cond["minecraft:spawns_underground"] = {}
+
+    doc = {
+        "format_version": fmt,
+        "minecraft:spawn_rules": {
+            "description": {
+                "identifier": ident,
+                "population_control": pop,
+            },
+            "conditions": [cond],
+        },
+    }
+    rel = f"{bp_dir}/spawn_rules/{name}.json"
+    return Plan(
+        {"file": rel, "identifier": ident, "format_version": fmt},
+        {rel: json.dumps(doc, indent=2) + "\n"},
+    )
+
+
+def _loot_table(ws: Workspace, spec: Dict[str, Any]) -> Plan:
+    bp_dir = str(spec.get("bp_dir") or "BP")
+    if bp_dir not in ("BP", "pack_BP"):
+        raise ValueError(f"bp_dir must be 'BP' or 'pack_BP', got {bp_dir!r}")
+    raw_path = str(spec.get("path") or "").strip().lstrip("/")
+    if not raw_path or ".." in raw_path:
+        raise ValueError("loot_table path must be a safe relative path")
+    if not raw_path.endswith(".json"):
+        raw_path += ".json"
+    rolls = spec.get("rolls", 1)
+    raw_entries = spec.get("entries") or []
+    if not isinstance(raw_entries, list) or not raw_entries:
+        raise ValueError("loot_table requires at least one entry")
+
+    entries: List[Dict[str, Any]] = []
+    for e in raw_entries:
+        if not isinstance(e, dict) or not e.get("name"):
+            raise ValueError("each loot_table entry must be a dict with 'name'")
+        item_entry: Dict[str, Any] = {
+            "type": str(e.get("type") or "item"),
+            "name": str(e["name"]),
+            "weight": int(e.get("weight", 1)),
+        }
+        cnt = e.get("count")
+        if isinstance(cnt, dict):
+            item_entry["functions"] = [{
+                "function": "set_count",
+                "count": {"min": int(cnt.get("min", 1)), "max": int(cnt.get("max", 1))},
+            }]
+        elif isinstance(cnt, int):
+            item_entry["functions"] = [{"function": "set_count", "count": cnt}]
+        entries.append(item_entry)
+
+    pool: Dict[str, Any] = {"rolls": rolls, "entries": entries}
+    looting = spec.get("random_chance_with_looting")
+    if isinstance(looting, dict):
+        pool["conditions"] = [{
+            "condition": "random_chance_with_looting",
+            "chance": float(looting.get("chance", 0.25)),
+            "looting_multiplier": float(looting.get("looting_multiplier", 0.05)),
+        }]
+
+    doc = {"pools": [pool]}
+    rel = f"{bp_dir}/loot_tables/{raw_path}"
+    return Plan(
+        {"file": rel, "pools": 1, "entries": len(entries)},
+        {rel: json.dumps(doc, indent=2) + "\n"},
+    )
+
+
+def _local_lighting(ws: Workspace, spec: Dict[str, Any]) -> Plan:
+    rp_dir = str(spec.get("rp_dir") or "RP")
+    if rp_dir not in ("RP", "pack_RP"):
+        raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+    if (ws.root / rp_dir / "point_lights" / "global.json").is_file():
+        raise ValueError(f"legacy {rp_dir}/point_lights/global.json is deprecated; remove it before writing local_lighting.json")
+    lights = spec.get("lights") or {}
+    if not isinstance(lights, dict) or not (1 <= len(lights) <= 32):
+        raise ValueError("local_lighting requires 1..32 block entries in 'lights'")
+
+    compiled: Dict[str, Any] = {}
+    for bid, cfg in lights.items():
+        if not isinstance(bid, str) or ":" not in bid:
+            raise ValueError(f"local_lighting block id must be namespaced (ns:name), got {bid!r}")
+        if not isinstance(cfg, dict) or cfg.get("light_type") not in ("point_light", "static_light"):
+            raise ValueError(f"local_lighting[{bid!r}].light_type must be 'point_light' or 'static_light'")
+        col = cfg.get("light_color")
+        if not (isinstance(col, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", col)) and not (
+            isinstance(col, list) and len(col) == 3
+        ):
+            raise ValueError(f"local_lighting[{bid!r}].light_color must be '#rrggbb' or [r, g, b]")
+        compiled[bid] = {"light_color": col, "light_type": cfg["light_type"]}
+
+    doc = {
+        "format_version": "1.21.120",
+        "minecraft:local_light_settings": compiled,
+    }
+    rel = f"{rp_dir}/local_lighting/local_lighting.json"
+    return Plan(
+        {"file": rel, "format_version": "1.21.120", "lights": len(compiled)},
+        {rel: json.dumps(doc, indent=2) + "\n"},
+    )
+
+
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
@@ -1568,6 +1723,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "anim_keyframe_track": _anim_keyframe_track, "anim_procedural_cycle": _anim_procedural_cycle, "anim_controller_graph": _anim_controller_graph,
     "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
+    "spawn_rules": _spawn_rules, "loot_table": _loot_table, "local_lighting": _local_lighting,
     **{m: _mesh_op(m) for m in mesh_compiler.MESH_OPS},
 }
 

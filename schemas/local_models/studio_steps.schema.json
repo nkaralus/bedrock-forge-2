@@ -3124,6 +3124,340 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "spawn_rules"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "entity": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "namespace": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "identifier": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$"
+              },
+              "format_version": {
+                "type": "string",
+                "enum": [
+                  "1.8.0",
+                  "1.17.0"
+                ],
+                "default": "1.8.0"
+              },
+              "population_control": {
+                "type": "string",
+                "enum": [
+                  "animal",
+                  "monster",
+                  "water_animal",
+                  "ambient",
+                  "pillager",
+                  "cat"
+                ],
+                "default": "monster"
+              },
+              "min_brightness": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15,
+                "default": 0
+              },
+              "max_brightness": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15,
+                "default": 7
+              },
+              "min_difficulty": {
+                "type": "string",
+                "enum": [
+                  "peaceful",
+                  "easy",
+                  "normal",
+                  "hard"
+                ],
+                "default": "easy"
+              },
+              "max_difficulty": {
+                "type": "string",
+                "enum": [
+                  "peaceful",
+                  "easy",
+                  "normal",
+                  "hard"
+                ],
+                "default": "hard"
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "default": 40
+              },
+              "spawns_underground": {
+                "type": "boolean",
+                "default": false
+              },
+              "bp_dir": {
+                "type": "string",
+                "enum": [
+                  "BP",
+                  "pack_BP"
+                ],
+                "default": "BP"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "loot_table"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$",
+                "description": "ASCII project-relative path; no drive letters, no '..'",
+                "x-path": true
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "item",
+                        "loot_table"
+                      ],
+                      "default": "item"
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000,
+                      "default": 1
+                    },
+                    "count": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 64
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "min": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 64
+                            },
+                            "max": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 64
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "min",
+                            "max"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "name"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 32
+              },
+              "rolls": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 64
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 64
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "min",
+                      "max"
+                    ]
+                  }
+                ]
+              },
+              "random_chance_with_looting": {
+                "type": "object",
+                "properties": {
+                  "chance": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                    "default": 0.25
+                  },
+                  "looting_multiplier": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                    "default": 0.05
+                  }
+                },
+                "additionalProperties": false
+              },
+              "bp_dir": {
+                "type": "string",
+                "enum": [
+                  "BP",
+                  "pack_BP"
+                ],
+                "default": "BP"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "entries"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "local_lighting"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "lights": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "light_color": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^#[0-9a-fA-F]{6}$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number",
+                            "minimum": -4096,
+                            "maximum": 4096
+                          },
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "description": "[x, y, z] in Bedrock model px; +X east, +Y up, +Z south"
+                        }
+                      ]
+                    },
+                    "light_type": {
+                      "type": "string",
+                      "enum": [
+                        "point_light",
+                        "static_light"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "light_color",
+                    "light_type"
+                  ]
+                },
+                "minProperties": 1,
+                "maxProperties": 32
+              },
+              "format_version": {
+                "type": "string",
+                "enum": [
+                  "1.21.120"
+                ],
+                "default": "1.21.120"
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lights"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "mesh_mirror"
           },
           "spec": {
