@@ -356,6 +356,8 @@ def check_duplicate_pack_uuids(root: Path, *, roots: Optional[List[Path]] = None
     dups = os_profile.find_duplicate_pack_uuids(roots=roots, filter_uuids=uuids)
     errs: List[str] = []
     for d in dups:
+        if len({tuple(e.get("version") or ()) for e in d["entries"]}) <= 1:
+            continue
         locs = ", ".join(f"{e['path']} (version {e['version']})" for e in d["entries"])
         errs.append(f"shadowing: duplicate pack uuid {d['uuid']} across com.mojang roots: {locs}")
     return errs

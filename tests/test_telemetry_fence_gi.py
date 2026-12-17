@@ -43,3 +43,17 @@ def test_gi_fence_blocks_cross_project_config_push(tmp_path: Path) -> None:
     assert "relative_paths_up_tree" in frame.block["exclude"]
     assert "cross_subnet_queries" in frame.block["exclude"]
     assert json.loads(tc.dumps_jsonl([{"kind": "tick", "tick": 1, "ms": 1.0, "entities": 1}]).splitlines()[0])["frame"]["target"] == "%TelemetryCollector"
+
+
+def test_ingest_real_120929_line_and_split_line() -> None:
+    # Real line from ContentLog2026-12-17_12-09-29_1.txt (legacy forge_telemetry.js) vs 51f55d0 telemetry_reporter.js
+    raw = "\n".join([
+        '12:10:11[Scripting][warning]-FORGE_TEL {"v":1,"kind":"tick","tick":16010,"ms":49.97,"entities":30,"players":1}',
+        '12:10:12[Scripting][warning]-[FORGE_TELEMETRY]{"v":1,"kind":"tick","tick":16030,"ms":0.42,"script_ms":0.42,"wall_tick_ms":50.01,"entities":30,"players":1}',
+    ])
+    ing = tc.ingest(raw)
+    assert ing["dropped"] == 0
+    assert len(ing["frames"]) == 2
+    assert ing["frames"][0]["ms"] == 49.97
+    assert ing["frames"][1]["wall_tick_ms"] == 50.01
+    assert ing["frames"][1]["script_ms"] == 0.42

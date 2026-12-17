@@ -79,6 +79,15 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
 
     log: Dict[str, Any] = {}
     log["archetype"] = sb("compile_geo_archetype", {"name": NAME, "archetype": "biped", "kind": "entity"})
+    # Separate leg_l and leg_r at x=0 with a 0.7 px inner-thigh gap
+    log["leg_l_gap"] = sb("compile_geo_part", {
+        "model": NAME, "bone": "leg_l", "parent": "torso",
+        "origin": [0.35, 0.0, -2.0], "size": [3.65, 12.0, 4.0], "pivot": [2.175, 12.0, 0.0],
+    })
+    log["leg_r_gap"] = sb("compile_geo_part", {
+        "model": NAME, "bone": "leg_r", "parent": "torso",
+        "origin": [-4.0, 0.0, -2.0], "size": [3.65, 12.0, 4.0], "pivot": [-2.175, 12.0, 0.0],
+    })
     open_leg_gap(proj)
     # Articulated crest + beveled chest reactor + 4-deep left wing/arm chain + pauldron, mirrored to right
     log["part_crest"] = sb("compile_geo_part", {
@@ -235,6 +244,8 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         ],
     })
     log["telemetry_reporter"] = sb("collect_telemetry", {"emit_reporter": True})
+    main_js = proj / "BP" / "scripts" / "main.js"
+    main_js.write_text('import "./telemetry_reporter.js";\nimport "./forge_manual.js";\n', encoding="utf-8", newline="\n")
 
     bp_mf = proj / "BP" / "manifest.json"
     bp_doc = json.loads(bp_mf.read_text(encoding="utf-8"))
