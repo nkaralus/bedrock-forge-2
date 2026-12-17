@@ -662,6 +662,23 @@ def package_pack(project: Project,
                            "revision_id": cp["revision_id"], "scene_sha256": cp["scene_sha256"]}
     if dev_deployed:
         res["dev_deployed"] = dev_deployed
+    pack_uuids = {
+        uid for sub in ("BP", "RP")
+        for uid in [((json.loads((root / sub / "manifest.json").read_text(encoding="utf-8")) if (root / sub / "manifest.json").is_file() else {}).get("header") or {}).get("uuid")]
+        if isinstance(uid, str)
+    }
+    if pack_uuids:
+        dups = [
+            d for d in os_profile.find_duplicate_pack_uuids(filter_uuids=pack_uuids)
+            if len({tuple(e.get("version") or ()) for e in d["entries"]}) > 1
+        ]
+        if dups:
+            res["duplicate_pack_uuids"] = dups
+            res["warnings"] = [
+                f"duplicate pack uuid {d['uuid']} with differing versions across com.mojang roots: "
+                + ", ".join(f"{e['path']} ({e['version']})" for e in d["entries"])
+                for d in dups
+            ]
     if mc_up:
         res["warning"] = "Minecraft.Windows.exe is running; copied directly to development_behavior_packs/development_resource_packs (restart Minecraft or reload world to pick up changes instead of Start-Process)."
     return json.dumps(res)

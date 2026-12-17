@@ -30,6 +30,10 @@ def detect(env: Optional[Mapping[str, str]] = None) -> OsProfile:
     e = os.environ if env is None else env
     home = Path(e.get("FORGE2_HOME") or Path.home())
     com = e.get("FORGE2_COM_MOJANG")
+    if not com and e.get("APPDATA"):
+        gdk_shared = Path(e["APPDATA"]) / "Minecraft Bedrock" / "Users" / "Shared" / "games" / "com.mojang"
+        if gdk_shared.is_dir():
+            com = str(gdk_shared)
     if not com and e.get("LOCALAPPDATA"):
         cand = Path(e["LOCALAPPDATA"]) / MOJANG_PKG
         com = str(cand) if cand.is_dir() else None
