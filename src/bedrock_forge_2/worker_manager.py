@@ -30,6 +30,8 @@ MAX_ACTIVE_VRAM_MB = 512    # 512 MB active GPU process VRAM ceiling before load
 _ACTIVE_PROCS: Dict[int, subprocess.Popen[bytes]] = {}
 _FIFO_QUEUE: Deque[str] = deque()
 _FIFO_LOCK = threading.Lock()
+_ACTIVE_HEAVY_JOB: Optional[str] = None
+_HEAVY_SLOT_LOCK = threading.Lock()
 
 
 class ResourceTripwireError(RuntimeError):
@@ -191,6 +193,58 @@ def active_gpu_process_vram_mb() -> Optional[int]:
         return None
 
 
+def try_acquire_heavy_job(
+    job_id: str,
+    *,
+    min_free_ram_mb: int = MIN_FREE_RAM_MB,
+    max_active_vram_mb: int = MAX_ACTIVE_VRAM_MB,
+) -> Dict[str, Any]:
+    """Non-blocking single-slot heavy-job gate with pre-flight RAM/VRAM tripwires.
+
+    Returns status='ACQUIRED' when the slot is free and ceilings pass, or
+    status='PASS_QUEUED' (done=False) when another heavy job already holds the slot.
+    """
+    ram = free_ram_mb()
+    if ram is not None and ram < min_free_ram_mb:
+        raise ResourceTripwireError(f"RAM_TRIPWIRE: free host RAM {ram} MB < {min_free_ram_mb} MB ceiling")
+    proc_vram = active_gpu_process_vram_mb()
+    if proc_vram is not None and proc_vram > max_active_vram_mb:
+        raise ResourceTripwireError(f"VRAM_TRIPWIRE: active GPU process VRAM {proc_vram} MB > {max_active_vram_mb} MB ceiling")
+    with _HEAVY_SLOT_LOCK:
+        global _ACTIVE_HEAVY_JOB
+        if _ACTIVE_HEAVY_JOB is not None and _ACTIVE_HEAVY_JOB != job_id:
+            with _FIFO_LOCK:
+                if job_id not in _FIFO_QUEUE:
+                    _FIFO_QUEUE.append(job_id)
+                qpos = len(_FIFO_QUEUE)
+            return {
+                "status": "PASS_QUEUED",
+                "done": False,
+                "job_id": job_id,
+                "active_job": _ACTIVE_HEAVY_JOB,
+                "queue_position": qpos,
+            }
+        _ACTIVE_HEAVY_JOB = job_id
+        return {
+            "status": "ACQUIRED",
+            "done": False,
+            "job_id": job_id,
+            "free_ram_mb": ram,
+            "active_vram_mb": proc_vram,
+        }
+
+
+def release_heavy_job(job_id: str) -> None:
+    """Release the single-slot heavy-job lock held by `job_id`."""
+    with _HEAVY_SLOT_LOCK:
+        global _ACTIVE_HEAVY_JOB
+        if _ACTIVE_HEAVY_JOB == job_id:
+            _ACTIVE_HEAVY_JOB = None
+        with _FIFO_LOCK:
+            if job_id in _FIFO_QUEUE:
+                _FIFO_QUEUE.remove(job_id)
+
+
 def check_preflight_resources(
     ticket_id: str,
     *,
@@ -320,7 +374,12 @@ def run_with_worker(
     bus_worker = "%Gemma26B" if port == 8081 else ("%DeepSeek14B" if "deepseek" in spec.name.lower() else "%Qwen8B")
     stop_other_workers(WORKER_PORTS, keep_port=None)
     ticket_id = f"{bus_worker}:{port}:{time.monotonic_ns()}"
-    check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s)
+    if fifo_wait_s <= 0.0:
+        slot = try_acquire_heavy_job(ticket_id)
+        if slot["status"] == "PASS_QUEUED":
+            raise ResourceTripwireError(f"PASS_QUEUED: {ticket_id} queued behind {slot['active_job']}")
+    else:
+        check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s)
     vram_before = active_gpu_process_vram_mb()
     FORGE_BUS.acquire_worker(bus_worker)
     try:
@@ -339,4 +398,5 @@ def run_with_worker(
                         f"VRAM_DELTA_NONZERO: process VRAM delta {vram_after - vram_before} MB != 0 MB"
                     )
         finally:
+            release_heavy_job(ticket_id)
             FORGE_BUS.release_worker(bus_worker)
