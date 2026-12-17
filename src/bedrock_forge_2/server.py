@@ -129,6 +129,7 @@ def forge_status(
             "llama_server": str(llama_exe) if llama_exe else None, "models": models,
             "recent_usage_summary": usage_log.recent_usage_summary(10),
             "loops": harness.detect_loops(usage_log.read_recent(50)),
+            "duplicate_pack_uuids": os_profile.find_duplicate_pack_uuids(),
             "sop": sop.summary(),
         }
         grammar_contexts: Dict[str, Any] = {}

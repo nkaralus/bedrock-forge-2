@@ -1343,6 +1343,7 @@ At least one of: `modules`, `rows`.
 | `kind` | `entity` \| `block` |  | "entity" |  |
 | `identifier` | string `^geometry[.][a-z0-9_.]{1,64}$` |  |  |  |
 | `max_cubes` | integer |  | 400 | >= 1, <= 2000 |
+| `joint_tolerance` | number |  | 0.5 | >= 0, <= 8 |
 
 **Returns**
 

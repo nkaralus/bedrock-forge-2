@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from . import entity_wiring
+from . import entity_wiring, os_profile
 
 MENU_CATEGORIES = {"construction", "equipment", "items", "nature", "none"}
 MIN_SCRIPT_ENGINE = (1, 21, 0)
@@ -343,8 +343,27 @@ def check_entity_behaviors(root: Path) -> List[str]:
     return errs
 
 
+def check_duplicate_pack_uuids(root: Path, *, roots: Optional[List[Path]] = None) -> List[str]:
+    """Warn when BP/RP header.uuid exists in multiple com.mojang roots (e.g. Shared shadowing user-ID)."""
+    uuids = set()
+    for sub in ("BP", "RP"):
+        mf = _load(root / sub / "manifest.json")
+        uid = ((mf or {}).get("header") or {}).get("uuid")
+        if isinstance(uid, str):
+            uuids.add(uid)
+    if not uuids:
+        return []
+    dups = os_profile.find_duplicate_pack_uuids(roots=roots, filter_uuids=uuids)
+    errs: List[str] = []
+    for d in dups:
+        locs = ", ".join(f"{e['path']} (version {e['version']})" for e in d["entries"])
+        errs.append(f"shadowing: duplicate pack uuid {d['uuid']} across com.mojang roots: {locs}")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
-        + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root)
+        + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
+        + check_duplicate_pack_uuids(root)

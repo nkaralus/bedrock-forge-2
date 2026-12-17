@@ -35,6 +35,12 @@
         "minimum": 1,
         "maximum": 2000,
         "default": 400
+      },
+      "joint_tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 0.5
       }
     },
     "additionalProperties": false,

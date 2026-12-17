@@ -433,7 +433,7 @@ OPS: Dict[str, Contract] = {c.name: c for c in [
         ["src/rigs/<name>.rig.json", "RP/animations/<name>.animation.json"]),
     _op("compile_geo", "When the rig is final: deterministic .geo.json with packed box-UVs; refuses invalid geometry.",
         obj({"rig": NAME, "out": NAME, "kind": enum("entity", "block", default="entity"), "identifier": {"type": "string", "pattern": "^geometry[.][a-z0-9_.]{1,64}$"},
-             "max_cubes": integer(1, 2000, 400)}, ["rig"]),
+             "max_cubes": integer(1, 2000, 400), "joint_tolerance": num(0, 8, 0.5)}, ["rig"]),
         _out({"rig": string(), "file": string(), "cubes": integer(1), "bounds": {"type": "object"}, "warnings": arr(string()),
               "texture": arr(integer(1), 2, 2), "fingerprint": string()}, ["rig", "file", "cubes", "fingerprint"]),
         ["Fails if geometry.validate or the kinematic audit fails.", "UVs never overlap; texture is a power of two <= 512."],

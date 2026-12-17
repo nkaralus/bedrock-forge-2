@@ -81,6 +81,61 @@ def normalize_defect_code(code: Optional[str]) -> str:
     return mapped
 
 
+def classify_model_defects(
+    doc: Dict[str, Any],
+    *,
+    kind: str = "entity",
+    joint_tolerance: float = 0.5,
+) -> Dict[str, Any]:
+    """Pure-CPU deterministic defect-code classifier for render_rig_views / visual_gate_check."""
+    from . import geometry, spatial
+
+    codes: List[str] = []
+    reasons: List[str] = []
+
+    z_fights = geometry.inspect_coplanar_z_fight(doc)
+    if z_fights:
+        codes.append("COPLANAR_Z_FIGHT")
+        reasons.append(f"{len(z_fights)} coplanar z-fight pair(s)")
+
+    clips = geometry.inspect_viewport_bounds_clip(doc)
+    if clips:
+        codes.append("VIEWPORT_BOUNDS_CLIP")
+        reasons.append(f"{len(clips)} viewport bounds clip(s)")
+
+    kin = spatial.rig_kinematic_audit(doc, joint_tolerance=joint_tolerance)
+    if not kin["ok"]:
+        codes.append("DETACHED_HIERARCHY")
+        reasons.extend(kin["errors"][:3])
+
+    rep = geometry.validate(doc, kind=kind)
+    geo = geometry.geometry_of(doc)
+    aabbs = [(bname, geometry.aabb_of_corners(pts)) for bname, _, pts in geometry.cube_world_corners(geo) if pts]
+    has_aabb_overlap = any(
+        geometry._overlap_vol(aabbs[i][1], aabbs[j][1]) > 0.05
+        for i in range(len(aabbs))
+        for j in range(i + 1, len(aabbs))
+    )
+    if any("overlap" in e.lower() for e in rep.errors) or has_aabb_overlap:
+        codes.append("AABB_INTERSECTION")
+        reasons.extend([e for e in rep.errors if "overlap" in e.lower()][:3] or ["cube AABB overlap > 0.05"])
+    desc = geo.get("description") or {}
+    has_rot = any(
+        bool(c.get("rotation")) or bool(b.get("rotation"))
+        for b in geo.get("bones", [])
+        for c in (b.get("cubes") or [{}])
+    )
+    omitted_vb = not (desc.get("visible_bounds_width") and desc.get("visible_bounds_height"))
+    needs_vision = (not codes) and (has_rot or omitted_vb)
+
+    return {
+        "defect_code": codes[0] if codes else "CLEAN",
+        "codes": codes or ["CLEAN"],
+        "needs_vision_review": needs_vision,
+        "reasons": reasons,
+    }
+
+
 def _textured_face(sheet: Image.Image, tex: Image.Image, rect: Tuple[int, int, int, int],
                    po: Tuple[float, float], pu: Tuple[float, float], pv: Tuple[float, float],
                    poly: List[Tuple[float, float]]) -> bool:
