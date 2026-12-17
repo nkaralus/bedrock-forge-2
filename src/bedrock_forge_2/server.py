@@ -504,8 +504,9 @@ def visual_gate_check(
     v = _bus.run(frame, handler=_review, verify=verify,
                  commit=lambda v: (Ledger(root).record("visual_gate_check", fp, "visual", v.reason), v)[1])
     wal_bridge.record_checkpoint(root, "visual_gate_check", status="PASSED", summary=v.reason, slot="SLOT_4_JUDGE")
+    defect_cls = render.classify_model_defects(model, kind=kind)
     return json.dumps({"passed": True, "reason": v.reason, "fingerprint": gate_fp, "critique_notes": critique,
-                       "concept_compared": art_for_fp is not None})
+                       "concept_compared": art_for_fp is not None, "defect_classification": defect_cls})
 
 
 @mcp.tool()

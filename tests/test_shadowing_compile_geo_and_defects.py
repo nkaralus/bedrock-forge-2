@@ -96,3 +96,17 @@ def test_classify_model_defects_all_five_labels() -> None:
         {"name": "arm", "parent": "root", "pivot": [10, 10, 10], "cubes": [{"origin": [10, 10, 10], "size": [2, 4, 2], "uv": [16, 0]}]},
     ])
     assert "DETACHED_HIERARCHY" in render.classify_model_defects(detached)["codes"]
+
+
+def test_visual_gate_check_surfaces_defect_classification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORGE2_PROJECTS", str(tmp_path))
+    server.project_init("vgc_test")
+    server.studio_build("create_rig", {"name": "bot", "template": "humanoid"}, "vgc_test")
+    server.studio_build("compile_geo", {"rig": "bot", "kind": "entity"}, "vgc_test")
+    server.studio_build("paint_pbr", {"rig": "bot", "name": "bot"}, "vgc_test")
+    server.render_rig_views("vgc_test", "src/models/bot.geo.json", kind="entity", mode="views")
+    out = json.loads(server.visual_gate_check("vgc_test", "src/models/bot.geo.json", kind="entity", mode="views"))
+    assert out["passed"] is True
+    dc = out["defect_classification"]
+    assert dc["defect_code"] in ("CLEAN", "AABB_INTERSECTION")
+    assert isinstance(dc["needs_vision_review"], bool)
