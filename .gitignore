@@ -6,3 +6,6 @@ __pycache__/
 *.mcaddon
 showcase_output/.forge_bus.sqlite*
 showcase_output/*/.forge_bus.sqlite*
+.forge_bus.sqlite
+.forge_bus.sqlite-wal
+.forge_bus.sqlite-shm
