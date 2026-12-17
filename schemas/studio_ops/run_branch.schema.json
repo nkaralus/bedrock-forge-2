@@ -45,6 +45,8 @@
                 "spawn_rules",
                 "loot_table",
                 "local_lighting",
+                "particle_vfx",
+                "sound_definitions",
                 "mesh_mirror",
                 "mesh_extrude_taper",
                 "mesh_bevel_chamfer",

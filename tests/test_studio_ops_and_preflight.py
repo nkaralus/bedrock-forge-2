@@ -104,3 +104,73 @@ def test_preflight_script_v2_and_lighting_lints(tmp_path: Path) -> None:
     assert "RP/point_lights/global.json is deprecated" in joined
     assert "below [1, 21, 120]" in joined
     assert "below [1, 21, 130]" in joined
+
+
+def test_preflight_api_min_engine_and_126_entity_lints(tmp_path: Path) -> None:
+    proj = tmp_path / "api_126"
+    (proj / "BP/entities").mkdir(parents=True)
+    (proj / "BP/manifest.json").write_text(json.dumps({
+        "format_version": 2,
+        "header": {"name": "bp", "uuid": "11111111-1111-1111-1111-111111111111", "version": [1, 0, 0], "min_engine_version": [1, 26, 30]},
+        "dependencies": [
+            {"module_name": "@minecraft/server", "version": "2.10.0"},
+            {"module_name": "@minecraft/server-ui", "version": "2.2.0"},
+        ],
+    }), encoding="utf-8")
+    (proj / "BP/entities/guard.json").write_text(json.dumps({
+        "format_version": "1.26.0",
+        "minecraft:entity": {
+            "description": {"identifier": "test:guard", "is_spawnable": False},
+            "components": {
+                "minecraft:behavior.look_at_player": {"min_look_time": 2.0, "max_look_time": 4.0},
+                "minecraft:behavior.nearest_attackable_target": {"attack_interval": 10},
+            },
+        },
+    }), encoding="utf-8")
+
+    errs = preflight.run_preflight(proj)
+    joined = "\n".join(errs)
+    assert "@minecraft/server 2.10.0 needs min_engine_version >= [1, 26, 50]" in joined
+    assert "@minecraft/server-ui 2.2.0 needs min_engine_version >= [1, 26, 50]" in joined
+    assert "min_look_time/max_look_time" in joined
+    assert "scalar attack_interval" in joined
+
+
+def test_particle_vfx_and_sound_definitions_ops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORGE2_PROJECTS", str(tmp_path))
+    proj = tmp_path / "vfx_audio"
+    server.project_init("vfx_audio")
+
+    pv = json.loads(server.studio_build("particle_vfx", {
+        "name": "ember_spark",
+        "emissive": 0.9,
+        "max_particles": 32,
+        "pbr_global": True,
+    }, "vfx_audio"))
+    assert pv["file"] == "RP/particles/ember_spark.json"
+    assert pv["pbr_ready"] is False
+    p_doc = json.loads((proj / "RP/particles/ember_spark.json").read_text(encoding="utf-8"))
+    assert p_doc["format_version"] == "1.10.0"
+    assert "?? 1.0" in p_doc["particle_effect"]["components"]["minecraft:particle_initialization"]["creation_expression"]
+    ts_doc = json.loads((proj / "RP/textures/particle/ember_spark.texture_set.json").read_text(encoding="utf-8"))
+    assert ts_doc["format_version"] == "1.21.30"
+    assert ts_doc["minecraft:texture_set"]["metalness_emissive_roughness_subsurface"] == "ember_spark_mers"
+    assert json.loads((proj / "RP/pbr/global.json").read_text(encoding="utf-8"))["format_version"] == "1.21.40"
+
+    # preflight enforces capabilities: ["pbr"] and min_engine_version >= [1, 21, 120]
+    errs = preflight.check_lighting_and_deferred(proj)
+    assert any("capabilities: ['pbr']" in e for e in errs)
+    assert any("below [1, 21, 120]" in e for e in errs)
+
+    sd1 = json.loads(server.studio_build("sound_definitions", {
+        "sounds": {"forge.sentinel.cleave": {"files": ["sounds/mob/sentinel_cleave"], "category": "hostile"}},
+    }, "vfx_audio"))
+    assert sd1["sounds"] == 1
+    sd2 = json.loads(server.studio_build("sound_definitions", {
+        "sounds": {"forge.sentinel.hit": {"files": ["sounds/mob/sentinel_hit"], "category": "hostile", "min_distance": 2.0, "max_distance": 24.0}},
+    }, "vfx_audio"))
+    assert sd2["sounds"] == 2
+    sd_doc = json.loads((proj / "RP/sounds/sound_definitions.json").read_text(encoding="utf-8"))
+    assert sd_doc["format_version"] == "1.20.20"
+    assert sd_doc["sound_definitions"]["forge.sentinel.cleave"]["__use_legacy_max_distance"] == "true"
+    assert isinstance(sd_doc["sound_definitions"]["forge.sentinel.cleave"]["__use_legacy_max_distance"], str)

@@ -40,6 +40,7 @@
     "mesh_extrude_taper",
     "mesh_mirror",
     "paint_pbr",
+    "particle_vfx",
     "patch_rig",
     "place_motion_points",
     "refine_detail_passes",
@@ -47,6 +48,7 @@
     "rig_from_reference",
     "run_branch",
     "slice_audit",
+    "sound_definitions",
     "spawn_rules",
     "triangulate_rig"
   ],

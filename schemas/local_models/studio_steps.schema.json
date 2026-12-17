@@ -3458,6 +3458,161 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "particle_vfx"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "identifier": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$"
+              },
+              "color": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "emissive": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 1.0,
+                "default": 0.9
+              },
+              "max_particles": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500,
+                "default": 40
+              },
+              "lifetime": {
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 10.0,
+                "default": 0.6
+              },
+              "pbr_global": {
+                "type": "boolean",
+                "default": false
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "sound_definitions"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "sounds": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "minItems": 1,
+                      "maxItems": 16
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "ambient",
+                        "block",
+                        "bottle",
+                        "bucket",
+                        "hostile",
+                        "music",
+                        "neutral",
+                        "player",
+                        "record",
+                        "ui",
+                        "weather"
+                      ],
+                      "default": "hostile"
+                    },
+                    "min_distance": {
+                      "type": "number",
+                      "minimum": 0.0,
+                      "maximum": 256.0,
+                      "default": 4.0
+                    },
+                    "max_distance": {
+                      "type": "number",
+                      "minimum": 1.0,
+                      "maximum": 512.0,
+                      "default": 32.0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "files"
+                  ]
+                },
+                "minProperties": 1,
+                "maxProperties": 64
+              },
+              "rp_dir": {
+                "type": "string",
+                "enum": [
+                  "RP",
+                  "pack_RP"
+                ],
+                "default": "RP"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "sounds"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "mesh_mirror"
           },
           "spec": {

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/particle_vfx",
+  "title": "studio_build:particle_vfx",
+  "tool": "studio_build",
+  "op": "particle_vfx",
+  "when": "Emit RP/particles/<name>.json (1.10.0) + emissive *_mers particle texture_set.json (1.21.30); optional RP/pbr/global.json (1.21.40).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "identifier": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$"
+      },
+      "color": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "emissive": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0,
+        "default": 0.9
+      },
+      "max_particles": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "default": 40
+      },
+      "lifetime": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 10.0,
+        "default": 0.6
+      },
+      "pbr_global": {
+        "type": "boolean",
+        "default": false
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "texture_set": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "identifier": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "pbr_ready": {
+        "type": "boolean"
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "file",
+      "texture_set",
+      "identifier",
+      "pbr_ready",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Initializes custom v.* Molang vars with ?? 0.0 and emits image-based *_mers particle texture sets."
+  ],
+  "failure_traps": [
+    "Uniform MERS array.",
+    "Combining metalness_emissive_roughness_subsurface with metalness_emissive_roughness."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "particle_vfx",
+      "spec": {
+        "name": "ember_spark",
+        "emissive": 0.9,
+        "max_particles": 32
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/particles/<name>.json",
+    "RP/textures/particle/<name>.texture_set.json"
+  ]
+}

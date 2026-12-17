@@ -457,7 +457,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `particle_vfx` \| `sound_definitions` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -520,6 +520,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `spawn_rules` | Emit BP/spawn_rules/<name>.json (1.8.0 or 1.17.0) with population_control, brightness/difficulty filters, weight, and optional underground flag. |
 | `loot_table` | Emit BP/loot_tables/<path>.json with pools, rolls, weighted entries, and optional random_chance_with_looting. |
 | `local_lighting` | Emit RP/local_lighting/local_lighting.json (1.21.120) with point_light/static_light entries; rejects legacy point_lights/global.json. |
+| `particle_vfx` | Emit RP/particles/<name>.json (1.10.0) + emissive *_mers particle texture_set.json (1.21.30); optional RP/pbr/global.json (1.21.40). |
+| `sound_definitions` | Emit/merge RP/sounds/sound_definitions.json (1.20.20) with string __use_legacy_max_distance='true'; never emits BP server_sound_definitions. |
 | `mesh_mirror` | Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept. |
 | `mesh_auto_uv` | Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP. |
 | `compile_geo_archetype` | Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull). |
@@ -1921,6 +1923,118 @@ At least one of: `modules`, `rows`.
         "forge:brazier": {
           "light_color": "#ff9e44",
           "light_type": "point_light"
+        }
+      }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `particle_vfx`
+
+**When:** Emit RP/particles/<name>.json (1.10.0) + emissive *_mers particle texture_set.json (1.21.30); optional RP/pbr/global.json (1.21.40).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `name` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `identifier` | string `^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$` |  |  |  |
+| `color` | int3 |  |  |  |
+| `emissive` | number |  | 0.9 | >= 0.0, <= 1.0 |
+| `max_particles` | integer |  | 40 | >= 1, <= 500 |
+| `lifetime` | number |  | 0.6 | >= 0.05, <= 10.0 |
+| `pbr_global` | boolean |  | false |  |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `file` | string | yes |
+| `texture_set` | string | yes |
+| `identifier` | string | yes |
+| `pbr_ready` | boolean | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Initializes custom v.* Molang vars with ?? 0.0 and emits image-based *_mers particle texture sets.
+
+**Failure traps**
+
+- Uniform MERS array.
+- Combining metalness_emissive_roughness_subsurface with metalness_emissive_roughness.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/particles/<name>.json`, `RP/textures/particle/<name>.texture_set.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "particle_vfx",
+    "spec": {
+      "name": "ember_spark",
+      "emissive": 0.9,
+      "max_particles": 32
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `sound_definitions`
+
+**When:** Emit/merge RP/sounds/sound_definitions.json (1.20.20) with string __use_legacy_max_distance='true'; never emits BP server_sound_definitions.
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `sounds` | map<string, object> | yes |  |  |
+| `rp_dir` | `RP` \| `pack_RP` |  | "RP" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `file` | string | yes |
+| `format_version` | string | yes |
+| `sounds` | integer | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Stable RP-only audio definitions (format_version 1.20.20, string __use_legacy_max_distance).
+
+**Failure traps**
+
+- Empty files list.
+- min_distance > max_distance.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `RP/sounds/sound_definitions.json`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "sound_definitions",
+    "spec": {
+      "sounds": {
+        "forge.sentinel.cleave": {
+          "files": [
+            "sounds/mob/sentinel_cleave"
+          ],
+          "category": "hostile"
         }
       }
     },

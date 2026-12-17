@@ -17,7 +17,7 @@ from .gates import fingerprint
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part",
        "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
-       "spawn_rules", "loot_table", "local_lighting",
+       "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions",
        *mesh_compiler.MESH_OPS)
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
 TELEMETRY_DIR = "telemetry"
@@ -203,6 +203,25 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
         if rp_dir not in ("RP", "pack_RP"):
             raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
         return [f"{rp_dir}/local_lighting/local_lighting.json"]
+    if op == "particle_vfx":
+        name = _name(spec.get("name"), "name")
+        rp_dir = str(spec.get("rp_dir") or "RP")
+        if rp_dir not in ("RP", "pack_RP"):
+            raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+        out_p = [
+            f"{rp_dir}/particles/{name}.json",
+            f"{rp_dir}/textures/particle/{name}.texture_set.json",
+            f"{rp_dir}/textures/particle/{name}.png",
+            f"{rp_dir}/textures/particle/{name}_mers.png",
+        ]
+        if spec.get("pbr_global"):
+            out_p.append(f"{rp_dir}/pbr/global.json")
+        return out_p
+    if op == "sound_definitions":
+        rp_dir = str(spec.get("rp_dir") or "RP")
+        if rp_dir not in ("RP", "pack_RP"):
+            raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+        return [f"{rp_dir}/sounds/sound_definitions.json"]
     if op in mesh_compiler.MESH_OPS:
         return [model_path(spec.get("model"))]
     name = spec.get("name") if op in ("create_rig", "build_kit", "rig_from_reference") else spec.get("rig")
@@ -1716,6 +1735,138 @@ def _local_lighting(ws: Workspace, spec: Dict[str, Any]) -> Plan:
     )
 
 
+def _particle_vfx(ws: Workspace, spec: Dict[str, Any]) -> Plan:
+    from PIL import Image
+    name = _name(spec.get("name"), "name")
+    rp_dir = str(spec.get("rp_dir") or "RP")
+    if rp_dir not in ("RP", "pack_RP"):
+        raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+    if spec.get("mers_mode") == "uniform" or isinstance(spec.get("mers_uniform"), list):
+        raise ValueError("uniform arrays for MERS are rejected; use image-based *_mers")
+    if spec.get("combine_mer"):
+        raise ValueError("cannot combine metalness_emissive_roughness_subsurface with metalness_emissive_roughness")
+
+    ident = str(spec.get("identifier") or f"forge:{name}")
+    rgb = spec.get("color") or [255, 180, 70]
+    r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
+    emissive = max(0.0, min(1.0, float(spec.get("emissive", 0.9))))
+    max_p = int(spec.get("max_particles", 40))
+    life = float(spec.get("lifetime", 0.6))
+
+    particle_doc = {
+        "format_version": "1.10.0",
+        "particle_effect": {
+            "description": {
+                "identifier": ident,
+                "basic_render_parameters": {
+                    "material": "particles_alpha",
+                    "texture": f"textures/particle/{name}",
+                },
+            },
+            "components": {
+                "minecraft:particle_initialization": {
+                    "creation_expression": "v.color_r = v.color_r ?? 1.0; v.color_g = v.color_g ?? 0.7; v.color_b = v.color_b ?? 0.3; v.alpha = v.alpha ?? 1.0;"
+                },
+                "minecraft:emitter_rate_instant": {"num_particles": max_p},
+                "minecraft:emitter_lifetime_once": {"active_time": life},
+                "minecraft:particle_lifetime_expression": {"max_lifetime": life},
+                "minecraft:particle_appearance_billboard": {
+                    "size": [0.15, 0.15],
+                    "facing_camera_mode": "rotate_xyz",
+                },
+                "minecraft:particle_appearance_tinting": {
+                    "color": ["v.color_r", "v.color_g", "v.color_b", "v.alpha"],
+                },
+            },
+        },
+    }
+    tset_doc = {
+        "format_version": "1.21.30",
+        "minecraft:texture_set": {
+            "color": name,
+            "metalness_emissive_roughness_subsurface": f"{name}_mers",
+        },
+    }
+
+    albedo = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    mers = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    em_g = int(round(emissive * 255))
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            dist2 = dx * dx + dy * dy
+            if dist2 <= 30.0:
+                fade = max(0.35, 1.0 - dist2 / 36.0)
+                albedo.putpixel((x, y), (max(0, min(255, int(r * fade))), max(0, min(255, int(g * fade))), max(0, min(255, int(b * fade))), 255))
+                mers.putpixel((x, y), (0, max(16, int(em_g * fade)), 90, 0))
+
+    p_rel = f"{rp_dir}/particles/{name}.json"
+    ts_rel = f"{rp_dir}/textures/particle/{name}.texture_set.json"
+    png_rel = f"{rp_dir}/textures/particle/{name}.png"
+    mers_rel = f"{rp_dir}/textures/particle/{name}_mers.png"
+    writes: Dict[str, Union[str, bytes]] = {
+        p_rel: json.dumps(particle_doc, indent=2) + "\n",
+        ts_rel: json.dumps(tset_doc, indent=2) + "\n",
+        png_rel: _png_bytes(albedo, rgba=True),
+        mers_rel: _png_bytes(mers, rgba=True),
+    }
+    if spec.get("pbr_global"):
+        pg_rel = f"{rp_dir}/pbr/global.json"
+        writes[pg_rel] = json.dumps({"format_version": "1.21.40", "minecraft:pbr_global_settings": {}}, indent=2) + "\n"
+
+    mf_path = ws.root / rp_dir / "manifest.json"
+    pbr_ready = False
+    if mf_path.is_file():
+        mf = json.loads(mf_path.read_text(encoding="utf-8"))
+        caps = mf.get("capabilities") or []
+        eng = (mf.get("header") or {}).get("min_engine_version")
+        pbr_ready = ("pbr" in caps) and isinstance(eng, list) and len(eng) == 3 and tuple(int(x) for x in eng) >= (1, 21, 120)
+
+    return Plan(
+        {"file": p_rel, "texture_set": ts_rel, "identifier": ident, "pbr_ready": pbr_ready},
+        writes,
+    )
+
+
+def _sound_definitions(ws: Workspace, spec: Dict[str, Any]) -> Plan:
+    rp_dir = str(spec.get("rp_dir") or "RP")
+    if rp_dir not in ("RP", "pack_RP"):
+        raise ValueError(f"rp_dir must be 'RP' or 'pack_RP', got {rp_dir!r}")
+    sounds_spec = spec.get("sounds") or {}
+    if not isinstance(sounds_spec, dict) or not sounds_spec:
+        raise ValueError("sound_definitions requires at least one sound entry in 'sounds'")
+
+    rel = f"{rp_dir}/sounds/sound_definitions.json"
+    doc: Dict[str, Any] = {"format_version": "1.20.20", "sound_definitions": {}}
+    if ws.exists(rel):
+        existing = json.loads(ws.read_text(rel))
+        if isinstance(existing, dict) and isinstance(existing.get("sound_definitions"), dict):
+            doc["sound_definitions"] = dict(existing["sound_definitions"])
+
+    for sid, cfg in sounds_spec.items():
+        if not isinstance(sid, str) or not sid or not isinstance(cfg, dict):
+            raise ValueError(f"invalid sound_definitions entry {sid!r}")
+        files = cfg.get("files") or []
+        if not isinstance(files, list) or not files:
+            raise ValueError(f"sound_definitions[{sid!r}].files must be a non-empty list")
+        min_d = float(cfg.get("min_distance", 4.0))
+        max_d = float(cfg.get("max_distance", 32.0))
+        if min_d > max_d:
+            raise ValueError(f"sound_definitions[{sid!r}] min_distance ({min_d}) > max_distance ({max_d})")
+        doc["sound_definitions"][sid] = {
+            "__use_legacy_max_distance": "true",
+            "category": str(cfg.get("category") or "hostile"),
+            "min_distance": min_d,
+            "max_distance": max_d,
+            "sounds": [{"name": str(f), "volume": 1.0, "pitch": 1.0} for f in files],
+        }
+
+    return Plan(
+        {"file": rel, "format_version": "1.20.20", "sounds": len(doc["sound_definitions"])},
+        {rel: json.dumps(doc, indent=2) + "\n"},
+    )
+
+
 HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "create_rig": _create_rig, "rig_from_reference": _rig_from_reference, "place_motion_points": _place_points, "patch_rig": _patch_rig, "inspect_rig": _inspect,
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
@@ -1724,6 +1875,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
     "spawn_rules": _spawn_rules, "loot_table": _loot_table, "local_lighting": _local_lighting,
+    "particle_vfx": _particle_vfx, "sound_definitions": _sound_definitions,
     **{m: _mesh_op(m) for m in mesh_compiler.MESH_OPS},
 }
 

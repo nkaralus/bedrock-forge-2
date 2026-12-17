@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/sound_definitions",
+  "title": "studio_build:sound_definitions",
+  "tool": "studio_build",
+  "op": "sound_definitions",
+  "when": "Emit/merge RP/sounds/sound_definitions.json (1.20.20) with string __use_legacy_max_distance='true'; never emits BP server_sound_definitions.",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "sounds": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "ambient",
+                "block",
+                "bottle",
+                "bucket",
+                "hostile",
+                "music",
+                "neutral",
+                "player",
+                "record",
+                "ui",
+                "weather"
+              ],
+              "default": "hostile"
+            },
+            "min_distance": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 256.0,
+              "default": 4.0
+            },
+            "max_distance": {
+              "type": "number",
+              "minimum": 1.0,
+              "maximum": 512.0,
+              "default": 32.0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "files"
+          ]
+        },
+        "minProperties": 1,
+        "maxProperties": 64
+      },
+      "rp_dir": {
+        "type": "string",
+        "enum": [
+          "RP",
+          "pack_RP"
+        ],
+        "default": "RP"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "sounds"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "sounds": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "file",
+      "format_version",
+      "sounds",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Stable RP-only audio definitions (format_version 1.20.20, string __use_legacy_max_distance)."
+  ],
+  "failure_traps": [
+    "Empty files list.",
+    "min_distance > max_distance."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "sound_definitions",
+      "spec": {
+        "sounds": {
+          "forge.sentinel.cleave": {
+            "files": [
+              "sounds/mob/sentinel_cleave"
+            ],
+            "category": "hostile"
+          }
+        }
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "RP/sounds/sound_definitions.json"
+  ]
+}

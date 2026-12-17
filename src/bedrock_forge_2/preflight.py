@@ -20,6 +20,19 @@ MIN_SCRIPT_ENGINE = (1, 21, 0)
 # the Mojang script-API release notes; unknown pairs are not an error.
 API_MIN_ENGINE: Dict[Tuple[str, str], Tuple[int, int, int]] = {
     ("@minecraft/server", "2.0.0"): (1, 21, 90),
+    ("@minecraft/server", "2.1.0"): (1, 21, 100),
+    ("@minecraft/server", "2.2.0"): (1, 21, 110),
+    ("@minecraft/server", "2.3.0"): (1, 21, 120),
+    ("@minecraft/server", "2.4.0"): (1, 21, 130),
+    ("@minecraft/server", "2.5.0"): (1, 26, 0),
+    ("@minecraft/server", "2.6.0"): (1, 26, 10),
+    ("@minecraft/server", "2.7.0"): (1, 26, 20),
+    ("@minecraft/server", "2.8.0"): (1, 26, 30),
+    ("@minecraft/server", "2.9.0"): (1, 26, 40),
+    ("@minecraft/server", "2.10.0"): (1, 26, 50),
+    ("@minecraft/server-ui", "2.0.0"): (1, 21, 90),
+    ("@minecraft/server-ui", "2.1.0"): (1, 26, 30),
+    ("@minecraft/server-ui", "2.2.0"): (1, 26, 50),
 }
 STABLE_VER = re.compile(r"^\d+\.\d+\.\d+$")
 SCRIPT_MODULES = ("@minecraft/server", "@minecraft/server-ui")
@@ -287,6 +300,46 @@ def check_lighting_and_deferred(root: Path) -> List[str]:
     cubemaps_dir = root / "RP" / "cubemaps"
     if cubemaps_dir.is_dir() and any(cubemaps_dir.glob("*.json")):
         _check_floor((1, 21, 130), "RP/cubemaps/*.json")
+    part_dir = root / "RP" / "textures" / "particle"
+    if part_dir.is_dir() and any(part_dir.glob("*.texture_set.json")):
+        _check_floor((1, 21, 120), "RP/textures/particle/*.texture_set.json")
+        rp_mf = _load(root / "RP" / "manifest.json")
+        caps = (rp_mf or {}).get("capabilities") or []
+        if "pbr" not in caps:
+            errs.append("lighting: RP/manifest.json must declare capabilities: ['pbr'] for Vibrant Visuals particle texture sets")
+    return errs
+
+
+def check_entity_behaviors(root: Path) -> List[str]:
+    """Flag deprecated 1.26+ entity behavior fields (look_at_player min/max_look_time, scalar attack_interval)."""
+    errs: List[str] = []
+    ent_dir = root / "BP" / "entities"
+    if not ent_dir.is_dir():
+        return errs
+    for p in sorted(ent_dir.rglob("*.json")):
+        doc = _load(p)
+        if not doc:
+            continue
+        fv = _ver(doc.get("format_version"))
+        if fv is None or fv < (1, 26, 0):
+            continue
+        rel = p.relative_to(root).as_posix()
+        ent = doc.get("minecraft:entity") or {}
+        buckets: List[Tuple[str, Dict[str, Any]]] = []
+        if isinstance(ent.get("components"), dict):
+            buckets.append(("components", ent["components"]))
+        for gname, gbody in (ent.get("component_groups") or {}).items():
+            if isinstance(gbody, dict):
+                buckets.append((f"component_groups.{gname}", gbody))
+        for bname, comps in buckets:
+            look = comps.get("minecraft:behavior.look_at_player")
+            if isinstance(look, dict) and ("min_look_time" in look or "max_look_time" in look):
+                errs.append(f"entity: {rel} {bname}.minecraft:behavior.look_at_player uses deprecated min_look_time/max_look_time in 1.26.0+; use {{'min': ..., 'max': ...}}")
+            nat = comps.get("minecraft:behavior.nearest_attackable_target")
+            if isinstance(nat, dict) and "attack_interval" in nat:
+                ai = nat["attack_interval"]
+                if not isinstance(ai, bool) and isinstance(ai, (int, float)):
+                    errs.append(f"entity: {rel} {bname}.minecraft:behavior.nearest_attackable_target uses scalar attack_interval in 1.26.0+; use {{'min': ..., 'max': ...}}")
     return errs
 
 
@@ -294,4 +347,4 @@ def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
-        + check_script_v2_and_components(root) + check_lighting_and_deferred(root)
+        + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root)
