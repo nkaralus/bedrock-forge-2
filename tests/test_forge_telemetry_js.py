@@ -65,8 +65,9 @@ def test_project_init_telemetry_option(env):
     bp = json.loads((root / "BP" / "manifest.json").read_text())
     script = [m for m in bp["modules"] if m["type"] == "script"]
     assert len(script) == 1 and script[0]["entry"] == "scripts/main.js" and script[0]["version"] == bp["header"]["version"]
-    assert {"module_name": "@minecraft/server", "version": "1.13.0"} in bp["dependencies"]
-    assert {"module_name": "@minecraft/server-ui", "version": "1.3.0"} in bp["dependencies"]
+    assert {"module_name": "@minecraft/server", "version": "2.10.0"} in bp["dependencies"]
+    assert {"module_name": "@minecraft/server-ui", "version": "2.2.0"} in bp["dependencies"]
+    assert bp["header"]["min_engine_version"] == [1, 26, 50]
     assert not any("beta" in d.get("version", "") for d in bp["dependencies"] if isinstance(d.get("version"), str))
     plain = json.loads(server.project_init("plain_pack"))
     assert pack.TELEMETRY_SCRIPT not in plain["created"] and not (env / "projects" / "plain_pack" / "BP" / "scripts").exists()

@@ -12,6 +12,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 from PIL import Image
 
+from . import api_profile
+
 ITEM_NAME = "test_manual"
 DEFAULT_NS = "forge"
 ITEM_FILE = "BP/items/forge_test_manual.json"
@@ -24,9 +26,9 @@ TELEMETRY_JS = "BP/scripts/forge_telemetry.js"
 MAIN_JS = "BP/scripts/main.js"
 PLAN_FILE = "src/test_plan.json"
 LANG_FILE = "RP/texts/en_US.lang"
-SERVER_MODULE = "1.13.0"
-UI_MODULE = "1.3.0"
-MIN_ENGINE = [1, 21, 30]      # 4-channel MERS texture sets and the 1.21.30 item format need 1.21.30
+SERVER_MODULE = api_profile.profile()["server"]   # default profile: 2.10.0 / server-ui 2.2.0 / engine [1, 26, 50]
+UI_MODULE = api_profile.profile()["ui"]
+MIN_ENGINE = list(api_profile.profile()["engine"])
 MAX_CHECKLIST = 8
 
 Writes = Dict[str, Union[str, bytes]]
@@ -80,20 +82,22 @@ def merged_item_texture(existing: Optional[str]) -> str:
     return json.dumps(doc, indent=2) + "\n"
 
 
-def ensure_scripting(manifest: Dict[str, Any], uuid_for_module: str) -> Dict[str, Any]:
-    """Idempotently add the script module (entry scripts/main.js) and the stable server / server-ui dependencies."""
+def ensure_scripting(manifest: Dict[str, Any], uuid_for_module: str, api: Optional[str] = None) -> Dict[str, Any]:
+    """Idempotently add the script module (entry scripts/main.js) and the stable server / server-ui dependencies.
+    `api` ("2.10.0" or "1.13.0") picks the versions; without it a project keeps the line its manifest already depends on (default 2.10.0)."""
     m = json.loads(json.dumps(manifest))
+    prof = api_profile.profile(api) if api else api_profile.profile_for_manifest(m)
     v = list(m["header"]["version"])
     mods = m.setdefault("modules", [])
     if not any(x.get("type") == "script" for x in mods):
         mods.append({"type": "script", "language": "javascript", "uuid": uuid_for_module, "entry": "scripts/main.js", "version": v})
     deps = m.setdefault("dependencies", [])
-    for name, ver in (("@minecraft/server", SERVER_MODULE), ("@minecraft/server-ui", UI_MODULE)):
+    for name, ver in (("@minecraft/server", prof["server"]), ("@minecraft/server-ui", prof["ui"])):
         if not any(d.get("module_name") == name for d in deps):
             deps.append({"module_name": name, "version": ver})
     eng = m["header"].get("min_engine_version")
-    if not (isinstance(eng, list) and len(eng) == 3 and eng >= MIN_ENGINE):
-        m["header"]["min_engine_version"] = list(MIN_ENGINE)
+    if not (isinstance(eng, list) and len(eng) == 3 and eng >= prof["engine"]):
+        m["header"]["min_engine_version"] = list(prof["engine"])
     return m
 
 
@@ -121,7 +125,7 @@ def manifest_js(title: str, ns: str, entities: List[Dict[str, Any]], items: List
 
 
 def manual_writes(*, project: str, ns: str, read: Read, entities: List[Dict[str, Any]], items: List[Dict[str, str]],
-                  blocks: List[Dict[str, str]], bp_manifest: Dict[str, Any], script_module_uuid: str, display: str) -> Writes:
+                  blocks: List[Dict[str, str]], bp_manifest: Dict[str, Any], script_module_uuid: str, display: str, api: Optional[str] = None) -> Writes:
     """Every file the manual needs. `read(rel)` returns the current text of a project file or None."""
     from . import entity_wiring
     w: Writes = {
@@ -130,7 +134,7 @@ def manual_writes(*, project: str, ns: str, read: Read, entities: List[Dict[str,
         ITEM_TEXTURE: merged_item_texture(read(ITEM_TEXTURE)),
         MANUAL_JS: template("forge_manual.js"),
         MANIFEST_JS: manifest_js(display, ns, entities, items, blocks),
-        "BP/manifest.json": json.dumps(ensure_scripting(bp_manifest, script_module_uuid), indent=2) + "\n",
+        "BP/manifest.json": json.dumps(ensure_scripting(bp_manifest, script_module_uuid, api), indent=2) + "\n",
         LANG_FILE: entity_wiring.merge_lang(read(LANG_FILE) or "", {f"item.{item_identifier(ns)}": "Forge Test Manual"}),
     }
     cur = read(TELEMETRY_JS)

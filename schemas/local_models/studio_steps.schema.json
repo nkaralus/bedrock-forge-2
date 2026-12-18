@@ -2915,6 +2915,133 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "compile_block"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "description": "snake_case ASCII, 1-32 chars"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "namespace": {
+                "type": "string",
+                "maxLength": 32,
+                "default": "forge"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "construction",
+                  "nature",
+                  "equipment",
+                  "items"
+                ],
+                "default": "construction"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "geometry": {
+                "type": "string",
+                "maxLength": 80,
+                "default": "minecraft:geometry.full_block"
+              },
+              "texture": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "render_method": {
+                "type": "string",
+                "enum": [
+                  "opaque",
+                  "alpha_test",
+                  "blend",
+                  "double_sided"
+                ],
+                "default": "opaque"
+              },
+              "format_version": {
+                "type": "string",
+                "maxLength": 12,
+                "default": "1.26.50"
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "color": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "pbr": {
+                "type": "boolean",
+                "default": false
+              },
+              "metalness": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "roughness": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "emissive": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 160
+              },
+              "light_emission": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              },
+              "destroy_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "explosion_resistance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3600000
+              },
+              "overwrite": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "compile_building"
           },
           "spec": {

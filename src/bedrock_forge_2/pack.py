@@ -6,9 +6,9 @@ import re
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from . import fences
+from . import api_profile, fences
 from .gates import Ledger, fingerprint
 
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,31}")
@@ -39,40 +39,46 @@ def write_bytes(root: Path, rel: str, data: bytes) -> Path:
     return p
 
 
-def manifests(name: str, display: str, version: str = "0.1.0") -> Dict[str, Dict[str, Any]]:
+def manifests(name: str, display: str, version: str = "0.1.0", *, script_api: Optional[str] = None, pbr: bool = False) -> Dict[str, Dict[str, Any]]:
+    """BP/RP manifests. `script_api` picks the min engine (default profile: 2.10.0 -> [1, 26, 50]); `pbr` adds "capabilities": ["pbr"] to the RP
+    (Vibrant Visuals texture sets). Nothing here writes lighting, fog, sky or local_lighting content: those stay Xero Light's."""
     v = [int(x) for x in version.split(".")]
+    engine = list(api_profile.profile(script_api)["engine"])
     rp_h, bp_h = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-header", "bp-header"))
     rp_m, bp_m = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-module", "bp-module"))
+    rp = {"format_version": 2, "header": {"name": f"{display} RP", "description": display,
+                                          "uuid": rp_h, "version": v, "min_engine_version": engine},
+          "modules": [{"type": "resources", "uuid": rp_m, "version": v}]}
+    if pbr:
+        rp["capabilities"] = ["pbr"]
     return {
-        "RP/manifest.json": {"format_version": 2, "header": {"name": f"{display} RP", "description": display,
-                             "uuid": rp_h, "version": v, "min_engine_version": list(MANIFEST_ENGINE)},
-                             "modules": [{"type": "resources", "uuid": rp_m, "version": v}]},
+        "RP/manifest.json": rp,
         "BP/manifest.json": {"format_version": 2, "header": {"name": f"{display} BP", "description": display,
-                             "uuid": bp_h, "version": v, "min_engine_version": list(MANIFEST_ENGINE)},
+                             "uuid": bp_h, "version": v, "min_engine_version": engine},
                              "modules": [{"type": "data", "uuid": bp_m, "version": v}],
                              "dependencies": [{"uuid": rp_h, "version": v}]},
     }
 
 
 TELEMETRY_SCRIPT = "BP/scripts/forge_telemetry.js"
-MANIFEST_ENGINE = [1, 21, 30]   # PBR texture sets (metalness_emissive_roughness_subsurface) need 1.21.30
+MANIFEST_ENGINE = list(api_profile.profile()["engine"])   # default profile (script API 2.10.0): [1, 26, 50]; the 1.x profile is [1, 21, 30]
 
 
 def telemetry_template() -> str:
     return (Path(__file__).parent / "templates" / "forge_telemetry.js").read_text(encoding="utf-8")
 
 
-def init_project(projects_root: Path, name: str, display: str = "", telemetry: bool = False) -> Path:
+def init_project(projects_root: Path, name: str, display: str = "", telemetry: bool = False, script_api: Optional[str] = None, pbr: bool = False) -> Path:
     root = project_dir(projects_root, name)
     if root.exists():
         raise FileExistsError(f"project {name!r} already exists")
-    docs = manifests(name, display or name)
+    docs = manifests(name, display or name, script_api=script_api, pbr=pbr)
     extra: Dict[str, Any] = {}
     if telemetry:   # emitter + Forge Test Manual (item, menu script, generated test manifest, icon, lang)
         from . import test_manual
         extra = test_manual.manual_writes(
             project=name, ns=test_manual.DEFAULT_NS, read=lambda rel: None, entities=[], items=[], blocks=[], bp_manifest=docs["BP/manifest.json"],
-            script_module_uuid=str(uuid.uuid5(NS, f"{name}:bp-script")), display=display or name)
+            script_module_uuid=str(uuid.uuid5(NS, f"{name}:bp-script")), display=display or name, api=script_api)
         docs["BP/manifest.json"] = json.loads(extra.pop("BP/manifest.json"))
     for rel, data in docs.items():
         write_text(root, rel, json.dumps(data, indent=2))

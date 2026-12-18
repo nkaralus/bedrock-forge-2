@@ -39,6 +39,7 @@
                 "paint_pbr",
                 "compile_entity",
                 "compile_item",
+                "compile_block",
                 "compile_building",
                 "refine_detail_passes",
                 "concept_art",

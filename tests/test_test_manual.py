@@ -93,7 +93,7 @@ def test_compile_entity_regenerates_manifest_and_wires_manual(project):
     assert '"id": "forge:bob"' in js and '"name": "Bob the Bold"' in js and "Hit it once -> damaged" in js and '"summary": "A test bob."' in js
     bp = json.loads((project / "BP/manifest.json").read_text())
     assert {d.get("module_name") for d in bp["dependencies"]} >= {"@minecraft/server", "@minecraft/server-ui"}
-    assert [m["entry"] for m in bp["modules"] if m["type"] == "script"] == ["scripts/main.js"] and bp["header"]["min_engine_version"] == [1, 21, 30]
+    assert [m["entry"] for m in bp["modules"] if m["type"] == "script"] == ["scripts/main.js"] and bp["header"]["min_engine_version"] == [1, 26, 50]
     plan = json.loads((project / tm.PLAN_FILE).read_text())
     assert plan["forge:bob"]["checklist"][0] == "Hit it once -> damaged"
     # a second entity keeps the first one's checklist and both land in the manifest

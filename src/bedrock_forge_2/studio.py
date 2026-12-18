@@ -16,7 +16,7 @@ from .gates import fingerprint
 
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part",
-       "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+       "paint_pbr", "compile_entity", "compile_item", "compile_block", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
        "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions",
        *mesh_compiler.MESH_OPS)
 READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
@@ -118,6 +118,39 @@ MANUAL_PATHS = [test_manual.ITEM_FILE, test_manual.ICON_FILE, test_manual.ITEM_T
                 test_manual.TELEMETRY_JS, test_manual.MAIN_JS, test_manual.PLAN_FILE, "BP/manifest.json"]
 
 
+BLOCK_NS_RE = re.compile(r"[a-z][a-z0-9_]{1,31}")
+BLOCK_TEX_RE = re.compile(r"[a-z][a-z0-9_]{1,63}")
+BLOCK_GEO_RE = re.compile(r"(minecraft:)?geometry\.[a-z0-9_.]{1,64}")
+BLOCK_FORMAT_RE = re.compile(r"1\.\d{1,3}\.\d{1,3}")
+BLOCK_CATEGORIES = ("construction", "nature", "equipment", "items")
+BLOCK_RENDER = ("opaque", "alpha_test", "blend", "double_sided")
+BLOCK_EMISSIVE_CAP = 160   # Xero Light calibration: emissive G channel stays <= 160 / 255 (no blown-out highlights)
+
+
+def block_paths(spec: Dict[str, Any]) -> List[str]:
+    b_id = _name(spec.get("id"), "id")
+    tex = _block_texture(spec, b_id)
+    out = [f"BP/blocks/{b_id}.json", f"RP/textures/blocks/{tex}.png", "RP/textures/terrain_texture.json", "RP/texts/en_US.lang"]
+    if spec.get("pbr"):
+        out += [f"RP/textures/blocks/{tex}_mers.png", f"RP/textures/blocks/{tex}.texture_set.json"]
+    return out
+
+
+def _block_texture(spec: Dict[str, Any], b_id: str) -> str:
+    ns = _block_ns(spec)
+    tex = str(spec.get("texture") or f"{ns}_{b_id}")
+    if not BLOCK_TEX_RE.fullmatch(tex):
+        raise ValueError(f"spec.texture must be a lowercase snake_case terrain name (2-64 chars), got {tex!r}")
+    return tex
+
+
+def _block_ns(spec: Dict[str, Any]) -> str:
+    ns = str(spec.get("namespace", "forge"))
+    if not BLOCK_NS_RE.fullmatch(ns) or ns == "minecraft":
+        raise ValueError(f"spec.namespace must be a lowercase snake_case namespace other than 'minecraft', got {ns!r}")
+    return ns
+
+
 def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     """Project-relative files an op may write (PathGuard-checked before the handler runs)."""
     if op not in OPS:
@@ -157,6 +190,8 @@ def targets(op: str, spec: Dict[str, Any]) -> List[str]:
     if op == "compile_item":
         item_id = _name(spec.get("id"), "id")
         return [f"RP/textures/items/{item_id}.png", "RP/textures/item_texture.json", f"BP/items/{item_id}.json", "RP/texts/en_US.lang"]
+    if op == "compile_block":
+        return block_paths(spec)
     if op == "compile_building":
         b_id = _name(spec.get("id"), "id")
         return [f"src/structures/{b_id}.structure.json", f"BP/scripts/structures/{b_id}.js"]
@@ -1251,6 +1286,121 @@ def _compile_item(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     return Plan({"id": item_id, "identifier": f"forge:{item_id}", "texture": tex_rel}, writes)
 
 
+def _block_png(seed: str, color: Optional[List[int]]) -> bytes:
+    """Deterministic 16x16 opaque placeholder: per-pixel grain, a lit top-left bevel and a dark outline (never a flat fill)."""
+    import hashlib
+    from PIL import Image
+    h = hashlib.sha256(seed.encode()).digest()
+    base = tuple(color) if color else (96 + h[0] % 96, 96 + h[1] % 96, 96 + h[2] % 96)
+    s = int.from_bytes(h[3:7], "big")
+    im = Image.new("RGBA", (16, 16))
+    for y in range(16):
+        for x in range(16):
+            n = ((x * 73856093) ^ (y * 19349663) ^ (s * 83492791)) & 255
+            t = 0.74 + 0.26 * (n / 255)
+            t += 0.12 if (x < 2 and y < 15) or (y < 2 and x < 15) else (-0.12 if x > 13 or y > 13 else 0)
+            if x in (0, 15) or y in (0, 15):
+                t *= 0.55
+            im.putpixel((x, y), (*(max(0, min(255, int(c * t))) for c in base), 255))
+    return _png_bytes(im, rgba=True)
+
+
+def _compile_block(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Compile a custom Bedrock block: BP/blocks/<id>.json with an explicit minecraft:display_name (MCPE-236819), the matching
+    tile.<ns>:<id>.name lang line, a terrain_texture.json entry and a 16x16 texture (source png, an existing file, or a deterministic
+    placeholder). pbr=true adds a *_mers.png and texture_set (emissive capped at 160 for Xero Light). Nothing global is written."""
+    import io
+    from PIL import Image
+    b_id = _name(spec.get("id"), "id")
+    ns = _block_ns(spec)
+    ident = f"{ns}:{b_id}"
+    display = str(spec.get("name") or b_id.replace("_", " ").title())
+    category = str(spec.get("category", "construction"))
+    if category not in BLOCK_CATEGORIES:
+        raise ValueError(f"spec.category must be one of {BLOCK_CATEGORIES}, got {category!r}")
+    render = str(spec.get("render_method", "opaque"))
+    if render not in BLOCK_RENDER:
+        raise ValueError(f"spec.render_method must be one of {BLOCK_RENDER}, got {render!r}")
+    fmt = str(spec.get("format_version", "1.26.50"))
+    if not BLOCK_FORMAT_RE.fullmatch(fmt):
+        raise ValueError(f"spec.format_version must look like 1.26.50, got {fmt!r}")
+    geometry = str(spec.get("geometry", "minecraft:geometry.full_block"))
+    if not BLOCK_GEO_RE.fullmatch(geometry):
+        raise ValueError(f"spec.geometry must be a geometry identifier, got {geometry!r}")
+    tex = _block_texture(spec, b_id)
+
+    def num(key: str, default: float, lo: float, hi: float, integer: bool = False) -> Any:
+        v = spec.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not (lo <= v <= hi) or (integer and int(v) != v):
+            raise ValueError(f"spec.{key} must be {'an integer' if integer else 'a number'} in [{lo}, {hi}], got {v!r}")
+        return int(v) if integer else v
+    seconds = num("destroy_seconds", 3, 0, 600)
+    resist = num("explosion_resistance", 6, 0, 3600000)
+    metal = num("metalness", 0, 0, 255, True)
+    rough = num("roughness", 200, 0, 255, True)
+    emissive = num("emissive", 0, 0, 255, True)
+    light = num("light_emission", 0, 0, 15, True)
+    if emissive > BLOCK_EMISSIVE_CAP:
+        raise ValueError(f"spec.emissive {emissive} is over the Xero Light ceiling of {BLOCK_EMISSIVE_CAP} / 255")
+    color = spec.get("color")
+    if color is not None and not (isinstance(color, list) and len(color) == 3 and all(isinstance(c, int) and 0 <= c <= 255 for c in color)):
+        raise ValueError("spec.color must be [r, g, b] integers 0-255")
+
+    bp_rel, png_rel, mers_rel, ts_rel = f"BP/blocks/{b_id}.json", f"RP/textures/blocks/{tex}.png", f"RP/textures/blocks/{tex}_mers.png", f"RP/textures/blocks/{tex}.texture_set.json"
+    if ws.exists(bp_rel) and not spec.get("overwrite"):
+        raise ValueError(f"{bp_rel} already exists; pass overwrite=true")
+
+    writes: Dict[str, Union[str, bytes]] = {}
+    if spec.get("source") is not None:
+        fences.safe_rel(spec["source"])
+        src = ws.root / spec["source"]
+        if not src.is_file():
+            raise FileNotFoundError(f"block source {spec['source']!r} not found")
+        with Image.open(src) as im:
+            writes[png_rel] = _png_bytes(im.convert("RGBA").resize((16, 16), Image.Resampling.NEAREST), rgba=True)
+    elif not ws.exists(png_rel):
+        writes[png_rel] = _block_png(ident, color)
+
+    if spec.get("pbr"):
+        mers = Image.new("RGBA", (16, 16))
+        for y in range(16):
+            for x in range(16):
+                glow = emissive if (6 <= x <= 9 and 6 <= y <= 9) else 0   # an emissive core only, never the whole face
+                mers.putpixel((x, y), (metal, glow, rough, 0))
+        writes[mers_rel] = _png_bytes(mers, rgba=True)
+        writes[ts_rel] = json.dumps({"format_version": "1.21.30", "minecraft:texture_set": {"color": tex, "metalness_emissive_roughness_subsurface": f"{tex}_mers"}}, indent=2) + "\n"
+
+    comps: Dict[str, Any] = {
+        "minecraft:display_name": f"tile.{ident}.name",
+        "minecraft:geometry": {"identifier": geometry},
+        "minecraft:material_instances": {"*": {"texture": tex, "render_method": render}},
+        "minecraft:destructible_by_mining": {"seconds_to_destroy": seconds},
+        "minecraft:destructible_by_explosion": {"explosion_resistance": resist},
+    }
+    if light:
+        comps["minecraft:light_emission"] = light
+    menu: Dict[str, Any] = {"category": category}
+    if spec.get("group"):
+        menu["group"] = str(spec["group"])
+    writes[bp_rel] = json.dumps({"format_version": fmt, "minecraft:block": {"description": {"identifier": ident, "menu_category": menu}, "components": comps}}, indent=2) + "\n"
+
+    tt_rel = "RP/textures/terrain_texture.json"
+    tt: Dict[str, Any] = {"resource_pack_name": "forge_pack", "texture_name": "atlas.terrain", "padding": 8, "num_mip_levels": 4, "texture_data": {}}
+    if ws.exists(tt_rel):
+        try:
+            tt = json.loads(ws.read_text(tt_rel))
+        except ValueError:
+            pass
+    tt.setdefault("texture_data", {})[tex] = {"textures": f"textures/blocks/{tex}"}
+    writes[tt_rel] = json.dumps(tt, indent=2) + "\n"
+
+    lang_rel = "RP/texts/en_US.lang"
+    key = f"tile.{ident}.name="
+    lines = [ln for ln in (ws.read_text(lang_rel).splitlines() if ws.exists(lang_rel) else []) if not ln.startswith(key)]
+    writes[lang_rel] = "\n".join(lines + [f"{key}{display}"]) + "\n"
+    return Plan({"id": b_id, "identifier": ident, "texture": png_rel, "format_version": fmt, "pbr": bool(spec.get("pbr"))}, writes)
+
+
 def _compile_building(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     """Compile a deterministic Bedrock building structure layout JSON and Script API placement helper."""
     b_id = _name(spec.get("id"), "id")
@@ -1872,7 +2022,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "build_organic_mesh": _organic, "triangulate_rig": _triangulate, "relax_and_snap_rig": _relax,
     "audit_spatial": _audit, "slice_audit": _slice, "build_kit": _build_kit, "compile_animation": _compile_animation,
     "anim_keyframe_track": _anim_keyframe_track, "anim_procedural_cycle": _anim_procedural_cycle, "anim_controller_graph": _anim_controller_graph,
-    "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
+    "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_block": _compile_block, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
     "spawn_rules": _spawn_rules, "loot_table": _loot_table, "local_lighting": _local_lighting,
     "particle_vfx": _particle_vfx, "sound_definitions": _sound_definitions,

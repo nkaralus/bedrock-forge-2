@@ -233,6 +233,8 @@ def project_init(
     name: Annotated[str, Field(description="New project name, snake_case, 2-32 chars. Must not exist yet.")],
     display_name: Annotated[str, Field(description="Human-readable pack name; defaults to the project name.")] = "",
     telemetry: Annotated[bool, Field(description="If true, add the FORGE_TEL emitter (BP/scripts/forge_telemetry.js), the Forge Test Manual item with its menu script and generated test manifest, and the stable @minecraft/server and server-ui script module.")] = False,
+    script_api: Annotated[Literal["2.10.0", "1.13.0"], Field(description="Stable Script API line. 2.10.0 (default): @minecraft/server 2.10.0, server-ui 2.2.0, min_engine_version [1, 26, 50]. 1.13.0: the old 1.13.0 / 1.3.0 / [1, 21, 30] line.")] = "2.10.0",
+    pbr: Annotated[bool, Field(description="If true, the RP manifest declares capabilities [\"pbr\"] (Vibrant Visuals texture sets). No lighting, fog or sky content is ever written.")] = False,
 ) -> str:
     """Create a project with BP/RP manifests (stable APIs only, deterministic UUIDs) and a src/models folder.
 
@@ -247,7 +249,7 @@ def project_init(
                     test_manual.TELEMETRY_JS, test_manual.MAIN_JS, test_manual.LANG_FILE)
     paths = (f"{name}/RP/manifest.json", f"{name}/BP/manifest.json") + (tuple(f"{name}/{p}" for p in manual_paths) if telemetry else ())
     root = _bus.run(frame, paths=paths, fs_op="create", fs_root=prof.projects_root,
-                    handler=lambda: pack.init_project(prof.projects_root, name, display_name, telemetry))
+                    handler=lambda: pack.init_project(prof.projects_root, name, display_name, telemetry, script_api, pbr))
     return json.dumps({"project": name, "created": ["BP/manifest.json", "RP/manifest.json", "src/models/"] + (list(manual_paths) if telemetry else []),
                        "root": str(root)})
 
@@ -690,7 +692,7 @@ def package_pack(project: Project,
 def studio_build(
     op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
-                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part", "paint_pbr", "compile_entity", "compile_item", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
+                          "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part", "paint_pbr", "compile_entity", "compile_item", "compile_block", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
                           "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions",
                           "mesh_mirror", "mesh_extrude_taper", "mesh_bevel_chamfer", "mesh_auto_uv"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "

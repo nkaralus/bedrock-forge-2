@@ -22,6 +22,7 @@
     "build_organic_mesh",
     "collect_telemetry",
     "compile_animation",
+    "compile_block",
     "compile_building",
     "compile_entity",
     "compile_geo",

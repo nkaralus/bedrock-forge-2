@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/compile_block",
+  "title": "studio_build:compile_block",
+  "tool": "studio_build",
+  "op": "compile_block",
+  "when": "Compile a custom Bedrock block: BP/blocks/<id>.json with an explicit minecraft:display_name, the tile.<ns>:<id>.name lang line, a terrain_texture.json entry and a 16x16 texture (optional PBR MERS set).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,31}$",
+        "description": "snake_case ASCII, 1-32 chars"
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "namespace": {
+        "type": "string",
+        "maxLength": 32,
+        "default": "forge"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "construction",
+          "nature",
+          "equipment",
+          "items"
+        ],
+        "default": "construction"
+      },
+      "group": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "geometry": {
+        "type": "string",
+        "maxLength": 80,
+        "default": "minecraft:geometry.full_block"
+      },
+      "texture": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "render_method": {
+        "type": "string",
+        "enum": [
+          "opaque",
+          "alpha_test",
+          "blend",
+          "double_sided"
+        ],
+        "default": "opaque"
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 12,
+        "default": "1.26.50"
+      },
+      "source": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "color": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "pbr": {
+        "type": "boolean",
+        "default": false
+      },
+      "metalness": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "roughness": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "emissive": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 160
+      },
+      "light_emission": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 15
+      },
+      "destroy_seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 600
+      },
+      "explosion_resistance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 3600000
+      },
+      "overwrite": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "identifier": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "texture": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "format_version": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "pbr": {
+        "type": "boolean",
+        "default": false
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "id",
+      "identifier",
+      "texture",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Writes BP/blocks/<id>.json with minecraft:display_name = tile.<ns>:<id>.name and the matching RP/texts/en_US.lang line (MCPE-236819 hygiene).",
+    "Default format_version 1.26.50, menu_category construction, geometry minecraft:geometry.full_block.",
+    "Texture: spec.source png (resized 16x16), else an existing RP/textures/blocks/<texture>.png is kept, else a deterministic non-flat placeholder.",
+    "pbr=true writes <texture>_mers.png (emissive on a 4x4 core only, capped at 160 / 255 for Xero Light) and <texture>.texture_set.json; no pbr/global.json, lighting, fog or sky file is ever written.",
+    "The minecraft: namespace is refused; an existing block needs overwrite=true."
+  ],
+  "failure_traps": [
+    "Invalid id, namespace, texture or geometry name.",
+    "emissive above 160.",
+    "Block already exists without overwrite=true.",
+    "Missing source png."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "compile_block",
+      "spec": {
+        "id": "cora_nav_pad",
+        "name": "Cora Nav-Pad",
+        "namespace": "airship2",
+        "pbr": true,
+        "emissive": 130,
+        "metalness": 170,
+        "roughness": 120
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": [
+    "BP/blocks/<id>.json",
+    "RP/textures/blocks/<texture>.png",
+    "RP/textures/terrain_texture.json",
+    "RP/texts/en_US.lang",
+    "RP/textures/blocks/<texture>_mers.png (pbr)",
+    "RP/textures/blocks/<texture>.texture_set.json (pbr)"
+  ]
+}

@@ -139,7 +139,7 @@ def test_preflight_api_min_engine_and_126_entity_lints(tmp_path: Path) -> None:
 def test_particle_vfx_and_sound_definitions_ops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FORGE2_PROJECTS", str(tmp_path))
     proj = tmp_path / "vfx_audio"
-    server.project_init("vfx_audio")
+    server.project_init("vfx_audio", script_api="1.13.0")   # the legacy engine floor [1, 21, 30]: this test proves preflight flags it below [1, 21, 120]
 
     pv = json.loads(server.studio_build("particle_vfx", {
         "name": "ember_spark",

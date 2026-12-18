@@ -33,6 +33,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `name` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `display_name` | string |  | "" | len <= 64 |
 | `telemetry` | boolean |  | false |  |
+| `script_api` | `2.10.0` \| `1.13.0` |  | "2.10.0" |  |
+| `pbr` | boolean |  | false |  |
 
 **Returns**
 
@@ -46,7 +48,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 - Refuses an existing project.
 - Manifests use stable APIs only and deterministic UUIDs.
-- telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable @minecraft/server 1.13.0 + @minecraft/server-ui 1.3.0 script module (entry scripts/main.js).
+- telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable script module (entry scripts/main.js) for the chosen script_api: 2.10.0 (default) = @minecraft/server 2.10.0 + @minecraft/server-ui 2.2.0 + min_engine_version [1, 26, 50]; 1.13.0 = server 1.13.0 + server-ui 1.3.0 + [1, 21, 30].
+- pbr=true adds "capabilities": ["pbr"] to the RP manifest; project_init never writes lighting, fog, sky or local_lighting content.
 
 **Failure traps**
 
@@ -457,7 +460,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `particle_vfx` \| `sound_definitions` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_block` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `particle_vfx` \| `sound_definitions` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -529,6 +532,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `paint_pbr` | After compile_geo and BEFORE render_rig_views: shaded albedo, *_mers.png and texture_set per cube face. |
 | `compile_entity` | After compile_geo and paint_pbr: generate the BP entity, RP client entity and en_US.lang entries deterministically (never hand-write entity JSON). |
 | `compile_item` | Compile a custom Bedrock item: 32x32 binary-alpha PNG, item_texture.json, BP/items/<id>.json, en_US.lang, and Forge Test Manual button. |
+| `compile_block` | Compile a custom Bedrock block: BP/blocks/<id>.json with an explicit minecraft:display_name, the tile.<ns>:<id>.name lang line, a terrain_texture.json entry and a 16x16 texture (optional PBR MERS set). |
 | `compile_building` | Compile a deterministic Bedrock building structure script, layout JSON, and Spawn Test Building button in Forge Test Manual. |
 | `refine_detail_passes` | Run up to 8 progressive detail passes (structure, high-contrast PBR, hierarchical wave animations, and controller audit). |
 | `concept_art` | Generate or import a multi-view concept reference PNG into src/concepts/<name>/turnaround.png. |
@@ -2493,6 +2497,85 @@ Exactly one of: `bones`, `side`.
     "spec": {
       "id": "forge_relic_blade",
       "name": "Forge Relic Blade"
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `compile_block`
+
+**When:** Compile a custom Bedrock block: BP/blocks/<id>.json with an explicit minecraft:display_name, the tile.<ns>:<id>.name lang line, a terrain_texture.json entry and a 16x16 texture (optional PBR MERS set).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `id` | string `^[a-z][a-z0-9_]{0,31}$` | yes |  | snake_case ASCII, 1-32 chars |
+| `name` | string |  |  | len <= 64 |
+| `namespace` | string |  | "forge" | len <= 32 |
+| `category` | `construction` \| `nature` \| `equipment` \| `items` |  | "construction" |  |
+| `group` | string |  |  | len <= 64 |
+| `geometry` | string |  | "minecraft:geometry.full_block" | len <= 80 |
+| `texture` | string |  |  | len <= 64 |
+| `render_method` | `opaque` \| `alpha_test` \| `blend` \| `double_sided` |  | "opaque" |  |
+| `format_version` | string |  | "1.26.50" | len <= 12 |
+| `source` | string |  |  | len <= 200 |
+| `color` | int3 |  |  |  |
+| `pbr` | boolean |  | false |  |
+| `metalness` | integer |  |  | >= 0, <= 255 |
+| `roughness` | integer |  |  | >= 0, <= 255 |
+| `emissive` | integer |  |  | >= 0, <= 160 |
+| `light_emission` | integer |  |  | >= 0, <= 15 |
+| `destroy_seconds` | number |  |  | >= 0, <= 600 |
+| `explosion_resistance` | number |  |  | >= 0, <= 3600000 |
+| `overwrite` | boolean |  | false |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `id` | string | yes |
+| `identifier` | string | yes |
+| `texture` | string | yes |
+| `format_version` | string |  |
+| `pbr` | boolean |  |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Writes BP/blocks/<id>.json with minecraft:display_name = tile.<ns>:<id>.name and the matching RP/texts/en_US.lang line (MCPE-236819 hygiene).
+- Default format_version 1.26.50, menu_category construction, geometry minecraft:geometry.full_block.
+- Texture: spec.source png (resized 16x16), else an existing RP/textures/blocks/<texture>.png is kept, else a deterministic non-flat placeholder.
+- pbr=true writes <texture>_mers.png (emissive on a 4x4 core only, capped at 160 / 255 for Xero Light) and <texture>.texture_set.json; no pbr/global.json, lighting, fog or sky file is ever written.
+- The minecraft: namespace is refused; an existing block needs overwrite=true.
+
+**Failure traps**
+
+- Invalid id, namespace, texture or geometry name.
+- emissive above 160.
+- Block already exists without overwrite=true.
+- Missing source png.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Writes:** `BP/blocks/<id>.json`, `RP/textures/blocks/<texture>.png`, `RP/textures/terrain_texture.json`, `RP/texts/en_US.lang`, `RP/textures/blocks/<texture>_mers.png (pbr)`, `RP/textures/blocks/<texture>.texture_set.json (pbr)`
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "compile_block",
+    "spec": {
+      "id": "cora_nav_pad",
+      "name": "Cora Nav-Pad",
+      "namespace": "airship2",
+      "pbr": true,
+      "emissive": 130,
+      "metalness": 170,
+      "roughness": 120
     },
     "project": "demo_mob"
   }
