@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import os_profile, pack
+from . import os_profile, outer_loop, pack
 
 PACK_FOLDERS = ("behavior_packs", "resource_packs", "development_behavior_packs", "development_resource_packs")
 DEV = (("BP", "development_behavior_packs"), ("RP", "development_resource_packs"))
@@ -110,13 +110,17 @@ def _swap(src: Path, dst: Path) -> None:
         shutil.rmtree(old)
 
 
-def deploy_project(root: Path, *, com_mojang: Optional[Path] = None, roots: Optional[Sequence[Path]] = None, dry_run: bool = False) -> Dict[str, Any]:
+def deploy_project(root: Path, *, com_mojang: Optional[Path] = None, roots: Optional[Sequence[Path]] = None, dry_run: bool = False,
+                   allow_duplicate_folder: bool = True) -> Dict[str, Any]:
     """(b) Deploy BP/ and RP/ into <com.mojang>/development_behavior_packs|development_resource_packs/<project>_bp|rp.
 
     Refuses when a deployed copy has the same UUID and a version that is not strictly lower than the project's (an unbumped build).
     Removes every other installed copy of the same UUIDs, in every com.mojang root, and returns what it removed."""
     root = Path(root)
     project = root.name
+    dups = outer_loop.find_duplicate_projects(root)
+    if dups and not allow_duplicate_folder:
+        raise DeployError("duplicate project folder outside forge2_projects: " + ", ".join(dups) + " (archive or delete it, or pass --allow-duplicate-folder)")
     com = Path(com_mojang) if com_mojang else os_profile.detect().com_mojang
     if com is None or not Path(com).is_dir():
         raise DeployError("no com.mojang folder found (set FORGE2_COM_MOJANG or install Minecraft Bedrock)")

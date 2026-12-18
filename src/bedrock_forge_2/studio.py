@@ -17,9 +17,9 @@ from .gates import fingerprint
 OPS = ("concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh", "triangulate_rig",
        "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit", "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part",
        "paint_pbr", "compile_entity", "compile_item", "compile_block", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
-       "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions",
+       "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions", "donor_parity",
        *mesh_compiler.MESH_OPS)
-READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod"})
+READ_ONLY = frozenset({"audit_spatial", "inspect_rig", "slice_audit", "budget_lod", "donor_parity"})
 TELEMETRY_DIR = "telemetry"
 MAX_STEPS = 16
 IDENT_RE = re.compile(r"geometry\.[a-z0-9_.]{1,64}")
@@ -559,6 +559,15 @@ def _extract_keypoints(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
            "keypoints": {n: {v: list(t) for v, t in views.items()} for n, views in sorted(kps.items())}}
     return Plan({"name": name, "file": rel, "source": source, "params": params, "joints": sorted(kps)},
                 {rel: json.dumps(doc, indent=2) + "\n"})
+
+
+def _donor_parity(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
+    """Read-only: audit <project>/parity.json (donor features vs what the project actually holds)."""
+    from . import parity
+    st = parity.status(ws.root)
+    if not st["present"]:
+        return Plan({"ok": False, "problems": ["no parity.json in the project; create one (see bedrock_forge_2/parity.py) before porting from a donor"], "counts": {}, "features": []})
+    return Plan({"ok": not st["problems"], "problems": st["problems"], "counts": st["counts"], "features": st["features"]})
 
 
 def _budget_lod(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
@@ -2055,7 +2064,7 @@ HANDLERS: Dict[str, Callable[["Workspace", Dict[str, Any]], Plan]] = {
     "concept_art": _generate_concept, "generate_concept": _generate_concept, "analyze_concept": _analyze_concept, "compile_geo": _compile, "compile_geo_archetype": _compile_geo_archetype, "compile_geo_part": _compile_geo_part, "paint_pbr": _paint, "compile_entity": _compile_entity, "compile_item": _compile_item, "compile_block": _compile_block, "compile_building": _compile_building, "refine_detail_passes": _refine_detail_passes, "extract_keypoints": _extract_keypoints, "budget_lod": _budget_lod,
     "collect_telemetry": _collect_telemetry, "run_branch": _run_branch,
     "spawn_rules": _spawn_rules, "loot_table": _loot_table, "local_lighting": _local_lighting,
-    "particle_vfx": _particle_vfx, "sound_definitions": _sound_definitions,
+    "particle_vfx": _particle_vfx, "sound_definitions": _sound_definitions, "donor_parity": _donor_parity,
     **{m: _mesh_op(m) for m in mesh_compiler.MESH_OPS},
 }
 

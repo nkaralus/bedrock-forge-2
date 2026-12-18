@@ -3782,6 +3782,34 @@
         "properties": {
           "op": {
             "type": "string",
+            "const": "donor_parity"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "status",
+                  "audit"
+                ],
+                "default": "status"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "spec"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
             "const": "mesh_mirror"
           },
           "spec": {

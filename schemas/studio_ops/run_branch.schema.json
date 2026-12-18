@@ -48,6 +48,7 @@
                 "local_lighting",
                 "particle_vfx",
                 "sound_definitions",
+                "donor_parity",
                 "mesh_mirror",
                 "mesh_extrude_taper",
                 "mesh_bevel_chamfer",

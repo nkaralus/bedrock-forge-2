@@ -389,9 +389,27 @@ def check_sound_definitions(root: Path) -> List[str]:
     return errs
 
 
+def check_pack_icons(root: Path) -> List[str]:
+    """A pack_icon.png that exists must be a real picture (SOP section 4 step 6): fail on a solid-color or near-blank icon."""
+    from . import outer_loop
+    errs: List[str] = []
+    for sub in ("RP", "BP"):
+        icon = Path(root) / sub / "pack_icon.png"
+        if icon.is_file():
+            msg = outer_loop.icon_problem(icon)
+            if msg:
+                errs.append(f"icon: {sub}/{msg}")
+    return errs
+
+
+def check_donor_parity(root: Path) -> List[str]:
+    from . import parity
+    return parity.audit(Path(root))
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
-    return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
+    return check_pack_icons(root) + check_donor_parity(root) + check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
         + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
         + check_duplicate_pack_uuids(root) + check_sound_definitions(root)

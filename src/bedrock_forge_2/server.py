@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,7 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from PIL import Image
 from pydantic import Field
 
-from . import sop, lighting_geometry, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, pbr_compiler, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
+from . import outer_loop, sop, lighting_geometry, concept, contracts, diagnostics, distill_usage, eyes, grammar, guide, harness, lod_budget, quality, fences, geometry, os_profile, pack, pbr_compiler, preflight, render, studio, telemetry_collector, textures, usage_log, wal_bridge, worker_manager
 from .bus import Bus
 from .gates import Ledger, fingerprint
 from .harness import harnessed
@@ -555,7 +556,9 @@ def package_pack(project: Project,
     fence_problems = fences.audit_tree(root)   # fenced identifiers outrank every other preflight failure
     if fence_problems:
         raise fences.FenceViolation("; ".join(fence_problems))
+    _t_pre = time.monotonic()
     pre_errors = preflight.run_preflight(root)
+    outer_loop.record_step(root, "preflight", not pre_errors, f"{len(pre_errors)} problem(s)" + (": " + "; ".join(pre_errors[:3]) if pre_errors else ""), t0=_t_pre)
     if pre_errors:
         raise ValueError("pack preflight failed: " + "; ".join(pre_errors[:8]))
     parity_errors = wal_bridge.check_bp_rp_parity(root)
@@ -594,12 +597,11 @@ def package_pack(project: Project,
 
     def _do_package() -> Path:
         import shutil, sys
-        # 1. Ensure default pack_icon.png in BP and RP if missing
+        # 1. Ensure a pack_icon.png in BP and RP if missing: a deterministic NON-blank placeholder (a solid-color icon fails preflight)
         for sub in ("BP", "RP"):
             icon = root / sub / "pack_icon.png"
             if (root / sub).is_dir() and not icon.is_file():
-                im = Image.new("RGBA", (64, 64), (32, 46, 62, 255))
-                im.save(icon, format="PNG")
+                outer_loop.default_icon(icon, f"{project}:{sub}")
         # 2. Remove older <project>-*.mcaddon files in dist/
         dist_dir = root / "dist"
         if dist_dir.is_dir():
@@ -658,6 +660,10 @@ def package_pack(project: Project,
                 + ", ".join(f"{e['path']} ({e['version']})" for e in d["entries"])
                 for d in dups
             ]
+    dup_dirs = outer_loop.find_duplicate_projects(root)
+    if dup_dirs:
+        res["duplicate_project_folders"] = dup_dirs
+        res.setdefault("warnings", []).append("duplicate project folder outside forge2_projects (stale copies get edited by mistake; archive or delete): " + ", ".join(dup_dirs))
     if mc_up:
         res["warning"] = "Minecraft.Windows.exe is running; copied directly to development_behavior_packs/development_resource_packs (restart Minecraft or reload world to pick up changes instead of Start-Process)."
     return json.dumps(res)
@@ -669,7 +675,7 @@ def studio_build(
     op: Annotated[Literal["concept_art", "generate_concept", "analyze_concept", "create_rig", "rig_from_reference", "place_motion_points", "patch_rig", "inspect_rig", "build_organic_mesh",
                           "triangulate_rig", "relax_and_snap_rig", "audit_spatial", "slice_audit", "build_kit",
                           "compile_animation", "anim_keyframe_track", "anim_procedural_cycle", "anim_controller_graph", "compile_geo", "compile_geo_archetype", "compile_geo_part", "paint_pbr", "compile_entity", "compile_item", "compile_block", "compile_building", "refine_detail_passes", "extract_keypoints", "budget_lod", "collect_telemetry", "run_branch",
-                          "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions",
+                          "spawn_rules", "loot_table", "local_lighting", "particle_vfx", "sound_definitions", "donor_parity",
                           "mesh_mirror", "mesh_extrude_taper", "mesh_bevel_chamfer", "mesh_auto_uv"],
                   Field(description="Studio operation. create_rig: parametric rig from a template or parts. rig_from_reference: biped proportions from reference image keypoints (Gemma). "
                         "place_motion_points: joints/anchors bound to bones. patch_rig: atomic edits (JSON, translate, "

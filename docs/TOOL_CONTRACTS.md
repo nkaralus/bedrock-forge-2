@@ -460,7 +460,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 
 | parameter | type | required | default | bounds / notes |
 |---|---|---|---|---|
-| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_block` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `particle_vfx` \| `sound_definitions` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
+| `op` | `create_rig` \| `rig_from_reference` \| `place_motion_points` \| `patch_rig` \| `inspect_rig` \| `build_organic_mesh` \| `triangulate_rig` \| `relax_and_snap_rig` \| `audit_spatial` \| `slice_audit` \| `build_kit` \| `compile_animation` \| `anim_keyframe_track` \| `anim_procedural_cycle` \| `anim_controller_graph` \| `compile_geo` \| `compile_geo_archetype` \| `compile_geo_part` \| `paint_pbr` \| `compile_entity` \| `compile_item` \| `compile_block` \| `compile_building` \| `refine_detail_passes` \| `concept_art` \| `generate_concept` \| `analyze_concept` \| `extract_keypoints` \| `budget_lod` \| `collect_telemetry` \| `run_branch` \| `spawn_rules` \| `loot_table` \| `local_lighting` \| `particle_vfx` \| `sound_definitions` \| `donor_parity` \| `mesh_mirror` \| `mesh_extrude_taper` \| `mesh_bevel_chamfer` \| `mesh_auto_uv` | yes |  |  |
 | `spec` | object | yes |  | Op arguments; validated against that op's contract |
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 
@@ -525,6 +525,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 | `local_lighting` | Emit RP/local_lighting/local_lighting.json (1.21.120) with point_light/static_light entries; rejects legacy point_lights/global.json. |
 | `particle_vfx` | Emit RP/particles/<name>.json (1.10.0) + emissive *_mers particle texture_set.json (1.21.30); optional RP/pbr/global.json (1.21.40). |
 | `sound_definitions` | Emit/merge RP/sounds/sound_definitions.json (1.20.20) with string __use_legacy_max_distance='true'; never emits BP server_sound_definitions. |
+| `donor_parity` | Before packaging a port from a working donor project: audit <project>/parity.json so no donor feature is silently dropped or left as stub geometry (read-only). |
 | `mesh_mirror` | Mirror *_left <-> *_right bones across the X axis (origins, pivots, rotations, joint_limits, fresh box UV) with plane separation kept. |
 | `mesh_auto_uv` | Deterministic shelf-packed box-UV atlas for every cube of a .geo.json: zero UV_OUT_OF_BOUNDS and zero UV_OVERLAP. |
 | `compile_geo_archetype` | Assemble a verified parametric rig and compiled .geo.json from a template archetype (biped, quadruped, hull). |
@@ -2042,6 +2043,57 @@ At least one of: `modules`, `rows`.
           "category": "hostile"
         }
       }
+    },
+    "project": "demo_mob"
+  }
+}
+```
+
+### studio_build op `donor_parity`
+
+**When:** Before packaging a port from a working donor project: audit <project>/parity.json so no donor feature is silently dropped or left as stub geometry (read-only).
+
+**Parameters** (the `spec` object)
+
+| parameter | type | required | default | bounds / notes |
+|---|---|---|---|---|
+| `mode` | `status` \| `audit` |  | "status" |  |
+
+**Returns**
+
+| key | type | always present |
+|---|---|---|
+| `ok` | boolean | yes |
+| `problems` | array[string] (0..*) | yes |
+| `counts` | map<string, integer> | yes |
+| `features` | array[object] (0..*) | yes |
+| `wrote` | array[string] (0..*) | yes |
+
+**Invariants**
+
+- Every ledger feature is PORTED (target file + symbol exist and a proof is named), OMITTED_WITH_REASON or DEFERRED (reason required).
+- shapes: a geometry file must hold at least the donor's geometry and cube counts; <= 6 cubes per geometry where more shapes are expected is a stub.
+- kits: a kit plan must place at least the donor's block count.
+- rig_entities: no template movement / navigation.walk / can_climb / jump.static, not pushable, no has_collision, a damage_sensor present.
+- package_pack runs the same audit inside preflight and refuses on any problem.
+
+**Failure traps**
+
+- No parity.json in the project.
+- A PORTED feature whose target symbol is gone.
+- Placeholder box geometry standing in for the donor's shapes.
+
+**VRAM budget:** 0 MiB peak (CPU only)
+
+**Example**
+
+```json
+{
+  "tool": "studio_build",
+  "arguments": {
+    "op": "donor_parity",
+    "spec": {
+      "mode": "status"
     },
     "project": "demo_mob"
   }

@@ -33,7 +33,7 @@ def test_api_min_engine_holds_exactly_the_verified_stable_floors() -> None:
 
 def test_mcp_tool_cap_and_studio_op_count_are_unchanged() -> None:
     assert len(server.mcp._tool_manager.list_tools()) <= 10
-    assert len(studio.OPS) == 40 and len(set(studio.OPS)) == 40
+    assert len(studio.OPS) == 41 and len(set(studio.OPS)) == 41
     assert "particle_vfx" in studio.OPS and "sound_definitions" in studio.OPS  # sub-ops of studio_build, never new tools
 
 

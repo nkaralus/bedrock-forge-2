@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bedrock-forge-2/studio_ops/donor_parity",
+  "title": "studio_build:donor_parity",
+  "tool": "studio_build",
+  "op": "donor_parity",
+  "when": "Before packaging a port from a working donor project: audit <project>/parity.json so no donor feature is silently dropped or left as stub geometry (read-only).",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": [
+          "status",
+          "audit"
+        ],
+        "default": "status"
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "default": true
+      },
+      "problems": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "counts": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "features": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "donor": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "wrote": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 260
+        }
+      }
+    },
+    "required": [
+      "ok",
+      "problems",
+      "counts",
+      "features",
+      "wrote"
+    ]
+  },
+  "invariants": [
+    "Every ledger feature is PORTED (target file + symbol exist and a proof is named), OMITTED_WITH_REASON or DEFERRED (reason required).",
+    "shapes: a geometry file must hold at least the donor's geometry and cube counts; <= 6 cubes per geometry where more shapes are expected is a stub.",
+    "kits: a kit plan must place at least the donor's block count.",
+    "rig_entities: no template movement / navigation.walk / can_climb / jump.static, not pushable, no has_collision, a damage_sensor present.",
+    "package_pack runs the same audit inside preflight and refuses on any problem."
+  ],
+  "failure_traps": [
+    "No parity.json in the project.",
+    "A PORTED feature whose target symbol is gone.",
+    "Placeholder box geometry standing in for the donor's shapes."
+  ],
+  "vram_budget": {
+    "peak_mb": 0,
+    "workers": [],
+    "note": "approximate peak with context; one heavy model at a time, released in finally:"
+  },
+  "example_call": {
+    "tool": "studio_build",
+    "arguments": {
+      "op": "donor_parity",
+      "spec": {
+        "mode": "status"
+      },
+      "project": "demo_mob"
+    }
+  },
+  "writes": []
+}
