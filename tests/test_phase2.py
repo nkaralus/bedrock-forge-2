@@ -43,6 +43,8 @@ def test_handoff_releases_previous_worker_and_always_stops(monkeypatch):
     monkeypatch.setattr(worker_manager, "stop_other_workers", lambda *a, **k: log.append("released_others") or [])
     monkeypatch.setattr(worker_manager, "start_worker", lambda spec, port, **k: log.append(f"start:{port}"))
     monkeypatch.setattr(worker_manager, "stop_worker", lambda port: log.append(f"stop:{port}"))
+    monkeypatch.setattr(worker_manager, "try_acquire_heavy_job", lambda job_id, **k: {"status": "ACQUIRED"})
+    monkeypatch.setattr(worker_manager, "release_heavy_job", lambda job_id: None)
     monkeypatch.setattr(worker_manager, "discover_models", lambda d=None: {
         "DeepSeek-R1-Distill-Qwen-14B": worker_manager.ModelSpec("DeepSeek-R1-Distill-Qwen-14B", None, None, 8000)})
     with pytest.raises(RuntimeError):

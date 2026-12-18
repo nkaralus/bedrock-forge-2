@@ -22,7 +22,7 @@ NAME = "forge_sentinel"
 SRC_MODEL = f"src/models/{NAME}.geo.json"
 
 
-PACK_VERSION = [0, 2, 2]  # bumped from the deployed 0.2.1: Bedrock collides on a repeated UUID + version pair
+PACK_VERSION = [0, 2, 4]  # bumped to 0.2.4: VFX + combat audio polish
 MIN_ENGINE = [1, 26, 30]  # @minecraft/server 2.8.0 / server-ui 2.1.0 need >= 1.26.30 (preflight)
 LEG_GAP_HALF = 0.4  # px each side of x = 0: a 0.8 px inner-thigh gap (the biped template butts the legs together at x = 0)
 
@@ -244,6 +244,36 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         ],
     })
     log["telemetry_reporter"] = sb("collect_telemetry", {"emit_reporter": True})
+    spark_names = [
+        f"{NAME}_spark_{i:02d}" for i in range(1, 13)
+    ]
+    log["particle_vfx"] = [
+        sb("particle_vfx", {
+            "name": sname,
+            "identifier": f"forge:{sname}",
+            "emissive": 0.9,
+            "max_particles": 24,
+            "lifetime": 0.45,
+            "pbr_global": (idx == 0),
+        })
+        for idx, sname in enumerate(spark_names)
+    ]
+    log["sound_definitions"] = sb("sound_definitions", {
+        "sounds": {
+            f"forge.{NAME}.impact": {
+                "category": "hostile",
+                "min_distance": 2.0,
+                "max_distance": 16.0,
+                "files": ["sounds/mob/iron_golem/hit1"],
+            },
+            f"forge.{NAME}.swing": {
+                "category": "hostile",
+                "min_distance": 2.0,
+                "max_distance": 12.0,
+                "files": ["sounds/mob/iron_golem/throw"],
+            },
+        }
+    })
     main_js = proj / "BP" / "scripts" / "main.js"
     main_js.write_text('import "./telemetry_reporter.js";\nimport "./forge_manual.js";\n', encoding="utf-8", newline="\n")
 
