@@ -31,3 +31,12 @@ def test_new_format_line_keeps_both_fields_and_summarises_them():
 def test_template_emits_wall_tick_ms_and_script_ms_on_every_tick_sample():
     js = pack.telemetry_template()
     assert "wall_tick_ms: wall" in js and "script_ms: scriptMs" in js and 'kind: "tick"' in js
+
+
+def test_sound_definitions_preflight_flags_missing_audio(tmp_path):
+    from bedrock_forge_2 import preflight
+    sd = tmp_path / "RP" / "sounds" / "sound_definitions.json"
+    sd.parent.mkdir(parents=True, exist_ok=True)
+    sd.write_text('{"format_version":"1.20.20","sound_definitions":{"forge.hit":{"sounds":["sounds/mob/missing"]}}}', encoding="utf-8")
+    errs = preflight.check_sound_definitions(tmp_path)
+    assert any("missing audio file" in e for e in errs)

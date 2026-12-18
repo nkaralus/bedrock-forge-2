@@ -22,7 +22,7 @@ NAME = "forge_sentinel"
 SRC_MODEL = f"src/models/{NAME}.geo.json"
 
 
-PACK_VERSION = [0, 2, 4]  # bumped to 0.2.4: VFX + combat audio polish
+PACK_VERSION = [0, 2, 5]  # bumped to 0.2.5: remove nonexistent sound_definitions paths
 MIN_ENGINE = [1, 26, 30]  # @minecraft/server 2.8.0 / server-ui 2.1.0 need >= 1.26.30 (preflight)
 LEG_GAP_HALF = 0.4  # px each side of x = 0: a 0.8 px inner-thigh gap (the biped template butts the legs together at x = 0)
 
@@ -258,22 +258,6 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
         })
         for idx, sname in enumerate(spark_names)
     ]
-    log["sound_definitions"] = sb("sound_definitions", {
-        "sounds": {
-            f"forge.{NAME}.impact": {
-                "category": "hostile",
-                "min_distance": 2.0,
-                "max_distance": 16.0,
-                "files": ["sounds/mob/iron_golem/hit1"],
-            },
-            f"forge.{NAME}.swing": {
-                "category": "hostile",
-                "min_distance": 2.0,
-                "max_distance": 12.0,
-                "files": ["sounds/mob/iron_golem/throw"],
-            },
-        }
-    })
     main_js = proj / "BP" / "scripts" / "main.js"
     main_js.write_text('import "./telemetry_reporter.js";\nimport "./forge_manual.js";\n', encoding="utf-8", newline="\n")
 

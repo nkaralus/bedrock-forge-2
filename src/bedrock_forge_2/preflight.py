@@ -363,9 +363,35 @@ def check_duplicate_pack_uuids(root: Path, *, roots: Optional[List[Path]] = None
     return errs
 
 
+def check_sound_definitions(root: Path) -> List[str]:
+    errs: List[str] = []
+    for rp in (root / "RP", root / "pack_RP"):
+        sd_path = rp / "sounds" / "sound_definitions.json"
+        if not sd_path.is_file():
+            continue
+        try:
+            doc = json.loads(sd_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errs.append(f"{rp.name}/sounds/sound_definitions.json: invalid JSON ({exc})")
+            continue
+        sdefs = doc.get("sound_definitions") if isinstance(doc, dict) else None
+        if not isinstance(sdefs, dict):
+            continue
+        for sid, entry in sdefs.items():
+            if not isinstance(entry, dict):
+                continue
+            for item in entry.get("sounds") or []:
+                name = item.get("name") if isinstance(item, dict) else item
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                if not any((rp / f"{name}{ext}").is_file() for ext in (".ogg", ".fsb", ".wav")):
+                    errs.append(f"{rp.name}/sounds/sound_definitions.json: missing audio file for '{sid}' -> '{name}' (.ogg/.fsb/.wav)")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
         + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
-        + check_duplicate_pack_uuids(root)
+        + check_duplicate_pack_uuids(root) + check_sound_definitions(root)
