@@ -214,7 +214,7 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - **DeepSeek audit quality:** answers use only studio ops, but its arithmetic advice is weak (it proposed a Z shift for an X overlap); treat it as a second opinion and verify with `audit_spatial`.
 
 ## Contracts, harness and grammars (updated 2026-12-17)
-- `contracts.py` is the registry for **10 tools + 39 studio ops** (including `spawn_rules`, `loot_table`, `local_lighting`, `particle_vfx`, `sound_definitions`); `tools/export_contracts.py` writes `schemas/` (tool, op, local-model JSON Schemas; GBNF grammars) and `docs/TOOL_CONTRACTS.md`.
+- `contracts.py` is the registry for **10 tools + 41 studio ops** (including `spawn_rules`, `loot_table`, `local_lighting`, `particle_vfx`, `sound_definitions`, `donor_parity`); `tools/export_contracts.py` writes `schemas/` (tool, op, local-model JSON Schemas; GBNF grammars) and `docs/TOOL_CONTRACTS.md`.
 - `ToolHarness` (`harness.py`) wraps every tool: pre-gate (H_PARAM/H_VECTOR/H_PATH/H_OP), stage gate (H_GATE), telemetry with op/args hash/VRAM delta, LOOP WARNING at 2 repeats, `distill_traps` to `review_staging`.
 - `tools/index_tool_contracts.py` indexes contracts into RAG 2 `mcp_tool_contracts` (idempotent; verified searchable by name and `when`).
 - Fixed: `studio_build` rollback now restores binary files; lessons are staged through `/api/rag2/write` (RAG 2 has no `/stage` or `/api/rag/query` route).
