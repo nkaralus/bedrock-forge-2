@@ -64,38 +64,43 @@ Goal: author a rigged, animated, textured Bedrock asset entirely in Forge 2 with
 - **Done:** rig audit passes on a 2-legged and a vehicle fixture; pivot override refuses without a rig; FRONT is -Z and the SoM triad agrees.
 
 ### 1.4 Motion-point builder
-**Status: done** (auto joints, explicit anchors, refine + clamp, `triangulate_rig` from view keypoints). Gemma keypoint extraction is not wired yet.
+**Status: done** (auto joints, explicit anchors, refine + clamp, `triangulate_rig` from view keypoints). `extract_keypoints` (`keypoints.gemma_keypoints`) and `create_rig` `from_keypoints` are now wired (see Phase 2 polish). Live Gemma 4 E2B cannot localise joints, so measured `keypoints` remain the reliable input; `rig_from_reference` refuses hallucinated readings.
 - **Purpose:** named attachment/animation anchors (grips, seats, hardpoints) bound to bones. (B1)
 - **AI offload:** Local Qwen places points from views; Gemma checks plausibility.
 - **Done:** points require an existing rig (fail-closed), survive mirror, and appear on the SoM sheet.
 
 ### 1.5 Procedural / parametric mesh builder (no raw `.geo.json` box guessing)
-**Status: done.** `compile_geo` (subdivide/inflate/taper/array, packed UVs), `build_organic_mesh`, `relax_and_snap_rig`, `build_kit` (deployable kit) and `run_branch` (atomic ordered dispatcher). Rotated-cube parity with the renderer remains open.
-- **Purpose:** primitives and macros (hull, limb, panel, kit) that emit valid cubes with 30 px bounds and 6-10+ sculpted sub-cubes; includes rotated-cube support, which Forge 2 does not model yet. (B2, plus `forge_build_deployable_kit`, `_run_branch`)
+**Status: done.** `compile_geo` (subdivide/inflate/taper/array, packed UVs), `build_organic_mesh`, `relax_and_snap_rig`, `build_kit` (deployable kit) and `run_branch` (atomic ordered dispatcher). Rotated-cube parity between `geometry.validate` and `render.render_sheet` is verified (`294eb97`/`193d24a`, `test_phase15_rotated_cube_parity_xyz`).
+- **Purpose:** primitives and macros (hull, limb, panel, kit) that emit valid cubes with 30 px bounds and 6-10+ sculpted sub-cubes; includes rotated-cube support (modelled; validate and render agree). (B2, plus `forge_build_deployable_kit`, `_run_branch`)
 - **AI offload:** Local Qwen writes parameter cards/macro calls; deterministic builder generates geometry; Claude never writes cube arrays.
 - **Done:** builder output passes `model_validate`; rotated-cube validate and render agree; a deployable-kit fixture passes contact/slice/residual audits; golden-file tests per primitive.
 
 ### 1.6 Animation compiler
+**Status (2026-12-10): done** as the `compile_animation` op (plus `anim_keyframe_track`, `anim_procedural_cycle`, `anim_controller_graph`); the end-to-end biped gate (rig, mesh, animation, PBR, validate, render, Gemma gate, export, package) passed on 2026-12-10.
 - **Purpose:** rig keyframes -> Bedrock `.animation.json` with easing; held-item first/third-person poses and swing. (B3)
 - **AI offload:** Local Qwen writes keyframe plans; deterministic exporter compiles; Gemma grades pose renders.
 - **Done:** idle/walk/hold/swing exported for a fixture; right-item bone check passes; animation referenced correctly by the entity client file; no `-beta` APIs.
 
 ### 1.7 In-house PBR and sprite studio
+**Status (2026-12-10): done** as the `paint_pbr` op (`pbr_painter.py`, `pbr_compiler.py`; `backend="hf_image"` via `image_engine.py` is tested only with an injected generator, as no image model is installed here).
 - **Purpose:** albedo + `*_mers.png` (1.21.30+), binary-alpha icons, non-overlapping 64x64 UV, 32x32 item icons. Replaces external painting tools. (B5, `generate_studio_image_data`, `HFImageEngine`)
 - **AI offload:** Local: `HFImageEngine` for concept/albedo; deterministic shaders for MERS and pixel-grain; Gemma grades. One GPU model at a time, back to 0 MB.
 - **Done:** MERS zero under transparent pixels; UV islands do not overlap (tested); icon is binary alpha; image engine serializes `generate()` and releases VRAM; generation failure modes (missing model, unreachable backend) return fail-closed errors.
 
 ### 1.8 Reference-image generation and 3-view cutting
+**Status: partly done.** `generate_concept`, `concept_art` and `analyze_concept` ops and `concept.py` (turnaround prompt with the flat `#D8DADC` background and 16x16 grain) exist. Live image generation was not run here (no image model installed); the 3-view cut and its alignment tests were not re-checked for this entry.
 - **Purpose:** the Concept-First step: a voxel-constrained isometric concept, then 3 orthographic views to drive builders. (B5 `ref_generator`)
 - **AI offload:** Local image engine; Claude reads the PNG once to extract proportions and swatches.
 - **Done:** deterministic prompt template (flat `#D8DADC` background, 16x16 grain, single subject); 3 views cut with aligned bounds; user reference always overrides.
 
 ### 1.9 Single-asset turntable and held-pose rendering
+**Status: done (code).** `render.py` provides turntable and held-pose rendering (`416ec24`); SoM marks and the fingerprint-bound render gate are in `render_rig_views`. Frame-count configurability was not re-checked for this entry.
 - **Purpose:** better-than-2x2 inspection: multi-angle turntable and held/FPS pose renders extending `render_rig_views`. (B3)
 - **AI offload:** Local CPU renderer; Gemma consumes the sheet.
 - **Done:** SoM marks on every frame (camera side, triad, ticks, bbox); turntable frame count configurable; render gate records the fingerprint.
 
 ### 1.10 Export and packaging hardening
+**Status: partly done.** `package_pack` bumps the patch version (`pack._bump_manifest_patch`) and runs the fence audit and `preflight` (no `-beta`). `scripts/build_marketplace_bundle.py` exists, but a dual-SKU (Marketplace strict / Flagship) switch in `package_pack` is not evidenced in `src/`: treat that as open.
 - **Purpose:** dual-SKU (Marketplace strict / Flagship) export on top of the existing patch bump and fence audit. (B10)
 - **AI offload:** none; deterministic.
 - **Done:** every `.mcaddon` bumps patch across BP/RP header, modules and dependencies; Marketplace SKU has zero experimental/`-beta` flags; duplicate-version import is impossible by test.
@@ -125,7 +130,7 @@ Goal: local models plan, call tools and grade results; the frontier model review
 - **AI offload:** n/a (infrastructure); enables every local worker.
 - **Done:** a second heavy job queues instead of loading; breach of RAM/VRAM ceiling aborts job; `PASS_QUEUED` is never reported as done; idle VRAM verified 0 MB after every job.
 
-### 2.5 Strict `visual_gate_check` (Gemma 4 E4B on :8081)
+### 2.5 Strict `visual_gate_check` (Gemma 4 vision on :8081; E4B is the target, the model installed here is E2B)
 - **Purpose:** grade silhouette, proportions and texture shading against the concept; fail closed on wireframe/flat placeholders, missing server or unparseable verdicts. (B8)
 - **AI offload:** Local Gemma grades the SoM sheet against the concept image; deterministic checks (eye-line, grip pivot, seams, binary alpha) run first so Gemma only judges what code cannot.
 - **Done:** a flat-color placeholder and a wireframe fixture both FAIL; a good fixture passes; verdict is bound to the model fingerprint; server down = fail closed; Gemma released to 0 MB.
@@ -141,31 +146,37 @@ Goal: local models plan, call tools and grade results; the frontier model review
 Goal: close the loop between the running game and the Forge, then grow toward an embedded engine.
 
 ### 3.1 Telemetry frame contract
+**Status: done (Forge side).** Frames are MuleValidator-valid task frames on `10.2.2.0/24` (`%TelemetryCollector`) with ASCII single-line JSON; `test_telemetry_fence_gi.py` and `test_phase3.py` cover them. Publication of the contract to RAG 2 `telemetry_bus` was not re-checked (RAG 2 not queried).
 - **Purpose:** one versioned, validated frame format for runtime metrics on the `engine-telemetry-bus` (CamelCase `%Node` names, `GI_1..GI_3`, MuleValidator frames).
 - **AI offload:** Local Qwen writes/validates schemas; frontier reviews the contract once.
 - **Done:** frame types for tick latency, FPS, entity counts, AI state transitions and player-friction events; ASCII single-line JSON validated by MuleValidator; contract published to RAG 2 `telemetry_bus`.
 
 ### 3.2 In-game reporter (Bedrock script side)
+**Status: done, adaptive; overhead only partly verified.** `telemetry_reporter.js` (`[FORGE_TELEMETRY]`, `script_ms` vs `wall_tick_ms`, interval backs off under load) plus the legacy `forge_telemetry.js` (`FORGE_TEL`); the transport is ContentLog. `script_ms` was seen live on `0.2.3`; a measured under-1 ms/tick figure from a BDS run is not recorded here.
 - **Purpose:** stable `@minecraft/server` APIs only; sample tick budget, entity counts and AI states with bounded per-tick cost (tick budget math from B9) and emit through content-log or a stable channel. (Exact outbound transport is an open question: Bedrock scripts cannot open raw sockets, so the first version writes structured ContentLog/`world.setDynamicProperty` data that the Forge collects.)
 - **AI offload:** Local Qwen generates reporter scripts from a template; Forge validates APIs.
 - **Done:** reporter overhead measured and capped (target < 1 ms/tick, tested in a BDS run); zero `-beta` APIs; sampling rate adaptive under load.
 
 ### 3.3 Forge-side collector and bus bridge
+**Status: done for ingest; config push not evidenced.** `collect_telemetry` / `telemetry_collector.py` rejects malformed frames and reports tick_ms mean, p50, p95 and p99; `scripts/ingest_live_telemetry.py` stages the newest ContentLog and runs it. Pushing tuned configs back to the pack is not evidenced: open.
 - **Purpose:** ingest runtime metrics bi-directionally on the bus and store rolling windows for analysis; also push tuned configs back. (B9, `deploy_watcher`, `live_playtest`)
 - **AI offload:** deterministic ingest; Local models read summaries only.
 - **Done:** collector survives malformed frames (rejects, logs); stats queryable (p50/p95 tick time per scenario); round-trip config push is gated by `GI_1..GI_3` and fenced to the pack.
 
 ### 3.4 Local-AI bottleneck diagnosis and tuning
+**Status: partly done.** `ingest_live_telemetry.py` prints deterministic optimization proposals (`--optimize-llm` is opt-in). A seeded bad-scenario loop with a measured before/after improvement is not recorded: open.
 - **Purpose:** DeepSeek/Qwen read telemetry summaries, find bottlenecks (e.g. runaway entity counts, expensive AI loops) and propose config/script changes as reviewable diffs.
 - **AI offload:** Local reasoning model does the analysis; frontier approves risky changes only.
 - **Done:** on a seeded bad scenario the loop identifies the cause and proposed fix; re-run shows measured improvement; proposals never auto-apply without the gate.
 
 ### 3.5 Player-experience signals
+**Status: done (`294eb97`).** Privacy-safe friction metrics `death_hotspots`, `stuck_duration` and `ui_abandonment` (player names and UUIDs stripped), tested in `test_friction_metrics.py`.
 - **Purpose:** measure friction (deaths at the same spot, stuck/idle time, UI abandonment) to optimise gameplay, not just performance.
 - **AI offload:** Local model clusters events; human decides design changes.
 - **Done:** at least three friction metrics defined, privacy-safe (no player names or identifiers stored), with tests.
 
 ### 3.6 Embedded-engine foundation
+**Status: design doc only (`294eb97`).** `docs/EMBEDDED_ENGINE.md` covers the shared bus contract, budgeted template guardrails and scope decisions. The working prototype controller tuned from telemetry is not built: the milestone is open.
 - **Purpose:** long-term: runtime AI controllers and the Forge share one bus protocol so Forge 2 evolves from creator studio toward an engine living in the game.
 - **AI offload:** Local models author controller logic within safe, budgeted templates.
 - **Done (milestone only):** design doc plus a working prototype controller (e.g. one mob behaviour tuned automatically from telemetry) demonstrated end to end; scope decisions for the real engine recorded.
@@ -185,10 +196,11 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 2. Phase 3 telemetry uses a ContentLog / dynamic-property collector: Bedrock scripts write stats, the Forge collects them onto `10.2.2.0/24`.
 
 ## Open items
-- `batch_mine_and_stage` cannot be scoped to files (it takes the top-N per repo), so batches B1-B10 need a file/name filter in the extractor before they can be staged selectively.
-- `use_qwen=True` failed in the extractor MCP: `MED_LLAMA_SERVER` / `MED_QWEN_MODEL` are not set in its `.mcp.json` env.
-
-**Animation (1.6) and Texture/PBR (1.7): done 2026-12-10** as `compile_animation` and `paint_pbr` ops; end-to-end biped gate (rig, mesh, animation, PBR, validate, render, Gemma gate, export, package) passed.
+- **Unverified here (2026-12-10, extractor lives outside this repo and was not re-checked):** `batch_mine_and_stage` cannot be scoped to files (it takes the top-N per repo), so batches B1-B10 need a file/name filter in the extractor before they can be staged selectively.
+- **Unverified here (2026-12-10, same extractor):** `use_qwen=True` failed in the extractor MCP: `MED_LLAMA_SERVER` / `MED_QWEN_MODEL` are not set in its `.mcp.json` env.
+- **Open (2026-12-17):** uncommitted `forge_sentinel` `0.2.6` manifests (`showcase_output/forge_sentinel/{BP,RP}/manifest.json`) and untracked `RP/particles`, `RP/pbr`, `RP/textures/particle`; decide whether to commit them, and re-stage with Minecraft closed so both GDK roots (still `0.2.5`) match.
+- **Open (2026-12-17):** add a tick-off option to `startForgeTelemetry` so `forge_sentinel` stops the duplicate `FORGE_TEL` tick line while keeping friction and `ai_state` frames.
+- **Open (2026-12-17):** verify `forge_sentinel` `0.2.5` in game once the GPU is free.
 
 ## Phase 2 status (2026-12-10)
 - **2.1 done:** `forge_guide` mode `guide` scans the project, injects Bedrock rules by task, caps the briefing at 1,500 tokens (errors never truncated) and has Qwen (router, :8082) draft `studio_build` steps that code validates (allowlist, no raw cubes, in-memory dry run) before they are returned.
@@ -196,7 +208,8 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - **2.3 done:** loop detector (repeated rejections, repeated calls) surfaces in `forge_status`; lessons stage to `review_staging` with `source=usage_log`.
 - **2.4 done (`193d24a`):** `worker_manager.py` enforces one heavy model at a time with release-in-`finally`, pre-flight `RAM_TRIPWIRE` / `VRAM_TRIPWIRE` (`GlobalMemoryStatusEx` + `nvidia-smi`), and non-blocking single-slot `PASS_QUEUED` serialization (`try_acquire_heavy_job` / `release_heavy_job`).
 - **2.5 done:** `visual_gate_check(kind="entity")` runs deterministic checks first (articulation, textured, non-flat albedo, varied MERS, no floating parts), then Gemma with a four-criterion checklist (all must be yes). Models installed here: Gemma 4 **E2B** (not E4B).
-- **2.6 done (`1631ee5`):** `preflight.py` runs inside `package_pack` (after the fence audit): readable lang names, referenced textures exist, valid `menu_category`, `@minecraft/server(-ui)` stable (no `-beta`) with populated `API_MIN_ENGINE` (`server 2.0.0–2.10.0`, `server-ui 2.0.0–2.2.0`), Script API v2 & `1.26+` entity behavior lints, and opt-in `1.21.120`/`1.21.130` lighting/cubemap/particle-PBR floors. `scripts/verify_content_log.py` provides deterministic pack-grouped ContentLog parsing with JSON auto-tickets. `forge_guide` runs `harness.distill_traps` in its wrap-up on every call.\n- **Live verification (2026-12-10, Gemma 4 E2B):** Qwen guide with `studio_steps` grammar, test_sentinel build (rig, motion points, organic mesh, animation, geo, `paint_pbr`), render, live Gemma gate PASS, raw box FAIL closed (deterministic: not articulated, untextured), export, package, DeepSeek `audit` and `loop_break` against `audit_plan`/`loop_plan` all ran; no llama-server remained afterwards (GPU readings drift by desktop apps, so the 0 MB delta is checked by process, not by the raw total).
+- **2.6 done (`1631ee5`):** `preflight.py` runs inside `package_pack` (after the fence audit): readable lang names, referenced textures exist, valid `menu_category`, `@minecraft/server(-ui)` stable (no `-beta`) with populated `API_MIN_ENGINE` (`server 2.0.0–2.10.0`, `server-ui 2.0.0–2.2.0`), Script API v2 & `1.26+` entity behavior lints, and opt-in `1.21.120`/`1.21.130` lighting/cubemap/particle-PBR floors. `scripts/verify_content_log.py` provides deterministic pack-grouped ContentLog parsing with JSON auto-tickets. `forge_guide` runs `harness.distill_traps` in its wrap-up on every call.
+- **Live verification (2026-12-10, Gemma 4 E2B):** Qwen guide with `studio_steps` grammar, test_sentinel build (rig, motion points, organic mesh, animation, geo, `paint_pbr`), render, live Gemma gate PASS, raw box FAIL closed (deterministic: not articulated, untextured), export, package, DeepSeek `audit` and `loop_break` against `audit_plan`/`loop_plan` all ran; no llama-server remained afterwards (GPU readings drift by desktop apps, so the 0 MB delta is checked by process, not by the raw total).
 - **Gate calibration (live, Gemma 4 E2B):** the vision model judges only TEXTURED / SHADED / GROUNDED from front + 3/4 crops of a texture-mapped sheet; articulation and floating parts are decided in code first. Textured biped PASS, flat render FAIL, single box FAIL. E2B cannot localise joints: `rig_from_reference` cross-checks head_top/foot against the image silhouette and refuses hallucinated readings, so supplying measured `keypoints` is the reliable path until a stronger vision model is installed.
 - **DeepSeek audit quality:** answers use only studio ops, but its arithmetic advice is weak (it proposed a Z shift for an X overlap); treat it as a second opinion and verify with `audit_spatial`.
 
@@ -207,6 +220,7 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - Fixed: `studio_build` rollback now restores binary files; lessons are staged through `/api/rag2/write` (RAG 2 has no `/stage` or `/api/rag/query` route).
 
 ## Phase 2 polish, Phase 3 & Showcase Status (2026-12-16, `9ae5946` / `mule-protocol` `1dedfcc`)
+*Historical: superseded by Current Status below (`11` -> `12` `local_locked`; `forge_sentinel` `0.2.1` -> `0.2.5` staged / `0.2.6` packaged).*
 - **DeepSeek context:** `forge_guide` audit/loop_break compute spatial facts (bounds, gaps, overlaps, floating parts, part ids) and exact failure counts in `diagnostics.py` and put them in the prompt; audit fixes naming an unknown rig or part are rejected in code (live DeepSeek had invented `part_1..3`).
 - **Gemma 4 E2B live finding:** a crude 3-box stack that passes the articulation/texture prechecks PASSED the vision gate; adding a DETAILED question made E2B reject the legitimate biped too, so it cannot judge detail. Detail is now enforced in code (`quality.MIN_ENTITY_CUBES = 6`); the 3-box stack fails closed before Gemma is asked. No llama-server remained afterwards.
 - **extract_keypoints / HFImageEngine:** `gemma_keypoints` and `HFImageEngine` were already approved in RAG 2. `extract_keypoints` + `create_rig(from_keypoints=...)` drive proportions from a reference; `image_engine.py` is the clean-room engine, wired as `paint_pbr(backend="hf_image")`. Not run live: diffusers and an image-model folder are not installed here (tested with an injected generator).
@@ -219,7 +233,7 @@ Goal: close the loop between the running game and the Forge, then grow toward an
 - **Contracts & preflight:** `10/10` MCP tool cap, `39/39` `studio_build` ops documented, `preflight.API_MIN_ENGINE` locked (`@minecraft/server` `2.0.0`–`2.10.0`, `@minecraft/server-ui` `2.0.0`–`2.2.0`), zero `-beta` dependencies.
 - **Telemetry & routing:** `scripts/ingest_live_telemetry.py --summary-only` shipped; `data/branch_routing.json` synced with `mule-protocol` `134165a` (`12` `local_locked` including `studio_build.compile_geo` and `studio_build.mesh_mirror`).
 - **`forge_sentinel` `0.2.5` (`93bebc9`):** removed the invalid vanilla `sound_definitions` path from the pack builder (the `0.2.4` combat audio pointed at sounds that do not exist) and added `preflight.check_sound_definitions`, which fails when a definition references a missing sound file. Kept intact: `0.8 px` leg gap (`open_leg_gap`), opposite-phase walk (`phase_lag=0.5`), the 12 emissive `particle_vfx` sparks.
-- **Live ContentLog (20:45 playtest):** `103` telemetry frames, `0` dropped, zero particle / MERS / PBR errors.
+- **Live ContentLog (20:45 playtest, as reported by the user; not re-read for this document):** `103` telemetry frames, `0` dropped, zero particle / MERS / PBR errors.
 - **Staged vs packaged version:** both GDK roots (`Users\Shared` and `Users\1268617288353056345`, BP and RP) hold `0.2.5`. A later `package_pack` run auto-bumped the working copy and wrote `showcase_output/forge_sentinel/dist/forge_sentinel-0.2.6.mcaddon` (git-ignored); `0.2.6` is NOT staged and its manifests are not committed. Re-stage only with `Minecraft.Windows.exe` closed, and keep both roots on the same version.
 - **`FORGE_TEL` vs `[FORGE_TELEMETRY]` (decision: keep both):** `forge_sentinel` loads `telemetry_reporter.js` (`[FORGE_TELEMETRY]`, `ms = script_ms`, separate `wall_tick_ms`) and, through `forge_manual.js`, `forge_telemetry.js`, whose import starts a second emitter. The legacy tick line (`ms == wall_tick_ms`) is only a duplicate sample every 100 ticks, but `forge_telemetry.js` is also the only source of `death` / `damage_taken` / `lag_report` friction and `ai_state` frames, and `forge_manual.js` calls its `emitHeartbeat()` and reads its `running` flag. `telemetry_collector` accepts both markers, and tests and docs reference `FORGE_TEL`. Silencing it would lose signals, so nothing was removed. Follow-up: add a tick-off option to `startForgeTelemetry` and use it in the sentinel only.
 - **Test suite:** Full `pytest -q` green (`472 passed`, `0` failures; `10/10` MCP tools and `39/39` `studio_build` ops unchanged).
