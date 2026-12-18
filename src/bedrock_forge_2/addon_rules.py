@@ -4,7 +4,7 @@ Enforces:
 - PATH_INVENTION_TRAP: every patch/escalation must stay inside <addon_path>/patches/
   and every release/bundle/stamp artifact must stay inside <addon_path>/dist/.
 - ADDON_RULE_VIOLATION: loads <addon_path>/FORGE_RULES.json, enforces
-  forbidden_overrides / protected_paths, and runs local_checks inside detached worktrees.
+  forbidden_overrides / protected_paths / forbidden_paths, and runs local_checks inside detached worktrees.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ def load_addon_rules(addon_path: Path) -> Dict[str, Any]:
         "dist_dir": "dist",
         "canonical_mcaddon_name": f"{addon_path.name}.mcaddon",
         "protected_paths": [],
+        "forbidden_paths": [],
         "forbidden_overrides": [],
         "local_generators": [],
         "local_checks": [],

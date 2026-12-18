@@ -151,7 +151,7 @@ def test_particle_vfx_and_sound_definitions_ops(tmp_path: Path, monkeypatch: pyt
     assert pv["pbr_ready"] is False
     p_doc = json.loads((proj / "RP/particles/ember_spark.json").read_text(encoding="utf-8"))
     assert p_doc["format_version"] == "1.10.0"
-    assert "?? 1.0" in p_doc["particle_effect"]["components"]["minecraft:particle_initialization"]["creation_expression"]
+    assert "?? 0.0" in p_doc["particle_effect"]["components"]["minecraft:particle_initialization"]["creation_expression"]
     ts_doc = json.loads((proj / "RP/textures/particle/ember_spark.texture_set.json").read_text(encoding="utf-8"))
     assert ts_doc["format_version"] == "1.21.30"
     assert ts_doc["minecraft:texture_set"]["metalness_emissive_roughness_subsurface"] == "ember_spark_mers"

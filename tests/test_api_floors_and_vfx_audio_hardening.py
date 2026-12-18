@@ -64,7 +64,7 @@ def test_particle_texture_set_is_image_based_four_channel_mers_only(proj: Path) 
     assert p["format_version"] == "1.10.0"
     init = p["particle_effect"]["components"]["minecraft:particle_initialization"]["creation_expression"]
     used = {t for t in p["particle_effect"]["components"]["minecraft:particle_appearance_tinting"]["color"] if isinstance(t, str)}
-    assert all(f"{v} = {v} ?? " in init for v in used)                                                # every custom v.* has a default
+    assert all(f"{v} = {v} ?? 0.0;" in init for v in used)                                           # every custom v.* defaults to exactly 0.0
 
 
 def test_particle_vfx_rejects_uniform_and_combined_mers_and_bad_roots(proj: Path) -> None:

@@ -7,12 +7,13 @@ controller.render.default declare materials.default and only known materials, (g
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from . import entity_wiring, os_profile
+from . import addon_rules, entity_wiring, os_profile, vibrant_visuals
 
 MENU_CATEGORIES = {"construction", "equipment", "items", "nature", "none"}
 MIN_SCRIPT_ENGINE = (1, 21, 0)
@@ -407,9 +408,56 @@ def check_donor_parity(root: Path) -> List[str]:
     return parity.audit(Path(root))
 
 
+VV_FOLDERS = ("lighting", "local_lighting", "color_grading", "atmospherics", "water", "fogs", "shadows", "biomes", "pbr", "point_lights")
+
+
+def check_vibrant_visuals(root: Path) -> List[str]:
+    """Vibrant Visuals gate, opt-in per resource pack (RP/ + BP/ and pack_RP/ + pack_BP/).
+
+    A pack that declares "pbr" or carries any deferred folder gets the full vibrant_visuals.validate_rp.
+    Any other pack with particles/ still gets the unconditional particle Molang guard (SOP: ?? 0.0 defaults).
+    A plain pack (no pbr, no deferred folders, no particles) is not checked."""
+    errs: List[str] = []
+    for rp_name, bp_name in (("RP", "BP"), ("pack_RP", "pack_BP")):
+        rp, bp = root / rp_name, root / bp_name
+        if not rp.is_dir():
+            continue
+        caps = (_load(rp / "manifest.json") or {}).get("capabilities") or []
+        if "pbr" in caps or any((rp / f).is_dir() for f in VV_FOLDERS):
+            errs += [f"vibrant_visuals: {rp_name}: {p}" for p in vibrant_visuals.validate_rp(rp, [bp] if bp.is_dir() else [])]
+        elif (rp / "particles").is_dir():
+            problems: List[str] = []
+            vibrant_visuals.check_particle_molang(rp, problems)
+            errs += [f"vibrant_visuals: {rp_name}: {p}" for p in problems]
+    return errs
+
+
+def check_forbidden_paths(root: Path) -> List[str]:
+    """FORGE_RULES.json `forbidden_paths`: exact relative paths or globs a pack must NOT ship (owned by another pack).
+
+    Matched (fnmatch, same style as protected_paths) against every file under RP/, pack_RP/, BP/ and pack_BP/, both relative to that
+    folder (`color_grading/x.json`) and relative to the project root (`RP/color_grading/x.json`). `protected_paths` is never read here."""
+    forbidden = addon_rules.load_addon_rules(root).get("forbidden_paths") or []
+    if not isinstance(forbidden, list) or not forbidden:
+        return []
+    pats = [str(x).replace("\\", "/").lstrip("./") for x in forbidden if isinstance(x, str) and x.strip()]
+    errs: List[str] = []
+    for pack in ("RP", "pack_RP", "BP", "pack_BP"):
+        base = root / pack
+        if not base.is_dir():
+            continue
+        for f in sorted(x for x in base.rglob("*") if x.is_file()):
+            inner = f.relative_to(base).as_posix()
+            for pat in pats:
+                if fnmatch.fnmatch(inner, pat) or fnmatch.fnmatch(f"{pack}/{inner}", pat):
+                    errs.append(f"forbidden_paths: {pack}/{inner} matches FORGE_RULES.json rule '{pat}' (owned by another pack)")
+                    break
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_pack_icons(root) + check_donor_parity(root) + check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
         + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
-        + check_duplicate_pack_uuids(root) + check_sound_definitions(root)
+        + check_duplicate_pack_uuids(root) + check_sound_definitions(root) + check_vibrant_visuals(root) + check_forbidden_paths(root)

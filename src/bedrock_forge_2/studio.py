@@ -1942,6 +1942,10 @@ def _particle_vfx(ws: Workspace, spec: Dict[str, Any]) -> Plan:
     max_p = int(spec.get("max_particles", 40))
     life = float(spec.get("lifetime", 0.6))
 
+    # SOP section 5: every custom v.* variable is initialised with `?? 0.0` (the spawner populates the real tint).
+    tint_vars = ["v.color_r", "v.color_g", "v.color_b", "v.alpha"]
+    init_expr = " ".join(f"{v} = {v} ?? 0.0;" for v in tint_vars)
+
     particle_doc = {
         "format_version": "1.10.0",
         "particle_effect": {
@@ -1954,7 +1958,7 @@ def _particle_vfx(ws: Workspace, spec: Dict[str, Any]) -> Plan:
             },
             "components": {
                 "minecraft:particle_initialization": {
-                    "creation_expression": "v.color_r = v.color_r ?? 1.0; v.color_g = v.color_g ?? 0.7; v.color_b = v.color_b ?? 0.3; v.alpha = v.alpha ?? 1.0;"
+                    "creation_expression": init_expr
                 },
                 "minecraft:emitter_rate_instant": {"num_particles": max_p},
                 "minecraft:emitter_lifetime_once": {"active_time": life},
@@ -1964,7 +1968,7 @@ def _particle_vfx(ws: Workspace, spec: Dict[str, Any]) -> Plan:
                     "facing_camera_mode": "rotate_xyz",
                 },
                 "minecraft:particle_appearance_tinting": {
-                    "color": ["v.color_r", "v.color_g", "v.color_b", "v.alpha"],
+                    "color": list(tint_vars),
                 },
             },
         },
