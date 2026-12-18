@@ -2529,6 +2529,7 @@ Exactly one of: `bones`, `side`.
 | `light_emission` | integer |  |  | >= 0, <= 15 |
 | `destroy_seconds` | number |  |  | >= 0, <= 600 |
 | `explosion_resistance` | number |  |  | >= 0, <= 3600000 |
+| `traits` | object |  |  |  |
 | `overwrite` | boolean |  | false |  |
 
 **Returns**
@@ -2548,11 +2549,13 @@ Exactly one of: `bones`, `side`.
 - Default format_version 1.26.50, menu_category construction, geometry minecraft:geometry.full_block.
 - Texture: spec.source png (resized 16x16), else an existing RP/textures/blocks/<texture>.png is kept, else a deterministic non-flat placeholder.
 - pbr=true writes <texture>_mers.png (emissive on a 4x4 core only, capped at 160 / 255 for Xero Light) and <texture>.texture_set.json; no pbr/global.json, lighting, fog or sky file is ever written.
+- traits: minecraft:placement_direction {enabled_states, y_rotation_offset?} is written into description.traits (format_version 1.21.40+), so orientation-aware blocks such as a helm never need hand-editing after generation.
 - The minecraft: namespace is refused; an existing block needs overwrite=true.
 
 **Failure traps**
 
 - Invalid id, namespace, texture or geometry name.
+- Unknown trait, unknown enabled state or format_version below 1.21.40 with traits.
 - emissive above 160.
 - Block already exists without overwrite=true.
 - Missing source png.

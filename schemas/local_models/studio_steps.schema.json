@@ -3020,6 +3020,42 @@
                 "minimum": 0,
                 "maximum": 3600000
               },
+              "traits": {
+                "type": "object",
+                "properties": {
+                  "minecraft:placement_direction": {
+                    "type": "object",
+                    "properties": {
+                      "enabled_states": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "minecraft:cardinal_direction",
+                            "minecraft:facing_direction"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 2
+                      },
+                      "y_rotation_offset": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          90,
+                          180,
+                          270
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "enabled_states"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
               "overwrite": {
                 "type": "boolean",
                 "default": false

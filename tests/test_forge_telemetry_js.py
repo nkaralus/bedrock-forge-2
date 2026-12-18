@@ -76,7 +76,8 @@ def test_project_init_telemetry_option(env):
 def test_template_is_stable_api_and_dependency_free():
     js = pack.telemetry_template()
     assert js.count("import ") == 1 and 'from "@minecraft/server"' in js
-    assert "-beta" not in js and "@minecraft/server-" not in js and "setInterval" not in js and "runTimeout" not in js
+    assert "-beta" not in js and "@minecraft/server-" not in js and "setInterval" not in js and "setTimeout" not in js
+    assert "system.runTimeout(send, 20)" in js and "worldInitialize" not in js   # banner: worldLoad plus a one-shot 20-tick fallback, never the removed 1.x event
     assert js.isascii()
 
 

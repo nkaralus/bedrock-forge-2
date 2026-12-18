@@ -605,37 +605,13 @@ def package_pack(project: Project,
         if dist_dir.is_dir():
             for old in dist_dir.glob(f"{project}-*.mcaddon"):
                 old.unlink(missing_ok=True)
-        # 3. Remove older installed copies matching BP/RP UUIDs in com.mojang & deploy to development_*_packs (win32 only)
+        out_pkg = pack.package(root, version)   # bumps first, so the dev copy below carries the same version as the archive
+        # 3. Replace the dev copy atomically and remove older copies of the same UUIDs in this com.mojang root (deploy.deploy_project)
         com = os_profile.detect().com_mojang if sys.platform == "win32" else None
         if com and com.is_dir():
-            uuids = set()
-            for sub in ("BP", "RP"):
-                mf = root / sub / "manifest.json"
-                if mf.is_file():
-                    try:
-                        uuids.add(json.loads(mf.read_text(encoding="utf-8"))["header"]["uuid"])
-                    except Exception:
-                        pass
-            if uuids:
-                for folder in ("behavior_packs", "resource_packs", "development_behavior_packs", "development_resource_packs"):
-                    target_dir = com / folder
-                    if target_dir.is_dir():
-                        for entry in target_dir.iterdir():
-                            mf = entry / "manifest.json"
-                            if entry.is_dir() and mf.is_file():
-                                try:
-                                    if json.loads(mf.read_text(encoding="utf-8"))["header"]["uuid"] in uuids:
-                                        shutil.rmtree(entry, ignore_errors=True)
-                                except Exception:
-                                    pass
-            for sub, dev_folder in (("BP", "development_behavior_packs"), ("RP", "development_resource_packs")):
-                src_dir = root / sub
-                if src_dir.is_dir():
-                    dst_dir = com / dev_folder / f"{project}_{sub.lower()}"
-                    dst_dir.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
-                    dev_deployed.append(str(dst_dir))
-        return pack.package(root, version)
+            from . import deploy
+            dev_deployed.extend(deploy.deploy_project(root, com_mojang=com, roots=[com])["deployed"])
+        return out_pkg
 
     wal_bridge.check_drift(root)
     frame = _bus.frame("package_pack", "%PackExporter")

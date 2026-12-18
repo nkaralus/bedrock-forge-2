@@ -18,7 +18,10 @@ SUBNET = "10.2.2.0/24"
 NODE = "%TelemetryCollector"
 MARK = "FORGE_TEL"
 MARKERS = ("[FORGE_TELEMETRY]", "FORGE_TEL")
-KINDS = ("tick", "ai_state", "friction")
+KINDS = ("tick", "ai_state", "friction", "banner", "log")
+LOG_LEVELS = ("debug", "info", "warn", "error")
+_VERSION = re.compile(r"[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FRICTION_SIGNALS = ("death", "stuck", "rubber_band", "ui_cancel", "damage_taken", "lag_report")
 MAX_FRAMES = 20000
 _ID = re.compile(r"[a-z][a-z0-9_:.-]{0,63}")
@@ -144,6 +147,19 @@ def normalize(rec: Any) -> Optional[Dict[str, Any]]:
         if not all(isinstance(x, str) and _ID.fullmatch(x) for x in (ent, a, b)):
             return None
         body = {"entity": ent, "from": a, "to": b}
+    elif kind == "banner":
+        pack, ver, uid, api = rec.get("pack"), rec.get("version"), rec.get("uuid"), rec.get("api", "")
+        if not (isinstance(pack, str) and 1 <= len(pack) <= 64 and isinstance(ver, str) and _VERSION.fullmatch(ver)
+                and isinstance(uid, str) and _UUID.fullmatch(uid) and isinstance(api, str) and len(api) <= 16):
+            return None
+        body = {"pack": pack, "version": ver, "uuid": uid, "api": api}
+    elif kind == "log":
+        tag, lvl = rec.get("tag"), rec.get("level")
+        if not (isinstance(tag, str) and _ID.fullmatch(tag) and lvl in LOG_LEVELS):
+            return None
+        data = rec.get("data")
+        text = json.dumps(data, separators=(",", ":"), ensure_ascii=True) if data is not None else "null"
+        body = {"tag": tag, "level": lvl, "data": text[:400]}
     else:
         sig, val = rec.get("signal"), _num(rec.get("value", 1), -1e9, 1e9)
         if sig not in FRICTION_SIGNALS or val is None:
@@ -266,6 +282,8 @@ def summarize(frames: Sequence[Dict[str, Any]], budget_ms: float = 5.0) -> Dict[
     fr = Counter(f["signal"] for f in frames if f["kind"] == "friction")
     out["friction"] = dict(fr.most_common())
     out["friction_metrics"] = summarize_friction(frames)
+    out["banners"] = [{"pack": f["pack"], "version": f["version"], "uuid": f["uuid"], "api": f["api"]} for f in frames if f["kind"] == "banner"]
+    out["logs"] = dict(Counter(f"{f['tag']}:{f['level']}" for f in frames if f["kind"] == "log").most_common())
     return out
 
 

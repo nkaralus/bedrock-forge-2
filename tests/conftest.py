@@ -14,6 +14,9 @@ BLOCK = {"format_version": "1.12.0", "minecraft:geometry": [{
 def _isolated_home(tmp_path_factory, monkeypatch):
     """ai_usage.jsonl and every other home file stay inside a temp dir for ALL tests."""
     monkeypatch.setenv("FORGE2_HOME", str(tmp_path_factory.mktemp("home")))
+    # package_pack dev-deploys into com.mojang: keep every test away from the real Minecraft folders
+    com = tmp_path_factory.mktemp("com_mojang")
+    monkeypatch.setenv("FORGE2_COM_MOJANG", str(com))
 
 
 @pytest.fixture

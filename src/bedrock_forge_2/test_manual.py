@@ -23,6 +23,7 @@ ITEM_TEXTURE = "RP/textures/item_texture.json"
 MANIFEST_JS = "BP/scripts/test_manifest.js"
 MANUAL_JS = "BP/scripts/forge_manual.js"
 TELEMETRY_JS = "BP/scripts/forge_telemetry.js"
+BUILD_INFO_JS = "BP/scripts/forge_build_info.js"
 MAIN_JS = "BP/scripts/main.js"
 PLAN_FILE = "src/test_plan.json"
 LANG_FILE = "RP/texts/en_US.lang"
@@ -101,14 +102,18 @@ def ensure_scripting(manifest: Dict[str, Any], uuid_for_module: str, api: Option
     return m
 
 
-def default_main() -> str:
-    return '// main.js - add-on entry point.\nimport "./forge_telemetry.js";\nimport "./forge_manual.js";\n'
+def default_main(banner: bool = True) -> str:
+    return ('// main.js - add-on entry point.\nimport "./forge_telemetry.js";\n' + ('import "./forge_build_info.js";\n' if banner else "")
+            + 'import "./forge_manual.js";\n')
 
 
-def with_manual_import(main_text: str) -> str:
-    if "forge_manual.js" in main_text:
-        return main_text
-    return main_text.rstrip("\n") + '\nimport "./forge_manual.js";\n'
+def with_manual_import(main_text: str, banner: bool = True) -> str:
+    out = main_text
+    if banner and "forge_build_info.js" not in out:
+        out = out.rstrip("\n") + '\nimport "./forge_build_info.js";\n'
+    if "forge_manual.js" not in out:
+        out = out.rstrip("\n") + '\nimport "./forge_manual.js";\n'
+    return out
 
 
 def default_plan_entry(name: str, display: str, animations: Iterable[str]) -> Dict[str, Any]:
@@ -140,8 +145,13 @@ def manual_writes(*, project: str, ns: str, read: Read, entities: List[Dict[str,
     cur = read(TELEMETRY_JS)
     if cur is None or "export function emitHeartbeat" not in cur:    # forge_manual.js needs the heartbeat export
         w[TELEMETRY_JS] = template("forge_telemetry.js")
+    from . import pack as _pack
+    tele = w.get(TELEMETRY_JS) or cur or ""
+    banner = "export function announce" in tele   # an older customised forge_telemetry.js without announce() is never overwritten
+    if banner:
+        w[BUILD_INFO_JS] = _pack.build_info_js(ensure_scripting(bp_manifest, script_module_uuid, api))
     main = read(MAIN_JS)
-    w[MAIN_JS] = default_main() if main is None else with_manual_import(main)
+    w[MAIN_JS] = default_main(banner) if main is None else with_manual_import(main, banner)
     if main is not None and w[MAIN_JS] == main:
         del w[MAIN_JS]
     return w

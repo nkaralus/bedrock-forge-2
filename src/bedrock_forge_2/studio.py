@@ -124,6 +124,8 @@ BLOCK_GEO_RE = re.compile(r"(minecraft:)?geometry\.[a-z0-9_.]{1,64}")
 BLOCK_FORMAT_RE = re.compile(r"1\.\d{1,3}\.\d{1,3}")
 BLOCK_CATEGORIES = ("construction", "nature", "equipment", "items")
 BLOCK_RENDER = ("opaque", "alpha_test", "blend", "double_sided")
+BLOCK_TRAIT_STATES = ("minecraft:cardinal_direction", "minecraft:facing_direction")   # states minecraft:placement_direction may enable
+BLOCK_TRAIT_MIN_FORMAT = (1, 21, 40)   # block `traits` need format_version 1.21.40 or newer
 BLOCK_EMISSIVE_CAP = 160   # Xero Light calibration: emissive G channel stays <= 160 / 255 (no blown-out highlights)
 
 
@@ -142,6 +144,30 @@ def _block_texture(spec: Dict[str, Any], b_id: str) -> str:
     if not BLOCK_TEX_RE.fullmatch(tex):
         raise ValueError(f"spec.texture must be a lowercase snake_case terrain name (2-64 chars), got {tex!r}")
     return tex
+
+
+def _block_traits(raw: Any, fmt: str) -> Dict[str, Any]:
+    """Validate spec.traits (only minecraft:placement_direction) and return the description.traits object ({} when none)."""
+    if raw is None or raw == {}:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"minecraft:placement_direction"}:
+        raise ValueError("spec.traits supports only minecraft:placement_direction")
+    if tuple(int(x) for x in fmt.split(".")) < BLOCK_TRAIT_MIN_FORMAT:
+        raise ValueError(f"spec.traits needs format_version 1.21.40 or newer, got {fmt}")
+    pd = raw.get("minecraft:placement_direction")
+    if not isinstance(pd, dict) or set(pd) - {"enabled_states", "y_rotation_offset"}:
+        raise ValueError("minecraft:placement_direction takes enabled_states and an optional y_rotation_offset")
+    states = pd.get("enabled_states")
+    if (not isinstance(states, list) or not states or len(set(states)) != len(states)
+            or any(st not in BLOCK_TRAIT_STATES for st in states)):
+        raise ValueError(f"enabled_states must be a non-empty list of unique values from {BLOCK_TRAIT_STATES}")
+    out: Dict[str, Any] = {"enabled_states": list(states)}
+    if "y_rotation_offset" in pd:
+        off = pd["y_rotation_offset"]
+        if isinstance(off, bool) or off not in (0, 90, 180, 270):
+            raise ValueError("y_rotation_offset must be 0, 90, 180 or 270")
+        out["y_rotation_offset"] = off
+    return {"minecraft:placement_direction": out}
 
 
 def _block_ns(spec: Dict[str, Any]) -> str:
@@ -1328,6 +1354,7 @@ def _compile_block(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     if not BLOCK_GEO_RE.fullmatch(geometry):
         raise ValueError(f"spec.geometry must be a geometry identifier, got {geometry!r}")
     tex = _block_texture(spec, b_id)
+    traits = _block_traits(spec.get("traits"), fmt)
 
     def num(key: str, default: float, lo: float, hi: float, integer: bool = False) -> Any:
         v = spec.get(key, default)
@@ -1382,7 +1409,10 @@ def _compile_block(ws: "Workspace", spec: Dict[str, Any]) -> Plan:
     menu: Dict[str, Any] = {"category": category}
     if spec.get("group"):
         menu["group"] = str(spec["group"])
-    writes[bp_rel] = json.dumps({"format_version": fmt, "minecraft:block": {"description": {"identifier": ident, "menu_category": menu}, "components": comps}}, indent=2) + "\n"
+    desc: Dict[str, Any] = {"identifier": ident, "menu_category": menu}
+    if traits:
+        desc["traits"] = traits
+    writes[bp_rel] = json.dumps({"format_version": fmt, "minecraft:block": {"description": desc, "components": comps}}, indent=2) + "\n"
 
     tt_rel = "RP/textures/terrain_texture.json"
     tt: Dict[str, Any] = {"resource_pack_name": "forge_pack", "texture_name": "atlas.terrain", "padding": 8, "num_mip_levels": 4, "texture_data": {}}
