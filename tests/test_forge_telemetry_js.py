@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -98,3 +99,65 @@ def test_emitter_output_parses_through_collect_telemetry(project, tmp_path):
     frames = [json.loads(l)["payload"] for l in (project / "telemetry" / "frames.jsonl").read_text().splitlines()]
     assert {f["player"] for f in frames if f.get("player")} == {"steve_smith"}
     assert len(log.splitlines()) <= 60                            # bounded output
+
+
+HEARTBEAT_DRIVER = DRIVER.replace('import {reportAiState, reportFriction}', 'import {emitHeartbeat, reportAiState, reportFriction}') + "\nconst hb = emitHeartbeat();\nconsole.warn('HB_RUNNING ' + hb.running);\n"
+
+
+def _run_emitter_variant(tmp_path, template_text, driver=HEARTBEAT_DRIVER):
+    pkg = tmp_path / "node_modules" / "@minecraft" / "server"
+    pkg.mkdir(parents=True)
+    (pkg / "package.json").write_text('{"name":"@minecraft/server","type":"module","main":"index.js"}')
+    (pkg / "index.js").write_text(MOCK)
+    (tmp_path / "package.json").write_text('{"type":"module"}')
+    (tmp_path / "forge_telemetry.js").write_text(template_text, encoding="utf-8")
+    (tmp_path / "driver.mjs").write_text(driver)
+    r = subprocess.run([NODE, "driver.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return r.stderr + r.stdout
+
+
+def _kinds(log):
+    out = []
+    for line in log.splitlines():
+        if "FORGE_TEL " in line:
+            out.append(json.loads(line.split("FORGE_TEL ", 1)[1]))
+    return out
+
+
+def test_template_default_keeps_emit_tick_on_and_auto_start_unchanged():
+    js = pack.telemetry_template()
+    assert "emitTick: true" in js and js.rstrip().endswith("startForgeTelemetry();")
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_default_start_still_emits_periodic_tick_frames(tmp_path):
+    recs = _kinds(_run_emitter_variant(tmp_path, pack.telemetry_template()))
+    assert sum(1 for r in recs if r["kind"] == "tick") == 5 + 1      # 5 interval samples + the manual heartbeat
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_sentinel_tick_off_suppresses_only_the_periodic_tick_frame(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_forge_sentinel", Path(__file__).resolve().parent.parent / "scripts" / "build_forge_sentinel.py")
+    bfs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bfs)
+    proj = tmp_path / "proj"
+    (proj / "BP" / "scripts").mkdir(parents=True)
+    (proj / "BP" / "scripts" / "forge_telemetry.js").write_text(pack.telemetry_template(), encoding="utf-8")
+    bfs.suppress_forge_tel_tick(proj)
+    bfs.suppress_forge_tel_tick(proj)                                  # idempotent
+    patched = (proj / "BP" / "scripts" / "forge_telemetry.js").read_text(encoding="utf-8")
+    assert patched.rstrip().endswith("startForgeTelemetry({ emitTick: false });") and patched.count("\nstartForgeTelemetry(") == 1
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    log = _run_emitter_variant(run_dir, patched)
+    recs = _kinds(log)
+    ticks = [r for r in recs if r["kind"] == "tick"]
+    assert len(ticks) == 1                                             # only the emitHeartbeat() manual check remains
+    assert "HB_RUNNING true" in log                                    # emitter still running
+    friction = [r["signal"] for r in recs if r["kind"] == "friction"]
+    assert friction.count("death") == 1 and friction.count("stuck") == 1 and friction.count("lag_report") == 1
+    assert friction.count("damage_taken") == 4
+    assert {"entity": "test:sentinel", "from": "idle", "to": "chase"}.items() <= next(r for r in recs if r["kind"] == "ai_state").items()
+

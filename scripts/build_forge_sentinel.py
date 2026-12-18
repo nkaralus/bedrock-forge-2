@@ -22,7 +22,7 @@ NAME = "forge_sentinel"
 SRC_MODEL = f"src/models/{NAME}.geo.json"
 
 
-PACK_VERSION = [0, 2, 5]  # bumped to 0.2.5: remove nonexistent sound_definitions paths
+PACK_VERSION = [0, 2, 5]  # pre-package base: package_pack bumps the patch, so this build ships as 0.2.6 (manifests, dist/*.mcaddon, GDK staging)
 MIN_ENGINE = [1, 26, 30]  # @minecraft/server 2.8.0 / server-ui 2.1.0 need >= 1.26.30 (preflight)
 LEG_GAP_HALF = 0.4  # px each side of x = 0: a 0.8 px inner-thigh gap (the biped template butts the legs together at x = 0)
 
@@ -50,6 +50,42 @@ def open_leg_gap(proj: Path, half: float = LEG_GAP_HALF) -> None:
                 cube["origin"][0] = half if left else -4.0
             bone["pivot"][0] = round((half + width / 2.0) * (1 if left else -1), 4)
     geo_p.write_text(json.dumps(geo, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def suppress_forge_tel_tick(proj: Path) -> None:
+    """telemetry_reporter.js ([FORGE_TELEMETRY], ms = script_ms) is the single tick emitter for forge_sentinel: start the
+    legacy forge_telemetry.js emitter with emitTick:false so only its death/damage_taken/lag_report/ai_state events and
+    emitHeartbeat() remain (the template default, emitTick:true, is unchanged for every other pack)."""
+    js_p = proj / "BP" / "scripts" / "forge_telemetry.js"
+    text = js_p.read_text(encoding="utf-8")
+    default_start, tick_off_start = "\nstartForgeTelemetry();", "\nstartForgeTelemetry({ emitTick: false });"
+    if tick_off_start not in text:
+        assert text.count(default_start) == 1, "forge_telemetry.js auto-start line not found"
+        text = text.replace(default_start, tick_off_start)
+    js_p.write_text(text, encoding="utf-8", newline="\n")
+
+
+def stage_gdk(proj: Path) -> Dict[str, Any]:
+    """Re-stage the packaged (post-bump) BP/RP into every GDK development root that already holds forge_sentinel, so the
+    staged version always equals dist/*.mcaddon. package_pack deploys BEFORE it bumps the patch; this closes that gap.
+    Skipped while Minecraft.Windows.exe is running."""
+    import shutil
+    import subprocess
+    if str(REPO / "src") not in sys.path:
+        sys.path.insert(0, str(REPO / "src"))
+    from bedrock_forge_2 import os_profile  # noqa: E402
+    res = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Minecraft.Windows.exe", "/NH"], capture_output=True, text=True, timeout=10)
+    if "Minecraft.Windows.exe" in res.stdout:
+        return {"staged": [], "skipped": "Minecraft.Windows.exe is running"}
+    staged = []
+    for com in os_profile.gdk_com_mojang_roots():
+        for sub, folder in (("BP", "development_behavior_packs"), ("RP", "development_resource_packs")):
+            dst = com / folder / f"{NAME}_{sub.lower()}"
+            if dst.is_dir():
+                shutil.rmtree(dst)                  # no stale files (e.g. a removed sound_definitions.json) survive
+                shutil.copytree(proj / sub, dst)
+                staged.append(str(dst))
+    return {"staged": staged, "version": json.loads((proj / "RP" / "manifest.json").read_text(encoding="utf-8"))["header"]["version"]}
 
 
 def build(root_dir: Path = SHOW) -> Dict[str, Any]:
@@ -260,6 +296,7 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
     ]
     main_js = proj / "BP" / "scripts" / "main.js"
     main_js.write_text('import "./telemetry_reporter.js";\nimport "./forge_manual.js";\n', encoding="utf-8", newline="\n")
+    suppress_forge_tel_tick(proj)
 
     bp_mf = proj / "BP" / "manifest.json"
     bp_doc = json.loads(bp_mf.read_text(encoding="utf-8"))
@@ -297,6 +334,7 @@ def build(root_dir: Path = SHOW) -> Dict[str, Any]:
 
 if __name__ == "__main__":
     out = build()
+    print(json.dumps({"gdk_stage": stage_gdk(SHOW / NAME)}))
     print(json.dumps({
         "fingerprint": out["model_validate"]["fingerprint"],
         "cubes": out["model_validate"]["cubes"],

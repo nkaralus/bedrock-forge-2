@@ -1,0 +1,7 @@
+{
+  "format_version": "1.21.30",
+  "minecraft:texture_set": {
+    "color": "forge_sentinel_spark_05",
+    "metalness_emissive_roughness_subsurface": "forge_sentinel_spark_05_mers"
+  }
+}

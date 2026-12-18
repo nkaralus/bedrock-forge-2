@@ -19,6 +19,8 @@ const DEFAULTS = {
   countEntities: true,      // false skips the entity census (cheapest mode)
   lagThresholdMs: 75,       // observed ms/tick above this also emits friction lag_report
   damageCooldownTicks: 40,  // at most one damage_taken line per player per this many ticks
+  emitTick: true,           // false suppresses ONLY the periodic `tick` frame (e.g. when telemetry_reporter.js is the tick emitter);
+                            // death / damage_taken / lag_report / ai_state events and emitHeartbeat() keep working
 };
 
 const SIGNALS = ["death", "stuck", "rubber_band", "ui_cancel", "damage_taken", "lag_report"];
@@ -91,11 +93,11 @@ function countEntities() {
   return n;
 }
 
-function measure(now, tick) {
+function measure(now, tick, census) {
   const ticks = Math.max(1, tick - lastSampleTick);
   const ms = lastSampleMs ? Math.min(10000, Math.max(0, (now - lastSampleMs) / ticks)) : 0;
   const wall = Math.round(ms * 100) / 100;
-  const entities = cfg.countEntities ? countEntities() : 0;
+  const entities = census && cfg.countEntities ? countEntities() : 0;
   const players = world.getAllPlayers().length;
   const scriptMs = Math.round(Math.min(10000, Math.max(0, Date.now() - now)) * 100) / 100; // cost of this sample (the census)
   return { kind: "tick", tick, ms: wall, wall_tick_ms: wall, script_ms: scriptMs, entities, players };
@@ -105,20 +107,20 @@ function flush() {
   const now = Date.now();
   const tick = system.currentTick;
   const first = lastSampleMs === 0;
-  const tickRec = first ? null : measure(now, tick);
+  const tickRec = first ? null : measure(now, tick, cfg.emitTick); // no census when the tick frame is not emitted
   lastSampleTick = tick;
   lastSampleMs = now;
   if (first) return; // first call only sets the baseline
-  emit(tickRec);
+  if (cfg.emitTick) emit(tickRec);
   if (tickRec.ms > cfg.lagThresholdMs) enqueue({ kind: "friction", tick, signal: "lag_report", value: Math.round(tickRec.ms) });
-  let budget = cfg.maxLinesPerFlush - 1;
+  let budget = cfg.emitTick ? cfg.maxLinesPerFlush - 1 : cfg.maxLinesPerFlush;
   while (queue.length && budget-- > 0) emit(queue.shift());
   if (queue.length === 0 && dropped > 0) dropped = 0;
 }
 
 /** Emit one tick sample right now (manual "is telemetry alive?" check) and return it. Does not move the interval baseline. */
 export function emitHeartbeat() {
-  const rec = measure(Date.now(), system.currentTick);
+  const rec = measure(Date.now(), system.currentTick, true);
   emit(rec);
   return { ...rec, running: started, queued: queue.length, dropped };
 }
@@ -148,4 +150,4 @@ export function startForgeTelemetry(options) {
 
 // Add-on entry point: starts with defaults. Import { reportAiState, reportFriction } from your own scripts, or call
 // startForgeTelemetry({...}) first and remove this line.
-startForgeTelemetry();
+startForgeTelemetry({ emitTick: false });
