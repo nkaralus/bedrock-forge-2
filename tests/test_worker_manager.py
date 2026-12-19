@@ -37,6 +37,7 @@ def test_discover_models_pairs_mmproj(tmp_path: Path) -> None:
 def test_run_with_worker_swaps_and_stops_in_finally(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     gemma = tmp_path / "google_gemma-4-E2B-it-Q4_K_M.gguf"
     gemma.write_bytes(b"0" * 1024)
+    (tmp_path / "mmproj-google_gemma-4-E2B-it-f16.gguf").write_bytes(b"0" * 512)   # vision requires its mmproj
 
     old_proc = MagicMock()
     old_proc.poll.return_value = None

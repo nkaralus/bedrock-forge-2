@@ -40,9 +40,9 @@ The top bar shows the OS badge, the shared model path (and `[shared via /mnt]`),
 
 | Worker | Port | Model files in `models_dir` (glob fallback; env override) |
 |---|---|---|
-| `router_3b` | `:8082` | `qwen2.5-3b-instruct-q4_k_m.gguf` (`BEDROCK_FORGE_GGUF_ROUTER`) |
-| `vision_gemma` | `:8081` | `gemma-4-E4B-it-Q4_0.gguf` + `--mmproj mmproj-gemma-4-E4B-it-BF16.gguf` (`BEDROCK_FORGE_GGUF_VISION`, `BEDROCK_FORGE_GGUF_MMPROJ`) |
-| `coder_14b` | `:8080` | `qwen2.5-coder-14b.gguf` (`BEDROCK_FORGE_GGUF_CODER`) |
+| `router_3b` | `:8082` | `qwen2.5-3b-instruct-q4_k_m.gguf` (`BEDROCK_FORGE_GGUF_ROUTER`); resident, never evicted by coder/vision calls |
+| `vision_gemma` | `:8081` | promoted `gemma4-inspector-v1-Q8_0.gguf` + required `--mmproj mmproj-gemma4-inspector-v1-f16.gguf` from `mule-protocol/data/active_models.json` (`FORGE2_ACTIVE_MODELS`); glob fallback `gemma-4-E4B-it-Q4_0.gguf` + `mmproj-gemma-4-E4B-it-BF16.gguf` (`BEDROCK_FORGE_GGUF_VISION`, `BEDROCK_FORGE_GGUF_MMPROJ`) |
+| `coder_14b` | `:8080` | promoted `qwen-forge-v1-Q4_K_M.gguf` from `active_models.json`; `reasoning` on the same port serves DeepSeek; glob fallback `qwen2.5-coder-14b.gguf` (`BEDROCK_FORGE_GGUF_CODER`) |
 
 - `start_worker(name)`: checks the GGUF files and the binary first (a missing file returns `MISSING_GGUF` / `MISSING_BINARY` with the paths and a hint, and stops nothing); then stops EVERY
   other llama-server so two models never share the 12 GiB GPU; spawns detached and polls `/health` (`STARTED`, `ALREADY_RUNNING`, `TIMEOUT` - the half-loaded process is killed, `EXITED`).

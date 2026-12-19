@@ -1,7 +1,9 @@
 """Multi-model discovery and sequential VRAM worker lifecycle for local llama-server instances."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -17,7 +19,11 @@ from . import os_profile
 
 T = TypeVar("T")
 
+# Fixed port map: :8080 = on-demand heavy worker (coder / reasoning: qwen-forge-v1, DeepSeek), :8081 = on-demand vision
+# (gemma4-inspector-v1 + its mmproj), :8082 = resident router / brain only (coder and vision calls never evict it).
 WORKER_PORTS: Tuple[int, ...] = (8080, 8081, 8082)
+ROUTER_PORT = 8082
+ROUTER_RESIDENT_VRAM_MB = 3072   # allowance added to the pre-flight VRAM ceiling while the resident router holds the GPU
 ROLE_PORTS: Dict[str, int] = {
     "coder": 8080,
     "reasoning": 8080,
@@ -119,21 +125,100 @@ ROLE_PREFS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "coder": (("deepseek", "14b", "qwen"), ()),
     "router": (("qwen",), ("deepseek",)),
 }
-# Qwen is the workspace guide on :8082; DeepSeek is the on-demand reasoner on :8080; Gemma is the eyes on :8081.
-ROLE_PORTS["coder"] = 8082
+
+# role -> key in mule-protocol/data/active_models.json (promoted == true entries are authoritative for these roles)
+PROMOTED_KEYS: Dict[str, str] = {"coder": "qwen", "vision": "gemma_inspector"}
 
 
-def match_model(role_or_model: str, inventory: Dict[str, ModelSpec]) -> Tuple[ModelSpec, int]:
+class PromotedModelError(RuntimeError):
+    """active_models.json is unreadable, or a promoted entry cannot be served. Never papered over with a guess."""
+
+
+def active_models_path(prof: Optional[os_profile.OsProfile] = None) -> Tuple[Path, bool]:
+    """(path, explicit): FORGE2_ACTIVE_MODELS, else <repos_base>/mule-protocol/data/active_models.json."""
+    env = os.environ.get("FORGE2_ACTIVE_MODELS")
+    if env:
+        return Path(env), True
+    p = prof or os_profile.detect()
+    return p.repos_base / "mule-protocol" / "data" / "active_models.json", False
+
+
+def load_active_models(path: Optional[Path] = None) -> Dict[str, Any]:
+    """Registry dict. {} when the default file does not exist (no mule-protocol here); raises when it exists but is
+    unreadable, or when an explicitly requested file (argument or FORGE2_ACTIVE_MODELS) is missing."""
+    explicit = path is not None
+    if path is None:
+        path, explicit = active_models_path()
+    if not path.is_file():
+        if explicit:
+            raise PromotedModelError(f"active_models.json not found: {path}")
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise PromotedModelError(f"unreadable active_models.json {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PromotedModelError(f"active_models.json {path} must hold a JSON object")
+    return data
+
+
+def promoted_spec(role: str, registry: Dict[str, Any]) -> Optional[ModelSpec]:
+    """ModelSpec for a promoted registry entry of `role`, None when the role has no promoted entry.
+
+    Fails closed: a promoted entry whose model (or listed mmproj) is missing on disk raises PromotedModelError."""
+    from .forge_bus import resolve_host_path
+    entry = registry.get(PROMOTED_KEYS.get(role, ""))
+    if not isinstance(entry, dict) or entry.get("promoted") is not True:
+        return None
+    files = [Path(resolve_host_path(str(g))) for g in (entry.get("gguf") or []) if g]
+    if not files:
+        raise PromotedModelError(f"active_models.json: promoted {PROMOTED_KEYS[role]!r} lists no GGUF files")
+    missing = [str(f) for f in files if not f.is_file()]
+    if missing:
+        raise PromotedModelError(f"active_models.json: promoted {PROMOTED_KEYS[role]!r} points at missing file(s): {missing}")
+    model = next((f for f in files if not f.name.lower().startswith("mmproj")), None)
+    if model is None:
+        raise PromotedModelError(f"active_models.json: promoted {PROMOTED_KEYS[role]!r} lists no model GGUF (only mmproj)")
+    mm = next((f for f in files if f.name.lower().startswith("mmproj")), None)
+    return ModelSpec(name=model.stem, path=model, mmproj=mm, size_mb=max(1, model.stat().st_size // (1024 * 1024)))
+
+
+def bus_worker_tag(spec: ModelSpec) -> str:
+    """Bus worker name derived from the model that is really loaded: 'qwen-forge-v1-Q4_K_M' -> '%QwenForgeV1Q4KM'.
+
+    The subnetbus registry only accepts %[A-Z][a-zA-Z0-9]{0,63}, so the name is CamelCased from its alphanumeric runs."""
+    parts = re.findall(r"[A-Za-z0-9]+", spec.name)
+    body = "".join(p[:1].upper() + p[1:] for p in parts)[:48] or "Worker"
+    return "%" + (body if body[0].isalpha() else "M" + body)
+
+
+def match_model(role_or_model: str, inventory: Dict[str, ModelSpec], *, registry: Optional[Dict[str, Any]] = None,
+                allow_text_only_vision: bool = False) -> Tuple[ModelSpec, int]:
+    """Pick (spec, port). coder and vision take the promoted active_models.json entry first (never a timestamp guess);
+    only unpromoted roles (reasoning, router, a coder/vision with no promoted entry) use the deterministic inventory scan.
+    vision needs an mmproj unless allow_text_only_vision is set."""
     key = role_or_model.strip().lower()
+    if key in PROMOTED_KEYS:
+        spec = promoted_spec(key, registry if registry is not None else load_active_models())
+        if spec is not None:
+            if key == "vision" and spec.mmproj is None and not allow_text_only_vision:
+                raise PromotedModelError(f"promoted vision model {spec.name!r} has no mmproj; refusing to start it text-only")
+            return spec, ROLE_PORTS[key]
     if not inventory:
         raise RuntimeError("no .gguf models found in models_dir")
     if key in ROLE_PREFS:
         wanted, banned = ROLE_PREFS[key]
         for pat in wanted:
             for name, spec in sorted(inventory.items(), key=lambda kv: kv[1].size_mb):
-                if pat in name.lower() and not any(b in name.lower() for b in banned) and (key == "vision" or not spec.mmproj):
+                if pat in name.lower() and not any(b in name.lower() for b in banned):
+                    if key == "vision":
+                        if not spec.mmproj and not allow_text_only_vision:
+                            continue
+                    elif spec.mmproj:
+                        continue
                     return spec, ROLE_PORTS[key]
-        raise ValueError(f"no model for role {role_or_model!r} in inventory: {sorted(inventory)}")
+        hint = " (vision needs a GGUF with an mmproj next to it)" if key == "vision" else ""
+        raise ValueError(f"no model for role {role_or_model!r} in inventory: {sorted(inventory)}{hint}")
     for name, spec in inventory.items():
         if key == name.lower() or key in name.lower():
             return spec, ROLE_PORTS["vision"] if spec.mmproj else ROLE_PORTS["reasoning"]
@@ -371,16 +456,20 @@ def run_with_worker(
     from .forge_bus import FORGE_BUS
     inventory = discover_models(models_dir)
     spec, port = match_model(role_or_model, inventory)
-    bus_worker = "%Gemma26B" if port == 8081 else ("%DeepSeek14B" if "deepseek" in spec.name.lower() else "%Qwen8B")
-    stop_other_workers(WORKER_PORTS, keep_port=None)
+    bus_worker = bus_worker_tag(spec)
+    # the resident router on :8082 is never evicted by a coder / vision / reasoning call
+    stop_other_workers(WORKER_PORTS if port == ROUTER_PORT else tuple(p for p in WORKER_PORTS if p != ROUTER_PORT), keep_port=None)
+    router_up = ROUTER_PORT in _ACTIVE_PROCS or _probe_health(ROUTER_PORT, timeout=0.3)
+    vram_ceiling = MAX_ACTIVE_VRAM_MB + (ROUTER_RESIDENT_VRAM_MB if router_up and port != ROUTER_PORT else 0)
     ticket_id = f"{bus_worker}:{port}:{time.monotonic_ns()}"
     if fifo_wait_s <= 0.0:
-        slot = try_acquire_heavy_job(ticket_id)
+        slot = try_acquire_heavy_job(ticket_id, max_active_vram_mb=vram_ceiling)
         if slot["status"] == "PASS_QUEUED":
             raise ResourceTripwireError(f"PASS_QUEUED: {ticket_id} queued behind {slot['active_job']}")
     else:
-        check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s)
+        check_preflight_resources(ticket_id, fifo_wait_s=fifo_wait_s, max_active_vram_mb=vram_ceiling)
     vram_before = active_gpu_process_vram_mb()
+    FORGE_BUS.register_worker(bus_worker)
     FORGE_BUS.acquire_worker(bus_worker)
     try:
         start_worker(spec, port, llama_exe=llama_exe)

@@ -17,6 +17,10 @@ def _isolated_home(tmp_path_factory, monkeypatch):
     # package_pack dev-deploys into com.mojang: keep every test away from the real Minecraft folders
     com = tmp_path_factory.mktemp("com_mojang")
     monkeypatch.setenv("FORGE2_COM_MOJANG", str(com))
+    # worker_manager reads mule-protocol's active_models.json: tests never see the real registry (an empty one = nothing promoted)
+    reg = tmp_path_factory.mktemp("active_models") / "active_models.json"
+    reg.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("FORGE2_ACTIVE_MODELS", str(reg))
 
 
 @pytest.fixture

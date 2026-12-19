@@ -16,7 +16,7 @@
 - Always call `forge_guide(task=..., repo_path=..., error_context=...)` at the start of non-trivial tasks or after a gate/test failure. It queries RAG 2, wakes the local `coder` (`Qwen`) or `reasoning` (`DeepSeek`) worker, synthesizes a concrete execution plan, and shuts the worker down to `0 MB` VRAM in `finally:`.
 
 ## Local model roles (time-sliced, one heavy model at a time)
-- Qwen (`router`/`coder`, :8082): `forge_guide(mode="guide")` briefing + drafted `studio_build` specs. DeepSeek (`reasoning`, :8080): `forge_guide(mode="audit"|"loop_break")`. Gemma (`vision`, :8081): `visual_gate_check` and `rig_from_reference`.
+- Port map (fixed): :8080 = on-demand heavy worker (`coder` = promoted `qwen-forge-v1` for `forge_guide(mode="guide")` briefings and drafted `studio_build` specs; `reasoning` = DeepSeek for `forge_guide(mode="audit"|"loop_break")`); :8081 = on-demand `vision` = promoted `gemma4-inspector-v1` + its required `mmproj` (`rig_from_reference`, `visual_gate_check` review); :8082 = resident `router` (Qwen 3B-class) only, never evicted by coder/vision calls. `coder` and `vision` come from `mule-protocol/data/active_models.json` (`promoted == true`; override the path with `FORGE2_ACTIVE_MODELS`) and fail closed if a promoted file is missing; they are never picked by file timestamp.
 - `worker_manager.run_with_worker` stops every other worker first and stops its own in `finally:`; never start a second model by hand. Use `visual_gate_check(kind="entity")` for mobs: they need `paint_pbr` textures before the gate.
 
 ## Tool contracts, harness and grammars

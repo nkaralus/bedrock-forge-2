@@ -1,7 +1,7 @@
 """Multi-subnet engine-telemetry-bus (subnetbus) router for bedrock-forge-2.
 
 Subnets:
-  10.2.1.0/24  Worker & VRAM Lease Bus (%Invoker .10, %Gemma26B .11, %DeepSeek14B .12, %Qwen8B .13)
+  10.2.1.0/24  Worker & VRAM Lease Bus (%Invoker .10, legacy %Gemma26B/%DeepSeek14B/%Qwen8B, plus a tag per loaded model via register_worker)
   10.2.2.0/24  Live FORGE_TEL Telemetry Bus
   10.2.3.0/24  3D Rig, Sub-Cube & UV Bus (AABB spatial checks)
   10.2.4.0/24  File & Pack Write Bus (PathGuard)
@@ -31,6 +31,8 @@ def resolve_host_path(path_str: str, platform: Optional[str] = None) -> str:
     rel = m.group(1).replace("\\", "/")
     return f"{mount}/{rel}" if rel else mount
 
+_WORKER_TAG_RE = re.compile(r"%[A-Z][A-Za-z0-9]{0,63}", re.ASCII)   # the subnetbus registry NAME_RE
+
 SUBNET_WORKERS = "10.2.1.0/24"
 SUBNET_TELEMETRY = "10.2.2.0/24"
 SUBNET_GEOMETRY = "10.2.3.0/24"
@@ -56,6 +58,7 @@ class ForgeBus:
         self.registry.add_subnet(SUBNET_FILES, label="pack-file-writes")
         for node in WORKER_IPS:
             self.registry.allocate(node, SUBNET_WORKERS)
+        self.workers = set(WORKER_IPS)   # legacy tags plus any tag register_worker() added
         self.active_gpu_worker: Optional[str] = None
         self._seq = 0x3000
 
@@ -73,9 +76,19 @@ class ForgeBus:
             "exclude": ["untyped_variables", "cross_subnet_queries"],
         }
 
+    def register_worker(self, worker: str) -> str:
+        """Register a worker tag derived from the loaded model name (e.g. '%QwenForgeV1Q4KM'). Idempotent."""
+        if not _WORKER_TAG_RE.fullmatch(worker):
+            raise ValueError(f"invalid worker tag {worker!r}")
+        if worker not in self.workers:
+            if self.registry.get(worker) is None:
+                self.registry.allocate(worker, SUBNET_WORKERS)
+            self.workers.add(worker)
+        return worker
+
     def acquire_worker(self, worker: str) -> Any:
         """Gate a GPU worker start via subnetbus check_all (GI_1/GI_2) + single active GPU lease."""
-        if worker not in WORKER_IPS:
+        if worker not in self.workers:
             raise ValueError(f"unregistered worker {worker!r}")
         if self.active_gpu_worker is not None and self.active_gpu_worker != worker:
             raise RuntimeError(f"GPU lease busy with {self.active_gpu_worker}; release before starting {worker}")
