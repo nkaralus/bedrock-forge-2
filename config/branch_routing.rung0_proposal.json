@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "proposal_id": "rung0_pre_gate_alpha_v1",
+  "status": "DRY_RUN_PROPOSAL_DO_NOT_APPLY_DIRECTLY",
+  "description": "Dry-run proposal extending config/branch_routing.json with deterministic rung-0 pre-gates (rig_audit_alpha, pbr_audit_alpha, bp_contract_audit_alpha, rung0_gate_runner). Does NOT replace config/branch_routing.json.",
+  "default": {
+    "rung": 0,
+    "model_tag": "deterministic"
+  },
+  "ai_families": {
+    "claude_code": { "model_tag": "claude-sonnet-5-5" },
+    "antigravity": { "model_tag": "antigravity" },
+    "issue_hunter": { "model_tag": "deterministic" },
+    "unknown": { "model_tag": "unknown" }
+  },
+  "proposed_additions": {
+    "rig_audit_alpha": {
+      "rung": 0,
+      "model_tag": "deterministic",
+      "gates_branches": ["model_validate", "render_rig_views"],
+      "short_circuit_on": ["FAIL"],
+      "source_module": "tools/rig_audit_alpha.py"
+    },
+    "pbr_audit_alpha": {
+      "rung": 0,
+      "model_tag": "deterministic",
+      "gates_branches": ["studio_build.paint_pbr", "package_pack"],
+      "short_circuit_on": ["FAIL"],
+      "source_module": "tools/pbr_audit_alpha.py"
+    },
+    "bp_contract_audit_alpha": {
+      "rung": 0,
+      "model_tag": "deterministic",
+      "gates_branches": ["project_init", "package_pack"],
+      "short_circuit_on": ["FAIL"],
+      "source_module": "tools/bp_contract_audit_alpha.py"
+    },
+    "rung0_gate_runner": {
+      "rung": 0,
+      "model_tag": "deterministic",
+      "gates_branches": [
+        "model_validate",
+        "render_rig_views",
+        "studio_build.paint_pbr",
+        "package_pack",
+        "project_init"
+      ],
+      "short_circuit_on": ["FAIL"],
+      "source_module": "tools/rung0_gate_runner.py"
+    }
+  },
+  "baseline_targets": {
+    "render_rig_views": { "current_mode": "frontier_escalate", "current_rung": 2, "baseline_pass_at_1": 0.3846, "pre_gate": "rig_audit_alpha" },
+    "model_validate": { "current_mode": "rung2_escalate", "current_rung": 2, "baseline_pass_at_1": 0.6, "pre_gate": "rig_audit_alpha" },
+    "package_pack": { "current_mode": "hybrid", "current_rung": 1, "baseline_pass_at_1": 0.8333, "pre_gate": "rung0_gate_runner" },
+    "project_init": { "current_mode": "hybrid", "current_rung": 1, "baseline_pass_at_1": 0.8333, "pre_gate": "bp_contract_audit_alpha" },
+    "studio_build.paint_pbr": { "current_mode": "local_locked", "current_rung": 1, "baseline_pass_at_1": 0.9231, "pre_gate": "pbr_audit_alpha" }
+  },
+  "ops": {
+    "studio_mesh_*": { "rung": 0 },
+    "studio_anim_*": { "rung": 0 },
+    "studio_compile_*": { "rung": 0 },
+    "studio_paint_pbr": { "rung": 0 },
+    "studio_refine_detail_passes": { "rung": 0 },
+    "studio_generate_concept": { "rung": 1 },
+    "studio_concept_art": { "rung": 1 },
+    "studio_analyze_concept": { "rung": 1 },
+    "studio_rig_from_reference": { "rung": 1 },
+    "model_validate": { "rung": 0 },
+    "render_views": { "rung": 0 },
+    "visual_gate": { "rung": 0 },
+    "export_model": { "rung": 0 },
+    "package_pack": { "rung": 0 },
+    "project_init": { "rung": 0 },
+    "find_pattern": { "rung": 0 },
+    "env_probe": { "rung": 0 },
+    "forge_guide": { "rung": 0 },
+    "issue_hunter_*": { "rung": 0 },
+    "rig_audit_alpha": { "rung": 0 },
+    "pbr_audit_alpha": { "rung": 0 },
+    "bp_contract_audit_alpha": { "rung": 0 },
+    "rung0_gate_runner": { "rung": 0 }
+  }
+}
