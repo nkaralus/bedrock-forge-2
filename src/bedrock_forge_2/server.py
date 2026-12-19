@@ -389,6 +389,10 @@ def render_rig_views(
         if not rep.ok:
             raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
         rig_verdict = _rung0_mod("rig_audit_alpha").audit_files(root / model_file)
+        if rig_verdict["status"] == "FAIL":
+            first_fail = next((f for f in rig_verdict.get("findings", []) if f.get("severity") == "FAIL"), None)
+            msg = f"{first_fail['code']}: {first_fail['message']}" if first_fail else "FAIL"
+            raise ValueError(f"rung0:rig_audit_alpha FAIL: {msg}")
         stem = Path(model_file).name.split('.')[0]
         tex_file = root / "RP" / "textures" / "entity" / f"{stem}.png"
         if not tex_file.is_file():
