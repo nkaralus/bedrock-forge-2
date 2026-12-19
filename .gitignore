@@ -9,3 +9,6 @@ showcase_output/*/.forge_bus.sqlite*
 .forge_bus.sqlite
 .forge_bus.sqlite-wal
 .forge_bus.sqlite-shm
+
+# local reference images, never tracked
+reference test/
