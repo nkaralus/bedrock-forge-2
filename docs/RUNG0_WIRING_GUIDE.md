@@ -2,7 +2,7 @@
 
 Standalone reference for promoting the verified Rung-0 alpha stack (`rig_audit_alpha`, `pbr_audit_alpha`, `bp_contract_audit_alpha`, `rung0_gate_runner`, and optional `rung0_autofix_alpha`) into `config/branch_routing.json` and `src/bedrock_forge_2/server.py`.
 
-> **Pre-condition:** None of the commands below mutate live files until you run them after clearing the freeze. Current baseline: **64/64** defect codes covered (`48` base + `16` edge closure), `p95 < 150 ms`.
+> **Status:** Applied. The 4 rung-0 ops are live in `config/branch_routing.json` and the hooks below are live in `src/bedrock_forge_2/server.py`; the commands below are for re-verification and rollback. Current baseline: **64/64** defect codes covered (`48` base + `16` edge closure), `p95 < 150 ms`.
 
 ## 1. Merge `config/branch_routing.json` (Add 4 Ops Only)
 
@@ -38,11 +38,11 @@ All hooks call pure-stdlib functions under `tools/` (zero LLM calls, short-circu
 
 | MCP Tool / Op | `server.py` Line | Hook Call | Behavior on `FAIL` | Telemetry `op` |
 | --- | ---: | --- | --- | --- |
-| `project_init` | L233 | `bp_contract_audit_alpha.audit_bp_contracts(root)` post-create | Raise `ValueError` with first failing finding | `bp_contract_audit_alpha` (`rung=0`) |
-| `model_validate` | L260 | `rig_audit_alpha.audit_files(model_path)` pre-check | Short-circuit before LLM escalation | `rig_audit_alpha` (`rung=0`) |
-| `render_rig_views` | L337 | `rig_audit_alpha.audit_files(model_path)` before render frame | Short-circuit & skip render sheet generation | `rig_audit_alpha` (`rung=0`) |
-| `studio_build` (`op == "paint_pbr"`) | L743 | `pbr_audit_alpha.audit_pack_pbr(root)` inside `_verify_plan` | Reject plan before commit / trigger `_restore` | `pbr_audit_alpha` (`rung=0`) |
-| `package_pack` | L540 | `rung0_gate_runner.run_rung0_gate(root)` before zipping | Refuse `.mcaddon` build; suggest autofix for auto-fixable codes | `rung0_gate_runner` (`rung=0`) |
+| `project_init` | L265 | `bp_contract_audit_alpha.audit_bp_contracts(root)` post-create | Raise `ValueError` with first failing finding | `bp_contract_audit_alpha` (`rung=0`) |
+| `model_validate` | L297 | `rig_audit_alpha.audit_files(model_path)` pre-check | Short-circuit before LLM escalation | `rig_audit_alpha` (`rung=0`) |
+| `render_rig_views` | L391 | `rig_audit_alpha.audit_files(model_path)` before render frame | Short-circuit & skip render sheet generation | `rig_audit_alpha` (`rung=0`) |
+| `studio_build` (`op == "paint_pbr"`) | L757 | `pbr_audit_alpha.audit_pack_pbr(root)` inside the commit `try` after the plan writes | Reject plan before commit / trigger `_restore` | `pbr_audit_alpha` (`rung=0`) |
+| `package_pack` | L606 | `rung0_gate_runner.run_rung0_gate(root)` before zipping | Refuse `.mcaddon` build; suggest autofix for auto-fixable codes | `rung0_gate_runner` (`rung=0`) |
 
 Minimal helper snippet (add near the top of `src/bedrock_forge_2/server.py`):
 
