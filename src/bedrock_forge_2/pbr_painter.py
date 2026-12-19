@@ -12,6 +12,7 @@ glass and glowing cores stay flat. Bedrock rejects a texture set that names both
 """
 from __future__ import annotations
 
+import colorsys
 import json
 import math
 from collections import Counter
@@ -231,6 +232,77 @@ def _paint_rect(albedo: Image.Image, mers: Image.Image, rect: Tuple[int, int, in
             mers.putpixel((px, py), (met, em, r_val, sub if sub else 255))
             if height is not None:
                 height.putpixel((px, py), relief_height(colour, mat, depth))
+
+
+# ---- Matte MERS from an existing albedo (no wet / glossy look) --------------------------------------------------
+MATTE_ROUGH_FLOOR = 168   # lowest roughness (B) any opaque pixel may have: nothing reads as wet or mirror-polished
+MATTE_METAL_CAP = 112     # highest metalness (R): worn satin metal, never chrome
+
+
+def _metal_weight(rgb: Tuple[int, int, int]) -> float:
+    """0..1 likelihood that an albedo pixel is bare metal (brass, copper, steel), from hue / saturation / lightness."""
+    h, l, s = colorsys.rgb_to_hls(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+    hue = h * 360.0
+    if 28 <= hue <= 62 and s >= 0.30 and 0.30 <= l <= 0.80:
+        return 1.0                                   # brass / gold
+    if 5 <= hue < 28 and s >= 0.35 and 0.28 <= l <= 0.70:
+        return 0.9                                   # copper
+    if s <= 0.20 and 0.28 <= l <= 0.85:
+        return 0.7                                   # steel / iron plate
+    return 0.0
+
+
+def matte_mers_from_albedo(albedo: Image.Image, base_mers: Optional[Image.Image] = None) -> Image.Image:
+    """Deterministic matte MERS (R metalness, G emissive, B roughness, A subsurface) derived from a block's own albedo.
+
+    Metalness follows the pixel's metal likelihood and is capped at MATTE_METAL_CAP (worn satin metal). Roughness starts
+    at 204 (non-metal) / 178 (metal), rises up to +34 in crevices (darker than the 3x3 wrapped neighbourhood), drops at most
+    12 on bevel highlights, gets +-6 of non-periodic noise and never goes below MATTE_ROUGH_FLOOR. Emissive (G) and subsurface (A)
+    come from `base_mers` when it has the same size (else 0 / 255), and translucent albedo pixels (alpha < 250: glass,
+    cut-outs) keep their `base_mers` pixel untouched. The output depends only on the albedo and on base G / A, so applying
+    the function to its own output changes nothing (idempotent).
+    """
+    rgba = albedo.convert("RGBA")
+    w, h = rgba.size
+    base = base_mers.convert("RGBA") if base_mers is not None and base_mers.size == (w, h) else None
+    px = rgba.load()
+    lum = [[_lum(px[x, y]) / 255.0 for x in range(w)] for y in range(h)]
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            bp = base.getpixel((x, y)) if base is not None else (0, 0, 200, 255)
+            if a < 250:
+                out.putpixel((x, y), bp)
+                continue
+            mean = sum(lum[(y + dy) % h][(x + dx) % w] for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9.0
+            crevice = max(0.0, min(1.0, (mean - lum[y][x]) / 0.25))
+            bevel = max(0.0, min(1.0, (lum[y][x] - mean) / 0.25))
+            mw = _metal_weight((r, g, b))
+            rough = 204 - 26 * mw + 34 * crevice - 12 * bevel + (_hash(x, y, 41) - 128) / 21.0
+            metal = mw * (56 + 56 * lum[y][x])
+            out.putpixel((x, y), (
+                max(0, min(MATTE_METAL_CAP, round(metal))), bp[1],
+                max(MATTE_ROUGH_FLOOR, min(248, round(rough))), bp[3],
+            ))
+    return out
+
+
+def audit_matte(mers: Image.Image, albedo: Optional[Image.Image] = None) -> Dict[str, Any]:
+    """Matte law: opaque pixels have roughness >= MATTE_ROUGH_FLOOR and metalness <= MATTE_METAL_CAP."""
+    m = mers.convert("RGBA")
+    al = albedo.convert("RGBA") if albedo is not None and albedo.size == m.size else None
+    glossy = shiny = total = 0
+    for y in range(m.size[1]):
+        for x in range(m.size[0]):
+            if al is not None and al.getpixel((x, y))[3] < 250:
+                continue
+            r, _g, b, _a = m.getpixel((x, y))
+            total += 1
+            glossy += b < MATTE_ROUGH_FLOOR
+            shiny += r > MATTE_METAL_CAP
+    return {"pixels": total, "glossy_pixels": glossy, "over_metal_pixels": shiny, "ok": glossy == 0 and shiny == 0}
+
 
 
 def audit_surface(albedo: Image.Image) -> Dict[str, Any]:
