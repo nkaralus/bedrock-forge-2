@@ -67,7 +67,7 @@
   },
   "invariants": [
     "Refuses an existing project.",
-    "Manifests use stable APIs only and deterministic UUIDs.",
+    "Manifests use stable APIs only; every UUID is a fresh uuid4 minted once at init and persisted (two inits of one name never share UUIDs; a rerun never regenerates them).",
     "telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable script module (entry scripts/main.js) for the chosen script_api: 2.10.0 (default) = @minecraft/server 2.10.0 + @minecraft/server-ui 2.2.0 + min_engine_version [1, 26, 50]; 1.13.0 = server 1.13.0 + server-ui 1.3.0 + [1, 21, 30].",
     "pbr=true adds \"capabilities\": [\"pbr\"] to the RP manifest; project_init never writes lighting, fog, sky or local_lighting content."
   ],

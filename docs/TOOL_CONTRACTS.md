@@ -47,7 +47,7 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 **Invariants**
 
 - Refuses an existing project.
-- Manifests use stable APIs only and deterministic UUIDs.
+- Manifests use stable APIs only; every UUID is a fresh uuid4 minted once at init and persisted (two inits of one name never share UUIDs; a rerun never regenerates them).
 - telemetry=true adds BP/scripts/forge_telemetry.js (emits `FORGE_TEL {json}` lines for studio_build op=collect_telemetry), the Forge Test Manual item with BP/scripts/forge_manual.js and test_manifest.js, and a stable script module (entry scripts/main.js) for the chosen script_api: 2.10.0 (default) = @minecraft/server 2.10.0 + @minecraft/server-ui 2.2.0 + min_engine_version [1, 26, 50]; 1.13.0 = server 1.13.0 + server-ui 1.3.0 + [1, 21, 30].
 - pbr=true adds "capabilities": ["pbr"] to the RP manifest; project_init never writes lighting, fog, sky or local_lighting content.
 
@@ -281,6 +281,8 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 |---|---|---|---|---|
 | `project` | string `^[a-z][a-z0-9_]{1,31}$` | yes |  | snake_case ASCII, 2-32 chars |
 | `version` | string `^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$` | yes |  |  |
+| `bump` | boolean |  | true | true (default): raise the manifest patch version first. false: package the current manifest version without touching the manifests or forge_build_info.js; version must equal it. |
+| `deploy` | boolean |  | false | false (default): never touch the com.mojang dev folders. true: also replace the development_behavior_packs / development_resource_packs copies; an unbumped build is refused. |
 
 **Returns**
 
@@ -292,7 +294,10 @@ Stage order is enforced: `render_rig_views` -> `visual_gate_check` -> `export_mo
 **Invariants**
 
 - Requires visual_gate_check at level visual for every exported model fingerprint (with the texture fingerprint).
-- Bumps the manifest patch version when a package already exists.
+- bump=true (default) bumps the manifest patch version; bump=false packages the current manifest version and leaves the manifests and forge_build_info.js untouched (version must equal it).
+- deploy=false (default) never touches com.mojang; deploy=true replaces the dev copies and refuses an unbumped build (also with bump=false).
+- The archive is built in a temp file, path-checked and atomically moved into dist/; superseded <project>-*.mcaddon files are removed only afterwards, and a failed run keeps the last good archive and restores the manifests.
+- Preflight rejects a hardcoded semver literal passed to telLog/banner/announce in BP/scripts/*.js (use BUILD.version from the generated forge_build_info.js).
 - Textures must pass the PBR/binary-alpha validation.
 
 **Failure traps**

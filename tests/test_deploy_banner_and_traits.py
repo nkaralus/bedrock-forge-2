@@ -134,7 +134,7 @@ def test_package_pack_deploy_carries_the_bumped_version(project, monkeypatch):
     server.export_model("demo_ship", M, "ship")
     monkeypatch.setattr(server, "get_reviewer", lambda: (lambda sheet, q: eyes.Verdict(True, "ok")))
     server.visual_gate_check("demo_ship", M)
-    out = json.loads(server.package_pack("demo_ship", "0.1.0"))
+    out = json.loads(server.package_pack("demo_ship", "0.1.0", deploy=True))
     assert out["package"].endswith("demo_ship-0.1.1.mcaddon")
     dev = Path(os.environ["FORGE2_COM_MOJANG"]) / "development_behavior_packs" / "demo_ship_bp" / "manifest.json"
     assert json.loads(dev.read_text())["header"]["version"] == [0, 1, 1] == read(project, "BP/manifest.json")["header"]["version"]

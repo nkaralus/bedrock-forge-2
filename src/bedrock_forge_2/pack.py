@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 import zipfile
@@ -13,7 +14,6 @@ from .gates import Ledger, fingerprint
 
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,31}")
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
-NS = uuid.UUID("6f1c2f0e-5b1e-4f57-9d6a-0b6f0d2c7a11")
 
 
 def project_dir(projects_root: Path, name: str) -> Path:
@@ -41,11 +41,11 @@ def write_bytes(root: Path, rel: str, data: bytes) -> Path:
 
 def manifests(name: str, display: str, version: str = "0.1.0", *, script_api: Optional[str] = None, pbr: bool = False) -> Dict[str, Dict[str, Any]]:
     """BP/RP manifests. `script_api` picks the min engine (default profile: 2.10.0 -> [1, 26, 50]); `pbr` adds "capabilities": ["pbr"] to the RP
-    (Vibrant Visuals texture sets). Nothing here writes lighting, fog, sky or local_lighting content: those stay Xero Light's."""
+    (Vibrant Visuals texture sets). Every UUID is a fresh uuid4 minted here once (project_init persists them; nothing derives them from the
+    project name, so two projects with the same name never collide). Nothing here writes lighting, fog, sky or local_lighting content: those stay Xero Light's."""
     v = [int(x) for x in version.split(".")]
     engine = list(api_profile.profile(script_api)["engine"])
-    rp_h, bp_h = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-header", "bp-header"))
-    rp_m, bp_m = (str(uuid.uuid5(NS, f"{name}:{k}")) for k in ("rp-module", "bp-module"))
+    rp_h, bp_h, rp_m, bp_m = (str(uuid.uuid4()) for _ in range(4))
     rp = {"format_version": 2, "header": {"name": f"{display} RP", "description": display,
                                           "uuid": rp_h, "version": v, "min_engine_version": engine},
           "modules": [{"type": "resources", "uuid": rp_m, "version": v}]}
@@ -105,7 +105,7 @@ def init_project(projects_root: Path, name: str, display: str = "", telemetry: b
         from . import test_manual
         extra = test_manual.manual_writes(
             project=name, ns=test_manual.DEFAULT_NS, read=lambda rel: None, entities=[], items=[], blocks=[], bp_manifest=docs["BP/manifest.json"],
-            script_module_uuid=str(uuid.uuid5(NS, f"{name}:bp-script")), display=display or name, api=script_api)
+            script_module_uuid=str(uuid.uuid4()), display=display or name, api=script_api)
         docs["BP/manifest.json"] = json.loads(extra.pop("BP/manifest.json"))
     for rel, data in docs.items():
         write_text(root, rel, json.dumps(data, indent=2))
@@ -190,22 +190,74 @@ def _sync_manual_entities(root: Path) -> None:
         tm.write_text(prefix + json.dumps(doc, indent=2) + ";\n", encoding="utf-8", newline="\n")
 
 
-def package(root: Path, version: str) -> Path:
-    """Zip BP/ and RP/ into dist/<name>-<major>.<minor>.<patch>.mcaddon after the ledger and fence audits pass."""
+def script_module_uuid_of(bp_manifest: Dict[str, Any]) -> str:
+    """The BP manifest's existing script module UUID (never regenerated on a rerun), else one fresh uuid4 that the caller persists."""
+    for m in bp_manifest.get("modules", []):
+        if m.get("type") == "script" and isinstance(m.get("uuid"), str):
+            return m["uuid"]
+    return str(uuid.uuid4())
+
+
+def _current_version(root: Path) -> str:
+    rp = Path(root) / "RP" / "manifest.json"
+    if not (rp.is_file() and (Path(root) / "BP" / "manifest.json").is_file()):
+        return "0.1.0"
+    return ".".join(str(x) for x in json.loads(rp.read_text(encoding="utf-8"))["header"]["version"])
+
+
+def package(root: Path, version: str, *, bump: bool = True) -> Path:
+    """Zip BP/ and RP/ into dist/<name>-<major>.<minor>.<patch>.mcaddon after the fence audit passes.
+
+    bump=True (default) raises the manifest patch version first; bump=False packages at the current manifest version without
+    touching the manifests or forge_build_info.js (`version` must then equal it). The archive is built in a temp file inside dist/,
+    path-checked, atomically moved into place, and only THEN are superseded <name>-*.mcaddon files removed: a failed run keeps the
+    last good archive and puts every file it touched back."""
+    from . import addon_rules
     if not VERSION_RE.fullmatch(version):
         raise ValueError("version must look like 1.2.3")
-    _sync_manual_entities(root)
-    bumped_ver = _bump_manifest_patch(root)
-    problems = fences.audit_tree(root)
-    if problems:
-        raise fences.FenceViolation("; ".join(problems))
-    out = Path(root) / "dist" / f"{Path(root).name}-{bumped_ver}.mcaddon"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for top in ("BP", "RP"):
-            for p in sorted((Path(root) / top).rglob("*")):
-                if p.is_file():
-                    z.write(p, p.relative_to(root).as_posix())
+    root = Path(root)
+    dist = root / "dist"
+    touched = [root / "BP" / "manifest.json", root / "RP" / "manifest.json", root / BUILD_INFO_SCRIPT, root / "BP" / "scripts" / "test_manifest.js"]
+    snapshot = {p: (p.read_bytes() if p.is_file() else None) for p in touched}
+    tmp: Optional[Path] = None
+    try:
+        problems = fences.audit_tree(root)   # before any mutation
+        if problems:
+            raise fences.FenceViolation("; ".join(problems))
+        if bump:
+            _sync_manual_entities(root)
+            ver = _bump_manifest_patch(root)
+        else:
+            ver = _current_version(root)
+            if version != ver:
+                raise ValueError(f"bump=false packages the current manifest version {ver}, not {version}")
+        problems = fences.audit_tree(root)
+        if problems:
+            raise fences.FenceViolation("; ".join(problems))
+        out = dist / f"{root.name}-{ver}.mcaddon"
+        tmp = dist / f".{root.name}-{ver}.mcaddon.tmp"
+        dist.mkdir(parents=True, exist_ok=True)
+        addon_rules.assert_path_contained(tmp, dist, label="package temp")
+        addon_rules.assert_path_contained(out, dist, label="package")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for top in ("BP", "RP"):
+                for p in sorted((root / top).rglob("*")):
+                    if p.is_file():
+                        z.write(p, p.relative_to(root).as_posix())
+        os.replace(tmp, out)
+        tmp = None
+    except BaseException:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        for p, data in snapshot.items():
+            if data is None:
+                p.unlink(missing_ok=True)
+            elif not p.is_file() or p.read_bytes() != data:
+                p.write_bytes(data)
+        raise
+    for old in dist.glob(f"{root.name}-*.mcaddon"):   # only after the new archive is safely in place
+        if old != out:
+            old.unlink(missing_ok=True)
     return out
 
 

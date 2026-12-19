@@ -16,6 +16,16 @@
       "version": {
         "type": "string",
         "pattern": "^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$"
+      },
+      "bump": {
+        "type": "boolean",
+        "default": true,
+        "description": "true (default): raise the manifest patch version first. false: package the current manifest version without touching the manifests or forge_build_info.js; version must equal it."
+      },
+      "deploy": {
+        "type": "boolean",
+        "default": false,
+        "description": "false (default): never touch the com.mojang dev folders. true: also replace the development_behavior_packs / development_resource_packs copies; an unbumped build is refused."
       }
     },
     "additionalProperties": false,
@@ -46,7 +56,10 @@
   },
   "invariants": [
     "Requires visual_gate_check at level visual for every exported model fingerprint (with the texture fingerprint).",
-    "Bumps the manifest patch version when a package already exists.",
+    "bump=true (default) bumps the manifest patch version; bump=false packages the current manifest version and leaves the manifests and forge_build_info.js untouched (version must equal it).",
+    "deploy=false (default) never touches com.mojang; deploy=true replaces the dev copies and refuses an unbumped build (also with bump=false).",
+    "The archive is built in a temp file, path-checked and atomically moved into dist/; superseded <project>-*.mcaddon files are removed only afterwards, and a failed run keeps the last good archive and restores the manifests.",
+    "Preflight rejects a hardcoded semver literal passed to telLog/banner/announce in BP/scripts/*.js (use BUILD.version from the generated forge_build_info.js).",
     "Textures must pass the PBR/binary-alpha validation."
   ],
   "failure_traps": [

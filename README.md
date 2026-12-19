@@ -12,7 +12,7 @@ Every tool runs `MuleValidator -> GI_1..GI_3 (+PathGuard) -> Handler -> Verify -
 |---|---|
 | `forge_status` | resolved paths, projects, vision and RAG 2 health (read-only) |
 | `forge_find_pattern` | search approved patterns, bus rules, tool contracts, paths, repo catalog |
-| `project_init` | BP/RP manifests with deterministic UUIDs |
+| `project_init` | BP/RP manifests with fresh random UUIDs (minted once, persisted) |
 | `model_validate` | bounds, UV, floating parts, detail standard |
 | `render_rig_views` | SoM 2x2 sheet; records the render gate for the exact model version |
 | `visual_gate_check` | deterministic render, surface-law, and texture-set gate; records the visual gate |

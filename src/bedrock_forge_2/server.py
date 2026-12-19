@@ -237,7 +237,7 @@ def project_init(
     script_api: Annotated[Literal["2.10.0", "1.13.0"], Field(description="Stable Script API line. 2.10.0 (default): @minecraft/server 2.10.0, server-ui 2.2.0, min_engine_version [1, 26, 50]. 1.13.0: the old 1.13.0 / 1.3.0 / [1, 21, 30] line.")] = "2.10.0",
     pbr: Annotated[bool, Field(description="If true, the RP manifest declares capabilities [\"pbr\"] (Vibrant Visuals texture sets). No lighting, fog or sky content is ever written.")] = False,
 ) -> str:
-    """Create a project with BP/RP manifests (stable APIs only, deterministic UUIDs) and a src/models folder.
+    """Create a project with BP/RP manifests (stable APIs only, fresh random UUIDs persisted once) and a src/models folder.
 
     WHEN TO USE: once, at the start of a new add-on.
     DO NOT USE: to modify an existing project (it refuses) or to import legacy files.
@@ -538,7 +538,9 @@ def export_model(project: Project, model_file: ModelFile,
 @mcp.tool()
 @harnessed("package_pack")
 def package_pack(project: Project,
-                 version: Annotated[str, Field(description="Release version 'major.minor.patch', e.g. '0.1.0'.")]) -> str:
+                 version: Annotated[str, Field(description="Release version 'major.minor.patch', e.g. '0.1.0'. With bump=false it must equal the current manifest version.")],
+                 bump: Annotated[bool, Field(description="true (default): raise the manifest patch version first. false: package the current manifest version and leave the manifests and forge_build_info.js untouched.")] = True,
+                 deploy: Annotated[bool, Field(description="false (default): never touch the com.mojang dev folders. true: also replace the development_behavior_packs / development_resource_packs copies (an unbumped build is refused).")] = False) -> str:
     """Zip BP and RP into dist/<project>-<version>.mcaddon.
 
     WHEN TO USE: last step, when every exported model has passed visual_gate_check.
@@ -593,6 +595,7 @@ def package_pack(project: Project,
             return False
 
     dev_deployed: list[str] = []
+    notes: list[str] = []
     mc_up = _mc_running()
 
     def _do_package() -> Path:
@@ -602,17 +605,19 @@ def package_pack(project: Project,
             icon = root / sub / "pack_icon.png"
             if (root / sub).is_dir() and not icon.is_file():
                 outer_loop.default_icon(icon, f"{project}:{sub}")
-        # 2. Remove older <project>-*.mcaddon files in dist/
-        dist_dir = root / "dist"
-        if dist_dir.is_dir():
-            for old in dist_dir.glob(f"{project}-*.mcaddon"):
-                old.unlink(missing_ok=True)
-        out_pkg = pack.package(root, version)   # bumps first, so the dev copy below carries the same version as the archive
-        # 3. Replace the dev copy atomically and remove older copies of the same UUIDs in this com.mojang root (deploy.deploy_project)
-        com = os_profile.detect().com_mojang if sys.platform == "win32" else None
-        if com and com.is_dir():
-            from . import deploy
-            dev_deployed.extend(deploy.deploy_project(root, com_mojang=com, roots=[com])["deployed"])
+        com = os_profile.detect().com_mojang if (deploy and sys.platform == "win32") else None
+        if deploy and not bump and com and com.is_dir():
+            from . import deploy as _deploy_mod   # refuse an unbumped deploy BEFORE anything is built or replaced
+            _deploy_mod.deploy_project(root, com_mojang=com, roots=[com], dry_run=True)
+        # 2. Build the archive atomically (temp file, path check, move) and only then drop superseded archives (pack.package)
+        out_pkg = pack.package(root, version, bump=bump)   # bumps first (bump=True), so the dev copy below carries the same version as the archive
+        # 3. Only on request: replace the dev copy atomically and remove older copies of the same UUIDs in this com.mojang root
+        if deploy:
+            if com and com.is_dir():
+                from . import deploy as _deploy_mod
+                dev_deployed.extend(_deploy_mod.deploy_project(root, com_mojang=com, roots=[com])["deployed"])
+            else:
+                notes.append("deploy=true but no com.mojang folder was found; nothing was deployed")
         return out_pkg
 
     wal_bridge.check_drift(root)
@@ -640,9 +645,11 @@ def package_pack(project: Project,
                                       summary=json.dumps({"package": rel_pkg, "models": len(models)}),
                                       slot="SLOT_5_RELEASE")
     res: Dict[str, Any] = {"package": rel_pkg, "models": sorted(models), "minecraft_running": mc_up,
-                           "revision_id": cp["revision_id"], "scene_sha256": cp["scene_sha256"]}
+                           "revision_id": cp["revision_id"], "scene_sha256": cp["scene_sha256"], "bumped": bump, "deployed": bool(dev_deployed)}
     if dev_deployed:
         res["dev_deployed"] = dev_deployed
+    if notes:
+        res.setdefault("warnings", []).extend(notes)
     pack_uuids = {
         uid for sub in ("BP", "RP")
         for uid in [((json.loads((root / sub / "manifest.json").read_text(encoding="utf-8")) if (root / sub / "manifest.json").is_file() else {}).get("header") or {}).get("uuid")]
@@ -664,7 +671,7 @@ def package_pack(project: Project,
     if dup_dirs:
         res["duplicate_project_folders"] = dup_dirs
         res.setdefault("warnings", []).append("duplicate project folder outside forge2_projects (stale copies get edited by mistake; archive or delete): " + ", ".join(dup_dirs))
-    if mc_up:
+    if mc_up and dev_deployed:
         res["warning"] = "Minecraft.Windows.exe is running; copied directly to development_behavior_packs/development_resource_packs (restart Minecraft or reload world to pick up changes instead of Start-Process)."
     return json.dumps(res)
 

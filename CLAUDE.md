@@ -28,7 +28,7 @@
 ## Project Layout & Patching Standard
 - Every project lives strictly under `C:\Users\Nkara\forge2_projects\<project>\` with `BP/`, `RP/`, `concepts/`, `patches/`, and `dist/<project>-<major>.<minor>.<patch>.mcaddon`.
 - Store all patch scripts and notes inside `<project>\patches\`. Do not create ad-hoc output directories outside `<project>\`.
-- Every `package_pack` call automatically increments `patch + 1` (`[major, minor, patch + 1]`) in `BP/manifest.json`, `RP/manifest.json`, and `BP` `dependencies[].version` (keeping `header.uuid` deterministic) and writes `dist/<project>-<major>.<minor>.<patch>.mcaddon` with `BP/` and `RP/` at the zip root.
+- `package_pack` increments `patch + 1` (`[major, minor, patch + 1]`) in `BP/manifest.json`, `RP/manifest.json`, and `BP` `dependencies[].version` by default (`bump=true`; `bump=false` packages the current version and leaves the manifests untouched), keeps every UUID unchanged, and writes `dist/<project>-<major>.<minor>.<patch>.mcaddon` with `BP/` and `RP/` at the zip root. The archive is built in a temp file and atomically moved, so a failed run never removes the last good archive. It never touches the com.mojang dev folders unless called with `deploy=true`. `project_init` mints fresh random UUIDs once and persists them in the manifests.
 
 ## Local AI Role (Co-Processor Only)
 - Claude Code and Antigravity own all creative design, geometry, and PBR coloring; local AI is restricted to GBNF/schema linting, RAG 2 lookup, and runtime log triage.

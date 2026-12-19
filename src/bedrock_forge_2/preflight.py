@@ -455,9 +455,81 @@ def check_forbidden_paths(root: Path) -> List[str]:
     return errs
 
 
+_VERSION_CALLS = re.compile(r"\b(telLog|banner|announce)\s*\(")
+# a semver string that is a `version` value (version: "0.1.5", "version": "0.1.5") or a bare positional argument (banner("0.1.5"));
+# other literals such as api: "2.10.0" are not the pack version and are left alone
+_SEMVER_LITERAL = re.compile(r"""(?:(?<=[(,])\s*|\bversion["'`]?\s*:\s*)(["'`])(\d+\.\d+\.\d+)\1(?=\s*[,)}\s])""")
+
+
+def _blank_js_comments(text: str) -> str:
+    """Comments replaced by spaces (newlines kept so line numbers hold); string literals are left alone."""
+    out: List[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _call_args(text: str, start: int) -> str:
+    """Text between the '(' that ends at `start` and its matching ')' (strings skipped)."""
+    depth, j, n = 1, start, len(text)
+    while j < n and depth:
+        c = text[j]
+        if c in "\"'`":
+            k = j + 1
+            while k < n and text[k] != c:
+                k += 2 if text[k] == "\\" else 1
+            j = k
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        j += 1
+    return text[start:j - 1 if depth == 0 else j]
+
+
+def check_version_literals(root: Path) -> List[str]:
+    """Single version source: BP/scripts/*.js (except the generated forge_build_info.js) must not pass a hardcoded semver string literal
+    to telLog / banner / announce; the version comes from the generated forge_build_info.js (`import { BUILD } from "./forge_build_info.js"`, BUILD.version)."""
+    scripts = Path(root) / "BP" / "scripts"
+    if not scripts.is_dir():
+        return []
+    errs: List[str] = []
+    for f in sorted(scripts.glob("*.js")):
+        if f.name == "forge_build_info.js":
+            continue
+        text = _blank_js_comments(f.read_text(encoding="utf-8", errors="replace"))
+        for m in _VERSION_CALLS.finditer(text):
+            args = "(" + _call_args(text, m.end()) + ")"   # keep both parens so a bare first/last argument is recognised
+            for lit in _SEMVER_LITERAL.finditer(args):
+                line = text.count("\n", 0, m.end() - 1 + lit.start(2)) + 1
+                errs.append(f"version: BP/scripts/{f.name}:{line} hardcodes version {lit.group(2)!r} in {m.group(1)}(...); "
+                            f"import {{ BUILD }} from \"./forge_build_info.js\" and use BUILD.version (the manifest is the only version source)")
+    return errs
+
+
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
     return check_pack_icons(root) + check_donor_parity(root) + check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
         + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
-        + check_duplicate_pack_uuids(root) + check_sound_definitions(root) + check_vibrant_visuals(root) + check_forbidden_paths(root)
+        + check_duplicate_pack_uuids(root) + check_sound_definitions(root) + check_vibrant_visuals(root) + check_forbidden_paths(root) + check_version_literals(root)

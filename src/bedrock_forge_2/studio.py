@@ -1226,11 +1226,10 @@ def _manual_files(ws: "Workspace", spec: Dict[str, Any], ident: str, display: st
             if iid:
                 out.append({"id": iid, "name": names.get(f"item.{iid}" if kind == "item" else f"tile.{iid}.name", iid)})
     bp_manifest = json.loads(ws.read_text("BP/manifest.json"))
-    import uuid as _uuid
-    from .pack import NS
+    from .pack import script_module_uuid_of
     w = test_manual.manual_writes(
         project=ws.root.name, ns=ns, read=lambda rel: lang if rel == LANG_PATH else (ws.read_text(rel) if ws.exists(rel) else None), entities=entities, items=items,
-        blocks=blocks, bp_manifest=bp_manifest, script_module_uuid=str(_uuid.uuid5(NS, f"{ws.root.name}:bp-script")),
+        blocks=blocks, bp_manifest=bp_manifest, script_module_uuid=script_module_uuid_of(bp_manifest),
         display=bp_manifest["header"].get("description") or ws.root.name)
     w[test_manual.PLAN_FILE] = json.dumps(plan_doc, indent=2, sort_keys=True) + "\n"
     return w
