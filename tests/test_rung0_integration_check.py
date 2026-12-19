@@ -37,14 +37,18 @@ def test_repo_proposal_passes_schema_diff_and_latency_readonly():
     assert report["errors"] == []
     assert report["latency"]["within_budget"] is True
     assert report["latency"]["p95_ms"] < 150.0
-    assert report["schema_check"]["new_ops"] == [
+    expected_ops = {
         "bp_contract_audit_alpha",
         "pbr_audit_alpha",
         "rig_audit_alpha",
         "rung0_gate_runner",
-    ]
-    assert '+    "rig_audit_alpha": {' in report["diff_preview"]
-    assert '+    "rung0_gate_runner": {' in report["diff_preview"]
+    }
+    # Live state: all 4 rung-0 ops are already merged, so nothing is left to add and the diff is empty.
+    assert report["schema_check"]["new_ops"] == []
+    assert report["schema_check"]["live_ops_count"] == report["schema_check"]["proposal_ops_count"]
+    live_cfg = json.loads((REPO_ROOT / "config" / "branch_routing.json").read_text(encoding="utf-8"))
+    assert expected_ops <= set(live_cfg.get("ops", {}))
+    assert report["diff_preview"].strip() == ""
     assert len(report["wiring_checklist"]) == 8
 
     # Strictly read-only

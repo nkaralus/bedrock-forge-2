@@ -41,6 +41,17 @@ def check_stale_server() -> None:
             "restart the MCP server before running build tools."
         )
 
+
+def _rung0_mod(name: str) -> Any:
+    """Lazy-load a deterministic rung-0 audit module from `tools/`."""
+    import importlib
+    import sys
+
+    tools_dir = str(Path(__file__).resolve().parents[2] / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    return importlib.import_module(name)
+
 Project = Annotated[str, Field(description="Project name (snake_case, 2-32 chars) under the projects root.")]
 ModelFile = Annotated[str, Field(description="Model path relative to the project, ASCII, no '..', e.g. "
                                  "'src/models/ship.geo.json'.")]
@@ -251,6 +262,11 @@ def project_init(
     paths = (f"{name}/RP/manifest.json", f"{name}/BP/manifest.json") + (tuple(f"{name}/{p}" for p in manual_paths) if telemetry else ())
     root = _bus.run(frame, paths=paths, fs_op="create", fs_root=prof.projects_root,
                     handler=lambda: pack.init_project(prof.projects_root, name, display_name, telemetry, script_api, pbr))
+    bp_verdict = _rung0_mod("bp_contract_audit_alpha").audit_bp_contracts(root)
+    if bp_verdict["status"] == "FAIL":
+        first_fail = next((f for f in bp_verdict.get("findings", []) if f.get("severity") == "FAIL"), None)
+        msg = f"{first_fail['code']}: {first_fail['message']}" if first_fail else bp_verdict["summary"].get("primary_code", "FAIL")
+        raise ValueError(f"rung0:bp_contract_audit_alpha FAIL: {msg}")
     return json.dumps({"project": name, "created": ["BP/manifest.json", "RP/manifest.json", "src/models/"] + (list(manual_paths) if telemetry else []),
                        "root": str(root)})
 
@@ -278,6 +294,10 @@ def model_validate(
     def _validate() -> Dict[str, Any]:
         model = _load(root, model_file)
         rep = geometry.validate(model, kind)
+        rig_verdict = _rung0_mod("rig_audit_alpha").audit_files(root / model_file)
+        for rf in rig_verdict.get("findings", []):
+            if rf.get("severity") == "FAIL":
+                rep.errors.append(f"rung0:{rf['code']}: {rf['message']}")
         if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
             rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
         rep.errors.extend(textures.validate_pack_textures(root))
@@ -368,6 +388,7 @@ def render_rig_views(
         rep = geometry.validate(model, kind)
         if not rep.ok:
             raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
+        rig_verdict = _rung0_mod("rig_audit_alpha").audit_files(root / model_file)
         stem = Path(model_file).name.split('.')[0]
         tex_file = root / "RP" / "textures" / "entity" / f"{stem}.png"
         if not tex_file.is_file():
@@ -578,6 +599,12 @@ def package_pack(project: Project,
             next_tool_hint="Fix BP/RP manifest UUID/version or @minecraft/server dependency parity",
         )
         raise ValueError(f"BP/RP parity gate FAILED: {first['code']}: {first['message']} | shop_ticket={json.dumps(tkt)}")
+    r0_verdict = _rung0_mod("rung0_gate_runner").run_rung0_gate(root)
+    if r0_verdict["status"] == "FAIL":
+        raise ValueError(
+            f"rung0:rung0_gate_runner FAIL ({r0_verdict['summary']['total_fail']} fail): "
+            f"{r0_verdict['summary']['defect_code']}"
+        )
     led = Ledger(root)
     tfp = textures.texture_fingerprint(root)
     for name, fp in models.items():
@@ -722,6 +749,12 @@ def studio_build(
         try:
             for rel, data in plan.writes.items():
                 (pack.write_bytes if isinstance(data, bytes) else pack.write_text)(root, rel, data)
+            if op == "paint_pbr" and (root / "RP").is_dir():
+                pbr_verdict = _rung0_mod("pbr_audit_alpha").audit_pack_pbr(root)
+                if pbr_verdict["status"] == "FAIL":
+                    first_fail = next((f for f in pbr_verdict.get("findings", []) if f.get("severity") == "FAIL"), None)
+                    msg = f"{first_fail['code']}: {first_fail['message']}" if first_fail else pbr_verdict["summary"].get("primary_code", "FAIL")
+                    raise ValueError(f"rung0:pbr_audit_alpha FAIL: {msg}")
         except BaseException:
             _restore()
             raise

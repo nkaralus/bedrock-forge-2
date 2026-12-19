@@ -1,32 +1,93 @@
 {
   "schema": 1,
   "description": "Branch telemetry routing policy: which rung and model tag a studio_build sub-operation or gate call is logged under in <project>/.forge_bus.sqlite (table branch_telemetry). Rung 0 = deterministic CPU, zero LLM calls. Not the same file as data/branch_routing.json (gauntlet scorecard output).",
-  "default": {"rung": 0, "model_tag": "deterministic"},
+  "default": {
+    "rung": 0,
+    "model_tag": "deterministic"
+  },
   "ai_families": {
-    "claude_code": {"model_tag": "claude-sonnet-5-5"},
-    "antigravity": {"model_tag": "antigravity"},
-    "issue_hunter": {"model_tag": "deterministic"},
-    "unknown": {"model_tag": "unknown"}
+    "claude_code": {
+      "model_tag": "claude-sonnet-5-5"
+    },
+    "antigravity": {
+      "model_tag": "antigravity"
+    },
+    "issue_hunter": {
+      "model_tag": "deterministic"
+    },
+    "unknown": {
+      "model_tag": "unknown"
+    }
   },
   "ops": {
-    "studio_mesh_*": {"rung": 0},
-    "studio_anim_*": {"rung": 0},
-    "studio_compile_*": {"rung": 0},
-    "studio_paint_pbr": {"rung": 0},
-    "studio_refine_detail_passes": {"rung": 0},
-    "studio_generate_concept": {"rung": 1},
-    "studio_concept_art": {"rung": 1},
-    "studio_analyze_concept": {"rung": 1},
-    "studio_rig_from_reference": {"rung": 1},
-    "model_validate": {"rung": 0},
-    "render_views": {"rung": 0},
-    "visual_gate": {"rung": 0},
-    "export_model": {"rung": 0},
-    "package_pack": {"rung": 0},
-    "project_init": {"rung": 0},
-    "find_pattern": {"rung": 0},
-    "env_probe": {"rung": 0},
-    "forge_guide": {"rung": 0},
-    "issue_hunter_*": {"rung": 0}
+    "studio_mesh_*": {
+      "rung": 0
+    },
+    "studio_anim_*": {
+      "rung": 0
+    },
+    "studio_compile_*": {
+      "rung": 0
+    },
+    "studio_paint_pbr": {
+      "rung": 0
+    },
+    "studio_refine_detail_passes": {
+      "rung": 0
+    },
+    "studio_generate_concept": {
+      "rung": 1
+    },
+    "studio_concept_art": {
+      "rung": 1
+    },
+    "studio_analyze_concept": {
+      "rung": 1
+    },
+    "studio_rig_from_reference": {
+      "rung": 1
+    },
+    "model_validate": {
+      "rung": 0
+    },
+    "render_views": {
+      "rung": 0
+    },
+    "visual_gate": {
+      "rung": 0
+    },
+    "export_model": {
+      "rung": 0
+    },
+    "package_pack": {
+      "rung": 0
+    },
+    "project_init": {
+      "rung": 0
+    },
+    "find_pattern": {
+      "rung": 0
+    },
+    "env_probe": {
+      "rung": 0
+    },
+    "forge_guide": {
+      "rung": 0
+    },
+    "issue_hunter_*": {
+      "rung": 0
+    },
+    "rig_audit_alpha": {
+      "rung": 0
+    },
+    "pbr_audit_alpha": {
+      "rung": 0
+    },
+    "bp_contract_audit_alpha": {
+      "rung": 0
+    },
+    "rung0_gate_runner": {
+      "rung": 0
+    }
   }
 }
