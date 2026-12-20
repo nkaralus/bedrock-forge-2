@@ -2,7 +2,7 @@
 
 Standalone reference for promoting the verified Rung-0 alpha stack (`rig_audit_alpha`, `pbr_audit_alpha`, `bp_contract_audit_alpha`, `rung0_gate_runner`, and optional `rung0_autofix_alpha`) into `config/branch_routing.json` and `src/bedrock_forge_2/server.py`.
 
-> **Status:** Applied. The 4 rung-0 ops are live in `config/branch_routing.json` and the hooks below are live in `src/bedrock_forge_2/server.py`; the commands below are for re-verification and rollback. Current baseline: **64/64** defect codes covered (`48` base + `16` edge closure), `p95 < 150 ms`.
+> **Status:** Applied. The 4 rung-0 ops are live in `config/branch_routing.json` and the hooks below are live in `src/bedrock_forge_2/server.py`; the commands below are for re-verification and rollback. Current baseline: **65/65** defect codes covered (`48` base + `16` edge closure), `p95 < 150 ms`.
 
 ## 1. Merge `config/branch_routing.json` (Add 4 Ops Only)
 
@@ -85,7 +85,7 @@ python tools/rung0_edge_corpus_alpha.py
 python tools/rung0_integration_check.py
 ```
 
-Expected: 100% pytest pass, base 20/20 + edge 11/11 exact matches, **64/64** defect codes covered, determinism hashes matching across both runs, and `p95 < 150.0 ms`.
+Expected: 100% pytest pass, base 20/20 + edge 11/11 exact matches, **65/65** defect codes covered, determinism hashes matching across both runs, and `p95 < 150.0 ms`.
 
 ## 4. Rollback Steps
 

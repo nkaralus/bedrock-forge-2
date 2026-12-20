@@ -25,7 +25,7 @@ def test_edge_specs_cover_all_16_missing_codes():
     assert len(ec.EDGE_CODES) == 16
 
 
-def test_build_and_evaluate_64_of_64_and_determinism(tmp_path: Path):
+def test_build_and_evaluate_65_of_65_and_determinism(tmp_path: Path):
     edge_dir = tmp_path / "edge_corpus"
     report_dir = tmp_path / "reports"
 
@@ -39,12 +39,12 @@ def test_build_and_evaluate_64_of_64_and_determinism(tmp_path: Path):
     assert s["edge_pack_count"] == 11
     assert s["total_pack_count"] == 31
     assert s["total_exact_matches"] == 31
-    assert s["audit_literals_total"] == 64
-    assert s["audit_literals_covered"] == 64
+    assert s["audit_literals_total"] == 65
+    assert s["audit_literals_covered"] == 65
     assert s["audit_literals_missing"] == []
     assert s["base_codes_covered"] == 48
     assert s["edge_codes_covered"] == 16
-    assert s["total_codes_covered"] == 64
+    assert s["total_codes_covered"] == 65
     assert s["micro_precision"] == 1.0
     assert s["micro_recall"] == 1.0
     assert s["micro_f1"] == 1.0
@@ -69,7 +69,7 @@ def test_build_and_evaluate_64_of_64_and_determinism(tmp_path: Path):
     assert (edge_dir / "corpus_manifest.json").is_file()
     assert (report_dir / "rung0_edge_corpus_report.json").is_file()
     md = (report_dir / "rung0_edge_corpus_report.md").read_text(encoding="utf-8")
-    assert "64/64" in md
+    assert "65/65" in md
     assert "## Edge-Case Closure Matrix" in md
     assert "## Combined Confusion Matrix" in md
 
@@ -79,7 +79,7 @@ def test_detached_hierarchy_tagged_as_rig_summary_defect_code(tmp_path: Path):
     by_id = {p["pack_id"]: p for p in report["packs"]}
     p1 = by_id["edge_01_rig_detached_hierarchy"]
     assert p1["exact_match"] is True
-    assert p1["observed_finding_codes"] == ["ORPHAN_BONE_PARENT"]
+    assert p1["observed_finding_codes"] == ["DETACHED_JOINT", "ORPHAN_BONE_PARENT"]
     assert p1["observed_summary_codes"] == ["DETACHED_HIERARCHY"]
 
     ec_by_code = {r["defect_code"]: r for r in report["edge_confusion_matrix"]}
@@ -98,8 +98,8 @@ def test_edge_corpus_cli_and_wiring_guide_present(tmp_path: Path):
     assert proc.returncode == 0
     payload = json.loads(proc.stdout)
     assert payload["status"] == "PASS"
-    assert payload["summary"]["audit_literals_covered"] == 64
-    assert payload["summary"]["audit_literals_total"] == 64
+    assert payload["summary"]["audit_literals_covered"] == 65
+    assert payload["summary"]["audit_literals_total"] == 65
     assert payload["determinism"]["corpus_tree_match"] is True
     assert payload["determinism"]["eval_report_match"] is True
 

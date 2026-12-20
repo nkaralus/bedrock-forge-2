@@ -42,17 +42,17 @@ def _clean_rig() -> Dict[str, Any]:
                 "name": "root",
                 "pivot": [0, 0, 0],
                 "cubes": [
-                    # Torso spans x=[0,8], y=[8,16], z=[0,4]
-                    {"origin": [0, 8, 0], "size": [8, 8, 4], "uv": [0, 0]},
+                    # Torso spans x=[-4,4], y=[8,16], z=[0,4] (centred on x=0 so mirrored limbs both stay attached)
+                    {"origin": [-4, 8, 0], "size": [8, 8, 4], "uv": [0, 0]},
                 ],
             },
             {
                 "name": "head",
                 "parent": "root",
-                "pivot": [4, 16, 2],
+                "pivot": [0, 16, 2],
                 "cubes": [
                     # Flush atop torso at y=16 (opposite normals: torso up +Y vs head down -Y)
-                    {"origin": [2, 16, 0.5], "size": [4, 4, 3], "uv": [0, 16]},
+                    {"origin": [-2, 16, 0.5], "size": [4, 4, 3], "uv": [0, 16]},
                 ],
             },
             {
@@ -476,3 +476,34 @@ def test_cli_exit_codes_and_output_file(tmp_path: Path):
         text=True,
     )
     assert p_err.returncode == 3
+
+
+# ---------------------------------------------------------------------------
+# DETACHED_JOINT: child pivot must meet the parent's cubes within 0.5 px (review_staging DETACHED_HIERARCHY trap)
+# ---------------------------------------------------------------------------
+
+
+def _hub_rig(pivot, child_cube) -> Dict[str, Any]:
+    return _make_geo(
+        [
+            {"name": "root", "pivot": [0, 0, 0]},
+            {"name": "wheel_hub", "parent": "root", "pivot": [0, 0, 0], "cubes": [{"origin": [0, 0, 0], "size": [4, 4, 4], "uv": [0, 0]}]},
+            {"name": "compass_core", "parent": "wheel_hub", "pivot": pivot, "cubes": [child_cube]},
+        ]
+    )
+
+
+def test_detached_joint_compass_core_wheel_hub_is_caught():
+    # the exact review_staging trap: pivot 1.000 px from wheel_hub, child cubes far away
+    report = ra.audit_documents(_hub_rig([2, 5, 2], {"origin": [8, 8, 8], "size": [2, 2, 2], "uv": [16, 0]}))
+    assert report["status"] == "FAIL"
+    f = next(x for x in report["findings"] if x["code"] == "DETACHED_JOINT")
+    assert f["severity"] == "FAIL" and "compass_core" in f["message"] and "wheel_hub" in f["message"] and "1.000 px" in f["message"], f
+    assert report["summary"]["defect_code"] == "DETACHED_HIERARCHY"
+
+
+def test_joint_within_half_a_pixel_or_inside_touching_own_cubes_is_clean():
+    near = ra.audit_documents(_hub_rig([2, 4.4, 2], {"origin": [8, 8, 8], "size": [2, 2, 2], "uv": [16, 0]}))   # 0.4 px: inside tolerance
+    assert "DETACHED_JOINT" not in _codes(near)
+    touching = ra.audit_documents(_hub_rig([2, 6, 2], {"origin": [1, 4, 1], "size": [2, 3, 2], "uv": [16, 0]}))  # pivot in own cube, cube touches parent
+    assert "DETACHED_JOINT" not in _codes(touching)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Edge-Case Rung-0 Regression Corpus Generator & 64/64 Coverage Verifier.
+"""Edge-Case Rung-0 Regression Corpus Generator & 65/65 Coverage Verifier.
 
 Companion to `tools/rung0_corpus_builder.py` (leaves the Alpha #5 20-pack
 corpus and its SHA-256 hashes completely untouched). Pure Python (stdlib only).
@@ -20,7 +20,7 @@ Evaluates:
   2. Base 20-pack suite (`rung0_corpus_builder`, in an ephemeral temp dir so
      `.forge2/rung0_corpus/` is untouched) -> zero regressions check.
   3. Combined 31-pack confusion matrix across ALL uppercase defect-code literals
-     discovered in the 3 audit modules (64/64 coverage, 100% P/R/F1).
+     discovered in the 3 audit modules (65/65 coverage, 100% P/R/F1).
   4. Determinism -> builds and evaluates twice, asserting byte-identical
      SHA-256 hashes for BOTH the edge corpus tree AND the combined normalized
      evaluation report across 2 consecutive runs.
@@ -28,7 +28,7 @@ Evaluates:
 Writes `.forge2/rung0_edge_corpus_report.{json,md}`.
 
 Exit codes:
-  0 = PASS (64/64 covered, 100% P/R/F1, zero regressions, 100% deterministic)
+  0 = PASS (65/65 covered, 100% P/R/F1, zero regressions, 100% deterministic)
   2 = FAIL (missing code, precision/recall mismatch, or nondeterminism)
   3 = input / IO error
 """
@@ -121,6 +121,15 @@ def _mut_edge_01_detached_hierarchy(root: Path) -> None:
             "parent": "missing_parent",
             "pivot": [0, 8, 0],
             "cubes": [{"origin": [-1, 8, -1], "size": [2, 2, 2], "uv": [0, 0]}],
+        }
+    )
+    # DETACHED_JOINT: pivot 1.000 px outside its parent's cubes and its own cubes nowhere near (compass_core / wheel_hub trap)
+    geo["minecraft:geometry"][0]["bones"].append(
+        {
+            "name": "compass_core",
+            "parent": "root",
+            "pivot": [4, 5, 2],
+            "cubes": [{"origin": [30, 30, 30], "size": [2, 2, 2], "uv": [0, 8]}],
         }
     )
     _write_json(geo_p, geo)
@@ -229,8 +238,8 @@ def _mut_edge_11_missing_manifest(root: Path) -> None:
 EDGE_SPECS: Tuple[Tuple[str, str, Tuple[str, ...], Tuple[str, ...], PackMutator], ...] = (
     (
         "edge_01_rig_detached_hierarchy",
-        "Orphan bone parent without coplanar z-fight emits DETACHED_HIERARCHY summary defect_code",
-        ("ORPHAN_BONE_PARENT",),
+        "Orphan bone parent and a joint pivot detached from its parent emit the DETACHED_HIERARCHY summary defect_code",
+        ("DETACHED_JOINT", "ORPHAN_BONE_PARENT"),
         ("DETACHED_HIERARCHY",),
         _mut_edge_01_detached_hierarchy,
     ),
@@ -545,7 +554,7 @@ def _render_markdown(report: Dict[str, Any]) -> str:
     det = report["determinism"]
     lat = report["latency_ms"]
     lines: List[str] = [
-        "# Rung-0 Edge-Case Corpus & 64/64 Full Coverage Report",
+        "# Rung-0 Edge-Case Corpus & 65/65 Full Coverage Report",
         "",
         f"- **Schema:** `{report['schema']}`",
         f"- **Status:** **{report['status']}**",
@@ -588,7 +597,7 @@ def build_and_evaluate(
     edge_corpus_dir: Path = DEFAULT_EDGE_CORPUS_DIR,
     report_dir: Path = DEFAULT_REPORT_DIR,
 ) -> Dict[str, Any]:
-    """Build edge corpus twice, evaluate 31 packs twice, assert 64/64 & determinism."""
+    """Build edge corpus twice, evaluate 31 packs twice, assert 65/65 & determinism."""
     build_edge_corpus(edge_corpus_dir)
     tree_sha_1 = _hash_tree(edge_corpus_dir)
     ev1 = _evaluate_combined_once(edge_corpus_dir)
@@ -668,7 +677,7 @@ def build_and_evaluate(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build and evaluate the 11-pack edge-case rung-0 corpus and verify 64/64 code coverage."
+        description="Build and evaluate the 11-pack edge-case rung-0 corpus and verify 65/65 code coverage."
     )
     parser.add_argument(
         "--edge-corpus-dir",

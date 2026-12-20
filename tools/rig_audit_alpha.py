@@ -428,6 +428,68 @@ def _detect_bone_cycles(
     return cycle_bones
 
 
+JOINT_TOLERANCE = 0.5  # px; same limit as bedrock_forge_2.spatial.rig_kinematic_audit / mesh_compiler (DETACHED_HIERARCHY)
+
+
+def _finite3_list(v: Any) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
+
+
+def _bone_box(bone: Dict[str, Any]) -> Optional[Tuple[List[float], List[float]]]:
+    """Union of a bone's cube extents (model space), or None when it has no valid cube."""
+    los: List[List[float]] = []
+    his: List[List[float]] = []
+    for cube in bone.get("cubes") or ():
+        if not isinstance(cube, dict) or not (_finite3_list(cube.get("origin")) and _finite3_list(cube.get("size"))):
+            continue
+        if min(cube["size"]) < 0 or max(cube["size"]) == 0:
+            continue
+        los.append([float(x) for x in cube["origin"]])
+        his.append([float(cube["origin"][i]) + float(cube["size"][i]) for i in range(3)])
+    if not los:
+        return None
+    return [min(v[i] for v in los) for i in range(3)], [max(v[i] for v in his) for i in range(3)]
+
+
+def _box_gap(a: Tuple[List[float], List[float]], b: Tuple[List[float], List[float]]) -> float:
+    return math.sqrt(sum(max(a[0][i] - b[1][i], b[0][i] - a[1][i], 0.0) ** 2 for i in range(3)))
+
+
+def _audit_joint_attachment(bones: List[Dict[str, Any]], geo_id: str, findings: List[Dict[str, Any]]) -> None:
+    """DETACHED_JOINT: a child bone's pivot must meet its parent's cubes within JOINT_TOLERANCE px.
+
+    Mirrors spatial.rig_kinematic_audit (review_staging trap: "compass_core: joint not attached to parent 'wheel_hub' (pivot is
+    1.000 px away)"). A pivot that lies inside the child's own cubes is fine when those cubes touch the parent. Parents without
+    cubes (pure transform bones) and missing parents are skipped (ORPHAN_BONE_PARENT already covers the latter)."""
+    by: Dict[str, Dict[str, Any]] = {}
+    for bone in bones:
+        if isinstance(bone, dict) and isinstance(bone.get("name"), str) and bone["name"] not in by:
+            by[bone["name"]] = bone
+    boxes = {name: _bone_box(b) for name, b in by.items()}
+    for name in sorted(by):
+        parent = by[name].get("parent")
+        piv = by[name].get("pivot")
+        if not isinstance(parent, str) or parent not in by or not _finite3_list(piv):
+            continue
+        pbox, cbox = boxes.get(parent), boxes.get(name)
+        if pbox is None:
+            continue
+        point = ([float(x) for x in piv], [float(x) for x in piv])
+        near = _box_gap(point, pbox)
+        inside_own = cbox is not None and _box_gap(point, cbox) <= JOINT_TOLERANCE
+        if near > JOINT_TOLERANCE and not (inside_own and _box_gap(cbox, pbox) <= JOINT_TOLERANCE):
+            findings.append(
+                _finding(
+                    "DETACHED_JOINT",
+                    "FAIL",
+                    "geo",
+                    f"{geo_id}.{name}",
+                    f"{name}: joint not attached to parent '{parent}' (pivot is {near:.3f} px away).",
+                    details={"bone": name, "parent": parent, "pivot_gap_px": round(near, 3), "tolerance_px": JOINT_TOLERANCE},
+                )
+            )
+
+
 def _audit_pivots(
     bones: List[Dict[str, Any]],
     geo_id: str,
@@ -571,6 +633,7 @@ def _audit_geometry_entry(
 
     _detect_bone_cycles(bones, geo_id, findings)
     _audit_pivots(bones, geo_id, findings)
+    _audit_joint_attachment(bones, geo_id, findings)
 
     bone_map = {
         b["name"]: b
@@ -1127,7 +1190,7 @@ def audit_documents(
     # Map cleanly to bedrock_forge_2.render.DEFECT_CODES for downstream gating.
     if by_code.get("COPLANAR_Z_FIGHT"):
         defect_code = "COPLANAR_Z_FIGHT"
-    elif by_code.get("BONE_PARENT_CYCLE") or by_code.get("ORPHAN_BONE_PARENT"):
+    elif by_code.get("BONE_PARENT_CYCLE") or by_code.get("ORPHAN_BONE_PARENT") or by_code.get("DETACHED_JOINT"):
         defect_code = "DETACHED_HIERARCHY"
     else:
         defect_code = "CLEAN"

@@ -145,7 +145,8 @@ def _m_clean_multibone_heightmap(root: Path) -> None:
     doc["minecraft:geometry"][0]["bones"].extend(
         [
             {"name": "left_arm", "parent": "root", "pivot": [4, 6, 0], "cubes": [{"origin": [4, 4, 0], "size": [2, 4, 2], "uv": [32, 0]}]},
-            {"name": "right_arm", "parent": "root", "pivot": [-4, 6, 0], "cubes": [{"origin": [-6, 4, 0], "size": [2, 4, 2], "uv": [40, 0]}]},
+            {"name": "right_arm", "parent": "root", "pivot": [-4, 6, 0], "cubes": [{"origin": [-6, 4, 0], "size": [2, 4, 2], "uv": [40, 0]},
+                                                                           {"origin": [-4, 4, 0], "size": [4, 4, 2], "uv": [40, 8]}]},  # shoulder touches the torso so the joint is attached
         ]
     )
     _write_json(geo_p, doc)
@@ -201,7 +202,7 @@ def _m_rig_pivot_warnings(root: Path) -> None:
     doc = _read_json(geo_p)
     doc["minecraft:geometry"][0]["bones"].extend(
         [
-            {"name": "left_leg", "parent": "root", "pivot": [4, -2, 0], "cubes": []},
+            {"name": "left_leg", "parent": "root", "pivot": [4, -0.4, 0], "cubes": []},  # still below zero, within 0.5 px of the torso
             {"name": "right_leg", "parent": "root", "pivot": [4, 2, 0], "cubes": []},
         ]
     )
