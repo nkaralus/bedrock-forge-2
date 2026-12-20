@@ -318,8 +318,10 @@ def render_held_pose(
     view: str = "first_person",
     cell: int = 320,
     texture: Optional[Image.Image] = None,
+    poses: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Render a held-pose sheet (main_hand/off_hand, first_person/third_person) with z <= -2.5 eye-relief check."""
+    """Render a held-pose sheet (main_hand/off_hand, first_person/third_person) with z <= -2.5 eye-relief check.
+    Also reports `vanilla_audit`: the vanilla player-skeleton audit of the chosen view (never raises; `poses` = pose name -> bone -> rotation/position)."""
     if hand not in ("main_hand", "off_hand"):
         raise ValueError(f"hand must be 'main_hand' or 'off_hand', got {hand!r}")
     if view not in ("first_person", "third_person"):
@@ -341,6 +343,9 @@ def render_held_pose(
         (f"{hand.upper()} ISO", _orbit_proj(az_base + 45.0, 25.0)),
     ]
     res = _render_view_grid(model, out_path, panels, cols=2, cell=cell, texture=texture)
+    from . import vanilla_held_pose as vhp
+
+    res["vanilla_audit"] = vhp.audit_geo(vhp.parse_geo_doc(model), poses, "first" if view == "first_person" else "third")
     res["hand"] = hand
     res["view"] = view
     res["eye_relief_z_max"] = round(max_z, 4)

@@ -1,0 +1,9 @@
+{
+  "extracted_from": "the vanilla resource pack of a local Minecraft Bedrock install (models, animations, entity .brarchive)",
+  "ported_from": "bedrock-forge-mcp data/vanilla_reference (Forge 1)",
+  "archives": {
+    "models.brarchive": "50a6ae0555155cbd",
+    "animations.brarchive": "5b5c7ad76b96a053",
+    "entity.brarchive": "7cc61cdca2525a73"
+  }
+}

@@ -1,0 +1,232 @@
+{
+  "animations": {
+    "animation.player.first_person.empty_hand": {
+      "loop": true,
+      "bones": {
+        "rightarm": {
+          "position": [
+            13.5,
+            -10.0,
+            12.0
+          ],
+          "rotation": [
+            "95.0 + variable.is_using_vr * 7.5",
+            "-45.0 + variable.is_using_vr * 7.5",
+            "115.0 + variable.is_using_vr * -2.5"
+          ]
+        }
+      }
+    },
+    "animation.player.first_person.base_pose": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            "query.target_x_rotation",
+            "query.target_y_rotation",
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.player.first_person.crossbow_hold": {
+      "loop": true,
+      "bones": {
+        "rightitem": {
+          "position": [
+            "query.get_equipped_item_name('off_hand') == 'shield' ? -4.0 : 1.0",
+            "query.get_equipped_item_name('off_hand') == 'shield' ? 0.0 : 5.0",
+            "query.get_equipped_item_name('off_hand') == 'shield' ? 0.0 : -13.0"
+          ]
+        }
+      }
+    },
+    "animation.player.first_person.crossbow_equipped": {
+      "loop": true,
+      "override_previous_animation": true,
+      "bones": {
+        "leftarm": {
+          "position": [
+            "1.5 - variable.item_use_normalized * 3.5",
+            "-3.799999952316284 + variable.short_arm_offset_left",
+            "8.25 - (1 - variable.item_use_normalized)"
+          ],
+          "rotation": [
+            165.0,
+            -60.0,
+            45.0
+          ],
+          "scale": [
+            0.4,
+            0.4,
+            0.4
+          ]
+        },
+        "rightitem": {
+          "position": [
+            0.0,
+            3.0,
+            0.0
+          ],
+          "rotation": [
+            -25.0,
+            -5.0,
+            -10.0
+          ]
+        }
+      }
+    },
+    "animation.player.first_person.breathing_bob": {
+      "loop": true,
+      "bones": {
+        "rightitem": {
+          "position": [
+            0.0,
+            "math.sin(q.life_time * 45.0) * 0.5",
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.player.holding": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "variable.is_holding_left ? (-this * 0.5 - 18.0) : 0.0",
+            0.0,
+            0.0
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "variable.is_holding_right ? (-this * 0.5 - 18.0) : 0.0",
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.player.bow_equipped": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90.0 + query.target_x_rotation - query.is_sneaking * 15.0 - this",
+            "27.5 + query.target_y_rotation",
+            0.0
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90.0 + query.target_x_rotation - query.is_sneaking * 15.0 - this",
+            "-5.0 + query.target_y_rotation",
+            0.0
+          ]
+        },
+        "rightitem": {
+          "rotation": [
+            0.0,
+            -10.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.player.crossbow_hold": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "query.is_swimming ? 0.0 : -93.0 + query.target_x_rotation - query.is_sneaking * 27.0 -this",
+            "query.is_swimming ? 0.0 : 42.0 + math.clamp(query.target_y_rotation, -45.0, 5.0) -this",
+            "query.is_sneaking * -15.0"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "query.is_swimming ? 0.0 : -93.0 + query.target_x_rotation - query.is_sneaking * 27.0 -this",
+            "query.is_swimming ? 0.0 : math.clamp(query.target_y_rotation, -60.0, 45.0) -this",
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.player.crossbow_equipped": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "position": [
+            0.0,
+            0.0,
+            0.5
+          ],
+          "rotation": [
+            "-this - 65.0 - (1.0 - variable.item_use_normalized) * 5.0",
+            "-this + (1.0 - variable.item_use_normalized) * 30.0",
+            "-this + 20.0 + (1.0 - variable.item_use_normalized) * 10.0"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "- 60.0 - this",
+            "- 45.0 - this",
+            "- 2.5 - this"
+          ]
+        }
+      }
+    },
+    "animation.player.base_pose.upside_down": {
+      "loop": true,
+      "bones": {
+        "waist": {
+          "position": [
+            0.0,
+            8.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            180.0
+          ]
+        }
+      }
+    },
+    "animation.humanoid.base_pose": {
+      "loop": true,
+      "bones": {
+        "waist": {
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "animation.humanoid.holding": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "variable.is_holding_left ? (-this * 0.5 - 18.0) : 0.0",
+            0.0,
+            0.0
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "variable.is_holding_right ? (-this * 0.5 - 18.0) : 0.0",
+            0.0,
+            0.0
+          ]
+        }
+      }
+    }
+  },
+  "absent_in_this_build": [
+    "animation.player.first_person.hold_item",
+    "animation.player.first_person.bow_equipped"
+  ]
+}
