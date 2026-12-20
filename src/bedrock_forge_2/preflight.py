@@ -432,6 +432,31 @@ def check_vibrant_visuals(root: Path) -> List[str]:
     return errs
 
 
+BANNED_ID_SUFFIXES = (".json", ".js", ".mjs")
+
+
+def check_banned_ids(root: Path) -> List[str]:
+    """Early, unconditional scan for ids Bedrock rejects or the pipeline bans (vibrant_visuals.BANNED_IDS, one source of truth).
+
+    review_staging trap harness-package_pack-tool-handler: package_pack failed late with
+    "vibrant_visuals: RP: scripts\\hull_capture.js: banned id 'minecraft:rooted_dirt'". That text came from the opt-in Vibrant Visuals
+    gate, so a pack that had not opted in was never scanned. This check reads every .json / .js / .mjs under BP, RP, pack_BP and
+    pack_RP, needs no opt-in, and runs first in run_preflight so the build stops before any other gate does work."""
+    errs: List[str] = []
+    for folder in ("BP", "RP", "pack_BP", "pack_RP"):
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if p.suffix not in BANNED_ID_SUFFIXES or not p.is_file():
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+            for bad in vibrant_visuals.BANNED_IDS:
+                if bad in text:
+                    errs.append(f"banned_ids: {folder}: {p.relative_to(base)}: banned id {bad!r}; remove or replace it before building")
+    return errs
+
+
 def check_forbidden_paths(root: Path) -> List[str]:
     """FORGE_RULES.json `forbidden_paths`: exact relative paths or globs a pack must NOT ship (owned by another pack).
 
@@ -529,7 +554,8 @@ def check_version_literals(root: Path) -> List[str]:
 
 def run_preflight(root: Path) -> List[str]:
     root = Path(root)
-    return check_pack_icons(root) + check_donor_parity(root) + check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
+    early = check_banned_ids(root)   # cheap deterministic scan first: fail before any other gate does work
+    return early + check_pack_icons(root) + check_donor_parity(root) + check_lang(root) + check_textures(root) + check_menu_category(root) + check_script_versions(root) \
         + check_texture_sets(root) + check_client_entities(root) + check_spawn_eggs(root) \
         + check_script_v2_and_components(root) + check_lighting_and_deferred(root) + check_entity_behaviors(root) \
-        + check_duplicate_pack_uuids(root) + check_sound_definitions(root) + check_vibrant_visuals(root) + check_forbidden_paths(root) + check_version_literals(root)
+        + check_duplicate_pack_uuids(root) + check_sound_definitions(root) + [e for e in check_vibrant_visuals(root) if not (early and "banned id" in e)] + check_forbidden_paths(root) + check_version_literals(root)
