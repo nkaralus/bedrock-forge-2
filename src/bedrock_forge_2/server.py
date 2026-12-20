@@ -296,7 +296,7 @@ def model_validate(
         rep = geometry.validate(model, kind)
         rig_verdict = _rung0_mod("rig_audit_alpha").audit_files(root / model_file)
         for rf in rig_verdict.get("findings", []):
-            if rf.get("severity") == "FAIL":
+            if rf.get("severity") == "FAIL" and rf.get("code") != "COPLANAR_Z_FIGHT":   # coplanar faces are the visual gate's (subdivide + inflate is valid)
                 rep.errors.append(f"rung0:{rf['code']}: {rf['message']}")
         if kind == "entity":   # Steve-tier skeletons (no elbows, knees, neck) fail closed
             rep.errors.extend(f"articulation: {m}" for m in quality.articulation_failures(model["minecraft:geometry"][0]["bones"]))
@@ -389,10 +389,10 @@ def render_rig_views(
         if not rep.ok:
             raise ValueError("model is invalid, fix model_validate errors first: " + "; ".join(rep.errors[:5]))
         rig_verdict = _rung0_mod("rig_audit_alpha").audit_files(root / model_file)
-        if rig_verdict["status"] == "FAIL":
-            first_fail = next((f for f in rig_verdict.get("findings", []) if f.get("severity") == "FAIL"), None)
-            msg = f"{first_fail['code']}: {first_fail['message']}" if first_fail else "FAIL"
-            raise ValueError(f"rung0:rig_audit_alpha FAIL: {msg}")
+        # COPLANAR_Z_FIGHT is the visual gate's to report (shop ticket + computed patch), so the sheet is still rendered for it.
+        first_fail = next((f for f in rig_verdict.get("findings", []) if f.get("severity") == "FAIL" and f.get("code") != "COPLANAR_Z_FIGHT"), None)
+        if first_fail:
+            raise ValueError(f"rung0:rig_audit_alpha FAIL: {first_fail['code']}: {first_fail['message']}")
         stem = Path(model_file).name.split('.')[0]
         tex_file = root / "RP" / "textures" / "entity" / f"{stem}.png"
         if not tex_file.is_file():
